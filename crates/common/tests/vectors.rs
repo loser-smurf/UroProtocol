@@ -150,3 +150,49 @@ fn merkle_json_is_self_consistent_and_matches_bin() {
     }
     assert!(r.0.is_empty(), "trailing bytes in merkle_depth4.bin");
 }
+
+#[test]
+fn ext_data_json_matches_bin_and_recomputes() {
+    use common::ext_data::ExtData;
+    use common::note::{Network, TonAddress};
+
+    fn parse_addr(s: &str) -> TonAddress {
+        let (wc, hex) = s.split_once(':').unwrap();
+        let mut hash = [0u8; 32];
+        for (i, b) in hash.iter_mut().enumerate() {
+            *b = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap();
+        }
+        TonAddress { workchain: wc.parse().unwrap(), hash }
+    }
+
+    let j = json("ext_data.json");
+    let bin = std::fs::read(dir().join("ext_data.bin")).unwrap();
+    let mut r = Reader(&bin);
+    assert_eq!(r.u8(), 1);
+    let cases = j["cases"].as_array().unwrap();
+    assert_eq!(r.u8(), cases.len());
+    for c in cases {
+        let network = match c["network_global_id"].as_i64().unwrap() {
+            -3 => Network::Testnet,
+            -239 => Network::Mainnet,
+            other => panic!("unknown network {other}"),
+        };
+        let d = ExtData::new(
+            network,
+            parse_addr(c["pool"].as_str().unwrap()),
+            parse_addr(c["recipient"].as_str().unwrap()),
+            parse_addr(c["relayer"].as_str().unwrap()),
+            c["fee"].as_str().unwrap().parse().unwrap(),
+        )
+        .unwrap();
+        let enc: String = d.encode().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(enc, c["encoding"].as_str().unwrap());
+        assert_eq!(fr(&c["hash"]), d.hash());
+
+        let (head, rest) = r.0.split_at(123);
+        r.0 = rest;
+        assert_eq!(head, d.encode().as_slice());
+        r.expect(&c["hash"]);
+    }
+    assert!(r.0.is_empty(), "trailing bytes in ext_data.bin");
+}

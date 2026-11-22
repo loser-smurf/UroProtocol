@@ -53,7 +53,9 @@ This stops, for example, an internal tree node from being presented as a leaf. T
 - TVM has no Poseidon opcode. Hashing in the contract has to be written in Tolk with 257-bit integer arithmetic, and its gas cost is unknown. This directly affects decision 2 (on-chain tree update versus off-chain insertion proof). See `open-questions.md`.
 - The contract never needs SHA-256 for protocol data. TVM's native hashes stay available for addresses and message handling only.
 
-### 1a. Implementation details (step 2, Proposed — awaiting approval)
+### 1a. Implementation details (step 2)
+
+**Status:** hash layout, domain tags, field encoding and Merkle tree **Approved 2026-11-23**. Note string format: **Proposed** (open question 17).
 
 Implemented in `crates/common`. These choices are fixed by the shared vectors in `crates/common/vectors/`, so changing them later means regenerating every vector, the circuit and the contract tests.
 
@@ -66,3 +68,35 @@ Implemented in `crates/common`. These choices are fixed by the shared vectors in
 - **Merkle tree.** Leaves fill left to right. Empty leaf `ZERO_LEAF = 0`; `zeros[h + 1] = node(zeros[h], zeros[h])`. Insertion updates `filledSubtrees` with exactly `depth` hashes. The root history is a ring buffer; the empty root is its first entry; slots never written are not roots. A path's index must be `< 2^depth`.
 - **Note secrets.** `nullifier` and `secret` are 31 bytes each from `getrandom` (`crypto.getRandomValues` in the browser), mapped to `Fr` big-endian. 31 bytes are always `< r`, so the mapping is injective. All-zero values are rejected as a broken RNG.
 - **Note string.** `uro:v1:<mainnet|testnet>:<0|-1>:<pool account id, 64 hex>:<denomination, nanoton>:<nullifier ‖ secret, 124 hex>`. Lowercase hex, no leading zeros, denomination `1 ..= 2^120 − 1`. The parser accepts only canonical strings. The note holds no tx hash, depositor address or timestamp.
+
+## 7. Withdraw circuit and proof binding (step 3, Approved 2026-11-23)
+
+**Public inputs**, in verification-key order: `[root, nullifierHash, extDataHash]`. No refund (native TON only; the relayer is paid from `fee`).
+
+**Statement.** The prover knows `nullifier`, `secret` and a path (`depth` siblings, `depth` boolean index bits) such that `H_1(nullifier, secret)` hashes up to `root`, and `H_2(nullifier, 0) = nullifierHash`. Tree depth is a circuit parameter until #6 is decided.
+
+**`extDataHash`** binds network, pool, recipient, relayer and fee (invariants 4 and 9) in one public input:
+
+```text
+encoding = "uwd1" | global_id (int32) | pool | recipient | relayer | fee (uint128)
+           each address = workchain (int8) + account id (32 bytes); all big-endian; 123 bytes
+extDataHash = SHA-256(encoding) >> 8      (top 248 bits, always < r)
+```
+
+The contract recomputes it from the message fields with `slice.bitsHash()` (`SHA256U`) and never takes it from the message. The Rust reference and TVM agree on all vectors (`tests/common_vectors.test.tolk`).
+
+**Trade-off accepted.** The 248-bit truncated hash is not injective in the strict sense of invariant 10; binding relies on SHA-256 second-preimage resistance (about 2^248 work to move a proof to other values, about 2^124 for an attacker who picks both sets of values). In exchange the verifier has 3 public inputs instead of about 11. The encoding before hashing is fixed-length and injective.
+
+**`extDataHash` in the circuit.** It takes part in no computation. A dummy square constraint references it, as in Tornado. arkworks' QAP reduction binds every public input on its own: a mutation test without the square still rejected forged proofs. The square makes the binding visible at the constraint level.
+
+**Size and speed** (`cargo run --release -p withdraw --bin withdraw-stats`, Apple M1 Pro, single thread, INSECURE setup):
+
+| depth | constraints | prove  | verify (native) |
+| ----- | ----------- | ------ | --------------- |
+| 4     | 1 448       | 54 ms  | 3 ms            |
+| 10    | 2 900       | 83 ms  | 3 ms            |
+| 16    | 4 352       | 129 ms | 3 ms            |
+| 20    | 5 320       | 137 ms | 3 ms            |
+| 24    | 6 288       | 177 ms | 3 ms            |
+
+Constraints = `480 + 242 · depth` (tested). Browser (WASM) proving time is not measured yet.

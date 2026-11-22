@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod ext_data;
 pub mod field;
 pub mod merkle;
 pub mod note;

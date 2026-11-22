@@ -10,9 +10,10 @@ use ark_bls12_381::Fr;
 use ark_ff::{AdditiveGroup, Field, PrimeField};
 use serde::Serialize;
 
-use crate::field::{to_be_bytes, to_hex};
+use crate::ext_data::{EXT_DATA_LEN, ExtData};
+use crate::field::{push_hex, to_be_bytes, to_hex};
 use crate::merkle::{IncrementalMerkleTree, MAX_DEPTH, MerkleTree, ZERO_LEAF, zeros};
-use crate::note::{Note, SECRET_LEN};
+use crate::note::{MAX_COINS, Network, Note, SECRET_LEN, TonAddress};
 use crate::poseidon::{self, Domain};
 
 /// Version of both the JSON schema and the binary layout.
@@ -372,11 +373,100 @@ pub fn merkle_bin(v: &MerkleVectors) -> Vec<u8> {
 pub fn all_files() -> Vec<(String, Vec<u8>)> {
     let p = poseidon_vectors();
     let m = merkle_vectors(VECTOR_DEPTH, VECTOR_ROOT_HISTORY);
+    let e = ext_data_vectors();
     let merkle_name = format!("merkle_depth{VECTOR_DEPTH}");
     vec![
         ("poseidon.json".into(), to_json(&p).into_bytes()),
         ("poseidon.bin".into(), poseidon_bin(&p)),
         (format!("{merkle_name}.json"), to_json(&m).into_bytes()),
         (format!("{merkle_name}.bin"), merkle_bin(&m)),
+        ("ext_data.json".into(), to_json(&e).into_bytes()),
+        ("ext_data.bin".into(), ext_data_bin(&e)),
     ]
+}
+
+/// `extDataHash` vectors: encodings and their hashes.
+#[derive(Serialize)]
+pub struct ExtDataVectors {
+    format_version: u8,
+    description: &'static str,
+    cases: Vec<ExtDataCase>,
+}
+
+#[derive(Serialize)]
+struct ExtDataCase {
+    network_global_id: i32,
+    pool: String,
+    recipient: String,
+    relayer: String,
+    fee: String,
+    /// The 123-byte encoding as hex (no `0x`).
+    encoding: String,
+    /// `SHA-256(encoding) >> 8`.
+    hash: String,
+}
+
+fn raw_addr(a: &TonAddress) -> String {
+    let mut s = format!("{}:", a.workchain);
+    push_hex(&mut s, &a.hash);
+    s
+}
+
+/// Builds the `extDataHash` vector set: boundary values for every field.
+pub fn ext_data_vectors() -> ExtDataVectors {
+    let a = |wc: i8, b: u8| TonAddress { workchain: wc, hash: [b; 32] };
+    let mut counter = [0u8; 32];
+    for (i, b) in counter.iter_mut().enumerate() {
+        *b = i as u8;
+    }
+    let seq = TonAddress { workchain: 0, hash: counter };
+    let inputs = [
+        (Network::Testnet, a(0, 0x11), a(0, 0x22), a(0, 0x33), 0),
+        (Network::Testnet, a(0, 0x11), a(0, 0x22), a(0, 0x33), 1),
+        (Network::Testnet, a(0, 0x11), a(0, 0x33), a(0, 0x22), 1), // swapped recipient/relayer
+        (Network::Mainnet, a(0, 0x11), a(0, 0x22), a(0, 0x33), 0),
+        (Network::Testnet, a(-1, 0xff), a(-1, 0x00), a(0, 0xff), MAX_COINS),
+        (Network::Testnet, seq, seq, seq, 1_000_000_000),
+    ];
+    let cases = inputs
+        .into_iter()
+        .map(|(net, pool, recipient, relayer, fee)| {
+            let d = ExtData::new(net, pool, recipient, relayer, fee).expect("valid vector");
+            let mut encoding = String::new();
+            push_hex(&mut encoding, &d.encode());
+            ExtDataCase {
+                network_global_id: net.global_id(),
+                pool: raw_addr(&pool),
+                recipient: raw_addr(&recipient),
+                relayer: raw_addr(&relayer),
+                fee: fee.to_string(),
+                encoding,
+                hash: to_hex(&d.hash()),
+            }
+        })
+        .collect();
+    ExtDataVectors {
+        format_version: FORMAT_VERSION,
+        description: "extDataHash = SHA-256(encoding) >> 8; encoding = 'uwd1' | global_id i32 | pool | recipient | relayer (wc i8 + 32 bytes each) | fee u128, big-endian.",
+        cases,
+    }
+}
+
+/// Binary companion of [`ext_data_vectors`].
+///
+/// ```text
+/// u8 format_version | u8 n
+/// n * { u8[123] encoding, F hash }
+/// ```
+pub fn ext_data_bin(v: &ExtDataVectors) -> Vec<u8> {
+    let mut b = Bin(Vec::new());
+    b.u8(v.format_version.into());
+    b.u8(v.cases.len());
+    for c in &v.cases {
+        let mut enc = [0u8; EXT_DATA_LEN];
+        crate::field::decode_hex(&c.encoding, &mut enc).expect("own encoding");
+        b.0.extend_from_slice(&enc);
+        b.hex(&c.hash);
+    }
+    b.0
 }

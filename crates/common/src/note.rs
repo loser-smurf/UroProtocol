@@ -174,9 +174,9 @@ impl Network {
     }
 }
 
-/// Raw TON address of the pool contract.
+/// Raw TON address (`workchain:account_id`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PoolAddress {
+pub struct TonAddress {
     /// 0 (basechain) or -1 (masterchain).
     pub workchain: i8,
     /// Account id.
@@ -189,7 +189,7 @@ pub struct NoteEnvelope {
     /// Network of the pool.
     pub network: Network,
     /// Pool contract address.
-    pub pool: PoolAddress,
+    pub pool: TonAddress,
     /// Pool denomination in nanoton.
     pub denomination: u128,
     /// Secret material.
@@ -247,7 +247,7 @@ impl NoteEnvelope {
         nullifier.zeroize();
         secret.zeroize();
 
-        Ok(NoteEnvelope { network, pool: PoolAddress { workchain, hash }, denomination, note: note? })
+        Ok(NoteEnvelope { network, pool: TonAddress { workchain, hash }, denomination, note: note? })
     }
 }
 
@@ -282,7 +282,7 @@ mod tests {
     fn fake_envelope() -> NoteEnvelope {
         NoteEnvelope {
             network: Network::Testnet,
-            pool: PoolAddress { workchain: 0, hash: [0xab; 32] },
+            pool: TonAddress { workchain: 0, hash: [0xab; 32] },
             denomination: 1_000_000_000,
             note: fake_note(),
         }
@@ -332,7 +332,7 @@ mod tests {
         assert!(back.note.ct_eq(&fake_note()));
         assert_eq!(back.network, Network::Testnet);
         assert_eq!(back.denomination, 1_000_000_000);
-        assert_eq!(back.pool, PoolAddress { workchain: 0, hash: [0xab; 32] });
+        assert_eq!(back.pool, TonAddress { workchain: 0, hash: [0xab; 32] });
     }
 
     #[test]
@@ -387,7 +387,7 @@ mod tests {
             prop_assume!(n != [0; SECRET_LEN] && s != [0; SECRET_LEN]);
             let env = NoteEnvelope {
                 network: if mainnet { Network::Mainnet } else { Network::Testnet },
-                pool: PoolAddress { workchain: if master { -1 } else { 0 }, hash },
+                pool: TonAddress { workchain: if master { -1 } else { 0 }, hash },
                 denomination,
                 note: Note::from_bytes(n, s).unwrap(),
             };

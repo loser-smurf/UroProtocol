@@ -92,3 +92,20 @@ get fun `test merkle vectors have the documented layout`() {
     skipFr(mutate s, n * depth);                // final paths
     expect(snakeIsEmpty(s)).toBeTrue();
 }
+
+const EXT_DATA_BIN = "crates/common/vectors/ext_data.bin"
+
+// TVM SHA256U over the 123-byte encoding, shifted right by 8, must equal the Rust
+// reference `extDataHash` for every vector.
+get fun `test extDataHash matches TVM sha256 of the encoding`() {
+    var s = fs.readBytes(EXT_DATA_BIN)!;
+    expect(loadSnakeUint(mutate s, 8)).toEqual(1); // format version
+    val n = loadSnakeUint(mutate s, 8);
+    expect(n > 0).toBeTrue();
+    repeat (n) {
+        val encoding = loadSnakeBits(mutate s, 123 * 8);
+        val expected = loadFr(mutate s);
+        expect(encoding.bitsHash() >> 8).toEqual(expected);
+    }
+    expect(snakeIsEmpty(s)).toBeTrue();
+}
