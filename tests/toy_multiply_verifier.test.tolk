@@ -11,8 +11,8 @@ import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@contracts/toy_multiply_verifier"
-
 import "@wrappers/ToyMultiplyVerifier.gen"
+import "@tests/lib/snake"
 
 const FIXTURE = "circuits/toy-multiply/artifacts/proof.bin"
 
@@ -24,25 +24,6 @@ struct ToyProof {
     piB: slice
     piC: slice
     pub0: int
-}
-
-// `fs.readBytes` returns the file as a snake: data continues in the first ref of each cell.
-// Reads `n` bits (n ≤ 1023) across cell boundaries.
-fun loadSnakeBits(mutate s: slice, n: int): slice {
-    var b = beginCell();
-    var left = n;
-    while (left > 0) {
-        if (s.remainingBitsCount() == 0) {
-            s = s.loadRef().beginParse();
-        }
-        var take = s.remainingBitsCount();
-        if (take > left) {
-            take = left;
-        }
-        b.storeSlice(s.loadBits(take));
-        left -= take;
-    }
-    return b.endCell().beginParse();
 }
 
 fun loadFixture(): ToyProof {

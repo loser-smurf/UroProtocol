@@ -52,3 +52,17 @@ This stops, for example, an internal tree node from being presented as a leaf. T
 
 - TVM has no Poseidon opcode. Hashing in the contract has to be written in Tolk with 257-bit integer arithmetic, and its gas cost is unknown. This directly affects decision 2 (on-chain tree update versus off-chain insertion proof). See `open-questions.md`.
 - The contract never needs SHA-256 for protocol data. TVM's native hashes stay available for addresses and message handling only.
+
+### 1a. Implementation details (step 2, Proposed — awaiting approval)
+
+Implemented in `crates/common`. These choices are fixed by the shared vectors in `crates/common/vectors/`, so changing them later means regenerating every vector, the circuit and the contract tests.
+
+- **Parameters checked.** arkworks' Grain LFSR output equals the reference implementation (`hadeshash`, `poseidonperm_x5_255_3.sage`): first 6 and last 3 round constants, the full MDS matrix and the permutation test vector `[0, 1, 2]`. `gcd(5, r − 1) = 1` is tested. `(R_F, R_P) = (8, 57)` satisfies the reference security inequalities (`calc_round_numbers.py`, M = 128) with the reference margin. See open question 14 for one discrepancy.
+- **Hash layout.** One permutation per hash, tag in the capacity element, output `state[1]`: `H_d(a, b) = Poseidon([d, a, b])[1]`.
+    - `commitment = H_1(nullifier, secret)`
+    - `nullifierHash = H_2(nullifier, 0)`
+    - `node = H_3(left, right)`
+- **Field encoding.** Every field element at a boundary is 32 bytes big-endian (or `0x` + 64 lowercase hex) and must be `< r`. Decoders reject, never reduce.
+- **Merkle tree.** Leaves fill left to right. Empty leaf `ZERO_LEAF = 0`; `zeros[h + 1] = node(zeros[h], zeros[h])`. Insertion updates `filledSubtrees` with exactly `depth` hashes. The root history is a ring buffer; the empty root is its first entry; slots never written are not roots. A path's index must be `< 2^depth`.
+- **Note secrets.** `nullifier` and `secret` are 31 bytes each from `getrandom` (`crypto.getRandomValues` in the browser), mapped to `Fr` big-endian. 31 bytes are always `< r`, so the mapping is injective. All-zero values are rejected as a broken RNG.
+- **Note string.** `uro:v1:<mainnet|testnet>:<0|-1>:<pool account id, 64 hex>:<denomination, nanoton>:<nullifier ‖ secret, 124 hex>`. Lowercase hex, no leading zeros, denomination `1 ..= 2^120 − 1`. The parser accepts only canonical strings. The note holds no tx hash, depositor address or timestamp.

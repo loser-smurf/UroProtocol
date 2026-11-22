@@ -22,14 +22,19 @@ Removed on 2026-11-22 with the move to Acton: `@ton/blueprint`, `@ton/sandbox`, 
 
 ## Rust crates (direct, exact, `[workspace.dependencies]`)
 
-| Crate         | Version |
-| ------------- | ------- |
-| ark-bls12-381 | 0.6.0   |
-| ark-ff        | 0.6.0   |
-| ark-groth16   | 0.6.0   |
-| ark-r1cs-std  | 0.6.0   |
-| ark-relations | 0.6.0   |
-| ark-serialize | 0.6.0   |
-| ark-snark     | 0.6.0   |
-| ark-std       | 0.6.0   |
-| serde_json    | 1.0.154 |
+| Crate                 | Version                                                  |
+| --------------------- | -------------------------------------------------------- |
+| ark-bls12-381         | 0.6.0                                                    |
+| ark-crypto-primitives | 0.6.0 (features `std`, `sponge`)                         |
+| ark-ff                | 0.6.0                                                    |
+| ark-groth16           | 0.6.0                                                    |
+| ark-r1cs-std          | 0.6.0                                                    |
+| ark-relations         | 0.6.0                                                    |
+| ark-serialize         | 0.6.0                                                    |
+| ark-snark             | 0.6.0                                                    |
+| ark-std               | 0.6.0                                                    |
+| serde_json            | 1.0.154                                                  |
+| serde                 | 1.0.229 (feature `derive`)                               |
+| getrandom             | 0.4.3 (`wasm_js` on `wasm32-unknown-unknown`)            |
+| zeroize               | 1.9.2 (feature `alloc`)                                  |
+| proptest              | 1.11.0 (dev only; 1.12 needs Rust 1.88, above MSRV 1.85) |

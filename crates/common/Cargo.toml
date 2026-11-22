@@ -1,9 +1,24 @@
 [package]
 name = "common"
 version = "0.1.0"
+description = "Reference implementation: Poseidon hash, incremental Merkle tree, note format and shared test vectors."
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+ark-bls12-381.workspace = true
+ark-crypto-primitives.workspace = true
+ark-ff.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
+
+# Browser builds take randomness from `crypto.getRandomValues`.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+
+[dev-dependencies]
+proptest.workspace = true

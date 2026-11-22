@@ -1,0 +1,382 @@
+//! Shared test vectors: the reference that the circuit, the contract and the client are
+//! checked against.
+//!
+//! Each vector set is written twice from the same in-memory data: as JSON (Rust tests,
+//! humans) and as a binary companion (Acton tests, which cannot parse JSON). Layouts
+//! are documented on [`poseidon_bin`] and [`merkle_bin`]. All notes in the vectors are
+//! FAKE, deterministic, and must never hold funds.
+
+use ark_bls12_381::Fr;
+use ark_ff::{AdditiveGroup, Field, PrimeField};
+use serde::Serialize;
+
+use crate::field::{to_be_bytes, to_hex};
+use crate::merkle::{IncrementalMerkleTree, MAX_DEPTH, MerkleTree, ZERO_LEAF, zeros};
+use crate::note::{Note, SECRET_LEN};
+use crate::poseidon::{self, Domain};
+
+/// Version of both the JSON schema and the binary layout.
+pub const FORMAT_VERSION: u8 = 1;
+
+/// Depth of the committed Merkle vectors. Small so the tree can be filled completely.
+/// Pending spec.md #6; the production depth gets its own vector file.
+pub const VECTOR_DEPTH: usize = 4;
+/// Root history size of the committed Merkle vectors (smaller than the number of
+/// deposits, so eviction is covered). Pending spec.md #6.
+pub const VECTOR_ROOT_HISTORY: usize = 5;
+
+const FAKE_WARNING: &str = "FAKE deterministic test data. Never deposit funds with these notes.";
+
+fn hex_vec(v: &[Fr]) -> Vec<String> {
+    v.iter().map(to_hex).collect()
+}
+
+/// Poseidon parameters and input/output pairs.
+#[derive(Serialize)]
+pub struct PoseidonVectors {
+    format_version: u8,
+    description: &'static str,
+    field_modulus: String,
+    width: usize,
+    rate: usize,
+    capacity: usize,
+    alpha: u64,
+    full_rounds: usize,
+    partial_rounds: usize,
+    /// Per round, `width` constants.
+    round_constants: Vec<Vec<String>>,
+    /// Row-major; `new[i] = sum_j mds[i][j] * state[j]`.
+    mds: Vec<Vec<String>>,
+    domains: Vec<DomainEntry>,
+    permutation: Vec<PermutationVector>,
+    hashes: Vec<HashVector>,
+}
+
+#[derive(Serialize)]
+struct DomainEntry {
+    name: &'static str,
+    tag: u8,
+}
+
+#[derive(Serialize)]
+struct PermutationVector {
+    input: Vec<String>,
+    output: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct HashVector {
+    domain: &'static str,
+    tag: u8,
+    a: String,
+    b: String,
+    output: String,
+}
+
+fn domain_name(d: Domain) -> &'static str {
+    match d {
+        Domain::Commitment => "commitment",
+        Domain::Nullifier => "nullifier",
+        Domain::Node => "node",
+    }
+}
+
+/// Inputs used for permutation and hash vectors: boundaries plus fixed pseudo-random values.
+fn sample_inputs() -> Vec<(Fr, Fr)> {
+    let r_minus_1 = -Fr::ONE;
+    let two_248_minus_1 = Fr::from(2u64).pow([248]) - Fr::ONE;
+    let mut out = vec![
+        (Fr::ZERO, Fr::ZERO),
+        (Fr::ONE, Fr::from(2u64)),
+        (r_minus_1, r_minus_1),
+        (two_248_minus_1, two_248_minus_1),
+        (Fr::ONE, Fr::ZERO),
+        (Fr::ZERO, Fr::ONE),
+    ];
+    // Deterministic "random-looking" values: chained hashes of a counter.
+    let mut x = Fr::from(0x5eed_u64);
+    for _ in 0..4 {
+        let a = poseidon::permute([x, Fr::ZERO, Fr::ZERO])[1];
+        let b = poseidon::permute([a, Fr::ZERO, Fr::ZERO])[1];
+        out.push((a, b));
+        x = b;
+    }
+    out
+}
+
+/// Builds the Poseidon vector set.
+pub fn poseidon_vectors() -> PoseidonVectors {
+    let c = poseidon::config();
+    let modulus = Fr::MODULUS;
+    let mut permutation = vec![PermutationVector {
+        // The authors' reference test vector.
+        input: hex_vec(&[Fr::ZERO, Fr::ONE, Fr::from(2u64)]),
+        output: hex_vec(&poseidon::permute([Fr::ZERO, Fr::ONE, Fr::from(2u64)])),
+    }];
+    let r_minus_1 = -Fr::ONE;
+    let state = [r_minus_1, r_minus_1, r_minus_1];
+    permutation.push(PermutationVector { input: hex_vec(&state), output: hex_vec(&poseidon::permute(state)) });
+
+    let mut hashes = Vec::new();
+    for d in Domain::ALL {
+        for (a, b) in sample_inputs() {
+            // The nullifier hash always has b = 0; only that form is part of the protocol.
+            let b = if d == Domain::Nullifier { Fr::ZERO } else { b };
+            if d == Domain::Nullifier && hashes.iter().any(|h: &HashVector| h.tag == d as u8 && h.a == to_hex(&a)) {
+                continue;
+            }
+            hashes.push(HashVector {
+                domain: domain_name(d),
+                tag: d as u8,
+                a: to_hex(&a),
+                b: to_hex(&b),
+                output: to_hex(&poseidon::hash(d, a, b)),
+            });
+        }
+    }
+
+    PoseidonVectors {
+        format_version: FORMAT_VERSION,
+        description: "Poseidon over BLS12-381 Fr, t=3, x^5, R_F=8, R_P=57. H_d(a,b) = Poseidon([d,a,b])[1].",
+        field_modulus: {
+            let mut s = String::from("0x");
+            crate::field::push_hex(&mut s, &ark_ff::BigInteger::to_bytes_be(&modulus));
+            s
+        },
+        width: poseidon::WIDTH,
+        rate: c.rate,
+        capacity: c.capacity,
+        alpha: c.alpha,
+        full_rounds: c.full_rounds,
+        partial_rounds: c.partial_rounds,
+        round_constants: c.ark.iter().map(|r| hex_vec(r)).collect(),
+        mds: c.mds.iter().map(|r| hex_vec(r)).collect(),
+        domains: Domain::ALL.iter().map(|d| DomainEntry { name: domain_name(*d), tag: *d as u8 }).collect(),
+        permutation,
+        hashes,
+    }
+}
+
+/// Merkle tree vectors: a sequence of deposits with the state after each one.
+#[derive(Serialize)]
+pub struct MerkleVectors {
+    format_version: u8,
+    description: &'static str,
+    warning: &'static str,
+    depth: usize,
+    root_history_size: usize,
+    capacity: u64,
+    zero_leaf: String,
+    /// `zeros[h]`, `h = 0..=depth`.
+    zeros: Vec<String>,
+    /// `zeros[h]` up to [`MAX_DEPTH`], for implementations with other depths.
+    zeros_max_depth: Vec<String>,
+    initial_root: String,
+    deposits: Vec<DepositVector>,
+    /// Paths of every leaf against the final root.
+    final_root: String,
+    final_paths: Vec<PathVector>,
+}
+
+#[derive(Serialize)]
+struct DepositVector {
+    index: u64,
+    /// FAKE note values (field elements of the 31-byte values).
+    nullifier: String,
+    secret: String,
+    commitment: String,
+    nullifier_hash: String,
+    root_after: String,
+    filled_subtrees_after: Vec<String>,
+    /// Path of this leaf against `root_after`.
+    path: PathVector,
+    /// Roots accepted after this deposit (oldest first).
+    known_roots_after: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct PathVector {
+    index: u64,
+    siblings: Vec<String>,
+    /// Leaf level first; `true` = node is a right child.
+    bits: Vec<bool>,
+}
+
+impl PathVector {
+    fn new(p: &crate::merkle::MerklePath) -> Self {
+        PathVector { index: p.index, siblings: hex_vec(&p.siblings), bits: p.bits() }
+    }
+}
+
+/// FAKE deterministic note number `i`. Test data only.
+pub fn fake_note(i: u8) -> Note {
+    let mut nullifier = [0u8; SECRET_LEN];
+    let mut secret = [0u8; SECRET_LEN];
+    // Readable marker bytes plus the counter; never zero.
+    nullifier[0] = 0xfa;
+    nullifier[1] = 0x4e;
+    nullifier[SECRET_LEN - 1] = i;
+    secret[0] = 0x5e;
+    secret[1] = 0xc7;
+    secret[SECRET_LEN - 1] = i;
+    Note::from_bytes(nullifier, secret).expect("fake note is non-zero")
+}
+
+fn known_roots(tree: &IncrementalMerkleTree) -> Vec<Fr> {
+    let (ring, current) = tree.root_history();
+    let n = ring.len();
+    (1..=n).filter_map(|k| ring[(current + k) % n]).collect()
+}
+
+/// Builds the Merkle vector set: fills a tree of `depth` completely.
+pub fn merkle_vectors(depth: usize, root_history_size: usize) -> MerkleVectors {
+    let mut tree = IncrementalMerkleTree::new(depth, root_history_size).expect("valid params");
+    let capacity = 1u64 << depth;
+    assert!(capacity <= 256, "vector notes are numbered by u8");
+    let initial_root = tree.root();
+    let mut leaves = Vec::new();
+    let mut deposits = Vec::new();
+
+    for i in 0..capacity {
+        let note = fake_note(i as u8);
+        let commitment = note.commitment();
+        let index = tree.insert(commitment).expect("tree not full");
+        leaves.push(commitment);
+        let full = MerkleTree::from_leaves(depth, &leaves).expect("fits");
+        assert_eq!(full.root(), tree.root(), "incremental and full trees disagree");
+        let path = full.path(index).expect("leaf exists");
+        assert!(path.verify(commitment, tree.root(), depth));
+        deposits.push(DepositVector {
+            index,
+            nullifier: to_hex(&note.nullifier()),
+            secret: to_hex(&note.secret()),
+            commitment: to_hex(&commitment),
+            nullifier_hash: to_hex(&note.nullifier_hash()),
+            root_after: to_hex(&tree.root()),
+            filled_subtrees_after: hex_vec(tree.filled_subtrees()),
+            path: PathVector::new(&path),
+            known_roots_after: hex_vec(&known_roots(&tree)),
+        });
+    }
+    assert!(tree.insert(Fr::ONE).is_err(), "tree must be full");
+
+    let full = MerkleTree::from_leaves(depth, &leaves).expect("fits");
+    let final_paths = (0..capacity).map(|i| PathVector::new(&full.path(i).expect("leaf exists"))).collect();
+
+    MerkleVectors {
+        format_version: FORMAT_VERSION,
+        description: "Incremental Merkle tree, node = H_3(left, right), filled left to right until full.",
+        warning: FAKE_WARNING,
+        depth,
+        root_history_size,
+        capacity,
+        zero_leaf: to_hex(&ZERO_LEAF),
+        zeros: hex_vec(tree.zeros()),
+        zeros_max_depth: hex_vec(&zeros(MAX_DEPTH).expect("valid depth")),
+        initial_root: to_hex(&initial_root),
+        deposits,
+        final_root: to_hex(&full.root()),
+        final_paths,
+    }
+}
+
+/// Pretty JSON with a trailing newline (Prettier-compatible layout is not guaranteed;
+/// the files are excluded from Prettier and checked byte-for-byte by tests instead).
+pub fn to_json<T: Serialize>(v: &T) -> String {
+    serde_json::to_string_pretty(v).expect("vectors serialize") + "\n"
+}
+
+struct Bin(Vec<u8>);
+
+impl Bin {
+    fn u8(&mut self, v: usize) {
+        self.0.push(u8::try_from(v).expect("fits in u8"));
+    }
+    fn fr(&mut self, x: &Fr) {
+        self.0.extend_from_slice(&to_be_bytes(x));
+    }
+    fn hex(&mut self, s: &str) {
+        self.fr(&crate::field::from_hex(s).expect("vectors hold canonical hex"));
+    }
+    fn hexes(&mut self, v: &[String]) {
+        v.iter().for_each(|s| self.hex(s));
+    }
+}
+
+/// Binary companion of [`poseidon_vectors`]. All field elements are 256-bit big-endian.
+///
+/// ```text
+/// u8 format_version | u8 width | u8 full_rounds | u8 partial_rounds
+/// F[(full + partial) * width] round_constants   (round by round)
+/// F[width * width]            mds               (row-major)
+/// u8 n_perm,  n_perm  * { F[width] input, F[width] output }
+/// u8 n_hash,  n_hash  * { u8 tag, F a, F b, F output }
+/// ```
+pub fn poseidon_bin(v: &PoseidonVectors) -> Vec<u8> {
+    let mut b = Bin(Vec::new());
+    b.u8(v.format_version.into());
+    b.u8(v.width);
+    b.u8(v.full_rounds);
+    b.u8(v.partial_rounds);
+    v.round_constants.iter().for_each(|r| b.hexes(r));
+    v.mds.iter().for_each(|r| b.hexes(r));
+    b.u8(v.permutation.len());
+    for p in &v.permutation {
+        b.hexes(&p.input);
+        b.hexes(&p.output);
+    }
+    b.u8(v.hashes.len());
+    for h in &v.hashes {
+        b.u8(h.tag.into());
+        b.hex(&h.a);
+        b.hex(&h.b);
+        b.hex(&h.output);
+    }
+    b.0
+}
+
+/// Binary companion of [`merkle_vectors`]. All field elements are 256-bit big-endian.
+///
+/// ```text
+/// u8 format_version | u8 depth | u8 root_history_size | u16 n_deposits
+/// F initial_root
+/// F[depth + 1] zeros
+/// n_deposits * { F nullifier, F secret, F commitment, F nullifier_hash, F root_after,
+///                F[depth] filled_subtrees_after, F[depth] path_siblings }
+/// F final_root
+/// n_deposits * F[depth] final_path_siblings
+/// ```
+/// Leaf index = position in the list; path bits are the index bits, leaf level first.
+pub fn merkle_bin(v: &MerkleVectors) -> Vec<u8> {
+    let mut b = Bin(Vec::new());
+    b.u8(v.format_version.into());
+    b.u8(v.depth);
+    b.u8(v.root_history_size);
+    let n = u16::try_from(v.deposits.len()).expect("fits in u16");
+    b.0.extend_from_slice(&n.to_be_bytes());
+    b.hex(&v.initial_root);
+    b.hexes(&v.zeros);
+    for d in &v.deposits {
+        for s in [&d.nullifier, &d.secret, &d.commitment, &d.nullifier_hash, &d.root_after] {
+            b.hex(s);
+        }
+        b.hexes(&d.filled_subtrees_after);
+        b.hexes(&d.path.siblings);
+    }
+    b.hex(&v.final_root);
+    v.final_paths.iter().for_each(|p| b.hexes(&p.siblings));
+    b.0
+}
+
+/// Output files, as `(file name, contents)`, in the order they are written.
+pub fn all_files() -> Vec<(String, Vec<u8>)> {
+    let p = poseidon_vectors();
+    let m = merkle_vectors(VECTOR_DEPTH, VECTOR_ROOT_HISTORY);
+    let merkle_name = format!("merkle_depth{VECTOR_DEPTH}");
+    vec![
+        ("poseidon.json".into(), to_json(&p).into_bytes()),
+        ("poseidon.bin".into(), poseidon_bin(&p)),
+        (format!("{merkle_name}.json"), to_json(&m).into_bytes()),
+        (format!("{merkle_name}.bin"), merkle_bin(&m)),
+    ]
+}
