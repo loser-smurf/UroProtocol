@@ -7,6 +7,7 @@ node_modules/
 build/
 dist/
 temp/
+package.ts
 
 # wasm-pack output
 pkg/
@@ -19,4 +20,6 @@ pkg/
 # Editors / OS
 .DS_Store
 .idea/
-.vscode/
+.vscode/*
+!.vscode/extensions.json
+.history/

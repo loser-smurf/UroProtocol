@@ -1,94 +1,59 @@
-# Task: build a Tornado Cash-style privacy pool on TON (native TON only), from scratch
+# AGENTS.md
 
-Read `AGENTS.md` first and follow it. This prompt describes the task. `AGENTS.md` holds the stack, rules and invariants.
+Privacy pool for native TON (Tornado Cash-style), written from scratch. The task itself is in `TASK_PROMPT.md`. This file holds the stack, the repository layout, the working rules and the invariants. If a design choice conflicts with an invariant below, stop and ask.
 
-## Goal
-Write, from scratch, a privacy pool for native TON (Gram). A user deposits a fixed amount into a pool contract, keeps a secret note, and later withdraws the same amount to any address using a zero-knowledge proof. The deposit and the withdrawal cannot be linked on-chain.
+## Repository layout
 
-Do not copy or adapt code from other mixer projects. Reading public documentation and papers to understand the approach is fine. Write your own implementation from the design.
+| Path            | What                                                              |
+| --------------- | ----------------------------------------------------------------- |
+| `contracts/`    | Tolk sources (pool, nullifier shards, generated verifier)         |
+| `wrappers/`     | TypeScript wrappers and `*.compile.ts` (Blueprint)                |
+| `tests/`        | Blueprint / `@ton/sandbox` tests (`*.spec.ts`)                    |
+| `scripts/`      | Blueprint scripts (testnet only)                                  |
+| `crates/common` | Hash, Merkle tree, note format, shared JSON test vectors          |
+| `crates/prover` | Proving and client logic; must build for `wasm32-unknown-unknown` |
+| `circuits/`     | arkworks circuits, one crate per circuit                          |
+| `docs/`         | `spec.md`, `threat-model.md`, `open-questions.md`, `versions.md`  |
 
-## Scope of this task
-In scope:
-- One pool contract per denomination. The denomination is a deploy-time parameter.
-- Deposit and withdraw. Nothing else.
-- Optional relayer fee in the withdrawal.
-- Testnet only.
+## Stack
 
-Out of scope (do not build): jettons, internal transfers (join-split), a UI, mainnet deployment, any admin or upgrade function.
+- Contracts: Tolk (current stable compiler via `@ton/tolk-js`), Blueprint, `@ton/sandbox`, `@ton/core`, `@ton/ton`.
+- Verifier: generated with `export-ton-verifier` (Tolk, Groth16, BLS12-381). Never edit the generated file by hand; regenerate it from the verification key.
+- Circuits and crypto: Rust stable, arkworks (`ark-groth16`, `ark-bls12-381`, `ark-ff`, `ark-ec`, `ark-relations`, `ark-r1cs-std`, `ark-serialize`), `proptest`.
+- Prover: `wasm-pack` + `wasm-bindgen`, no OS-specific dependencies.
+- Indexer and relayer: `tokio`, `serde`, `axum`; chain access behind a small trait.
+- Quality: `cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `cargo audit`, `cargo deny`; Prettier, ESLint, Jest. CI on GitHub Actions.
+- Exact versions are pinned in `Cargo.lock` / `package-lock.json` and recorded in `docs/versions.md`.
 
-## Tech stack
-Use this stack. Verify crate names, package names and versions against the registries and docs before adding them. Pin exact versions in lockfiles and record them in `docs/versions.md`.
+## Commands
 
-Smart contracts
-- Language: Tolk. Use the current stable compiler and record its version. Prefer structs and typed messages over manual cell packing.
-- Project tooling: Blueprint (TypeScript), `@ton/sandbox` for tests, `@ton/core` and `@ton/ton` for wrappers and scripts.
-- Verifier: generated with `export-ton-verifier` (Tolk output, Groth16, BLS12-381). Never edit the generated file by hand. Regenerate it from the verification key.
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+npx blueprint build --all
+npx blueprint test
+npx prettier --check .
+```
 
-Circuits and cryptography (Rust, stable toolchain)
-- arkworks: `ark-groth16`, `ark-bls12-381`, `ark-ff`, `ark-ec`, `ark-relations`, `ark-r1cs-std`, `ark-serialize`. Poseidon via arkworks' sponge primitives, or your own implementation checked against test vectors.
-- Property tests with `proptest`. Consider fuzzing the Merkle tree and note parsing.
+## Working rules
 
-Prover and client logic
-- `crates/prover` compiles to WASM with `wasm-pack` and `wasm-bindgen`. Keep it free of OS-specific dependencies so the same code runs natively and in the browser.
+- Plan first: no contracts or circuits for the pool before `docs/spec.md` is approved.
+- Small steps. After each change run `cargo test --workspace` and `npx blueprint test` and report the real output.
+- Check TON and Tolk behaviour against docs.ton.org and the installed compiler, not from memory. If unsure, say so.
+- Never claim something works without a test that shows it. List what is untested at the end of every step.
+- Ask before adding dependencies, changing the curve, hash or proof system, deploying anywhere, or using real keys.
+- Testnet only. Endpoints and keys live in `.env` (git-ignored); `.env.example` holds no secrets.
+- Do not copy or adapt code from other mixer projects.
+- Record anything uncertain in `docs/open-questions.md`.
 
-Indexer and relayer (Rust)
-- `tokio` for async, `serde` for data, `axum` for the relayer HTTP API.
-- Reading the chain: an actively maintained Rust TON client crate (check `tonlib-core` and `tonlib-client`) or the HTTP API of a public TON provider. Choose one, justify it in the spec, and wrap it behind a small trait so it can be swapped.
+## Invariants (draft — to be confirmed in `docs/spec.md`)
 
-Testing and quality
-- Rust: `cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `cargo audit`, `cargo deny`.
-- TypeScript: Prettier, ESLint, Jest through Blueprint.
-- CI (GitHub Actions) running all of the above on every push.
-- Shared test vectors live in `crates/common` as JSON. The Tolk contract tests and the Rust tests load the same files.
-
-Network
-- TON testnet only. Keep endpoints and keys in `.env` (git-ignored), with an `.env.example` that contains no secrets.
-
-## Protocol outline (starting point, challenge it if you see a problem)
-- A note is a pair `(nullifier, secret)`, chosen randomly on the client.
-- `commitment = H(nullifier, secret)`. The commitment is a leaf in an incremental Merkle tree held by the pool.
-- A withdrawal publishes `nullifierHash = H(nullifier)` and a Groth16 proof that:
-  - the prover knows `(nullifier, secret)` for some leaf in a tree with a known root,
-  - `nullifierHash` is derived from that same nullifier,
-  - the proof is bound to `recipient`, `relayer` and `fee`.
-- Public inputs: `root`, `nullifierHash`, `recipient`, `relayer`, `fee`.
-- The pool checks the root is in its recent-roots history, the nullifier is unspent, and the proof is valid. Then it records the nullifier and pays out.
-- Proof system: Groth16 over BLS12-381. Tree depth is a parameter, start with a small value for tests.
-
-## Decisions to make, with a written trade-off
-Before coding, write `docs/spec.md` and propose your choice for each item below. Give two or three sentences of trade-off per item and wait for my approval.
-
-1. Hash function for the tree and commitments (Poseidon vs a native TVM hash), considering gas in the contract and constraint count in the circuit.
-2. Where the Merkle tree is updated: computing hashes in the contract, or verifying an off-chain insertion proof.
-3. Whether the verifier is a separate contract or lives inside the pool, considering TON's asynchronous messages and the double-spend window.
-4. How nullifiers are stored (child shard contracts addressed by the nullifier hash) and how a withdrawal reserves a nullifier safely.
-5. How deposits are matched to the denomination and how storage and gas reserves are handled.
-6. Tree depth and the size of the roots history.
-
-## Deliverables, in order
-Stop after each step, show the test results and wait for my go-ahead.
-
-1. `docs/spec.md` and `docs/threat-model.md`: protocol, message flow between contracts, invariants, attacks considered.
-2. `crates/common`: hash, Merkle tree, note format and shared test vectors.
-3. `circuits/withdraw`: the arkworks circuit with tests: valid witness, wrong secret, wrong root, wrong nullifier hash, wrong recipient/relayer/fee.
-4. Verifier generated with `export-ton-verifier` and a sandbox test with a real proof from the Rust prover. Local test setup only, clearly marked insecure.
-5. Contracts in Tolk: pool and nullifier shards. Blueprint tests for deposit and withdraw, including these failure cases:
-   - double spend of one nullifier,
-   - proof for a different recipient,
-   - wrong deposit amount,
-   - unknown root,
-   - malformed proof,
-   - bounced messages on every outgoing message.
-6. A short testnet script: deploy a pool, deposit, withdraw. Only after steps 1 to 5 pass.
-
-## Working rules for this task
-- Plan first. Do not write contracts or circuits before the spec is approved.
-- Small steps. Run `cargo test --workspace` and `npx blueprint test` after each change and report the real output.
-- Check TON and Tolk behavior against docs.ton.org and the installed compiler version, not from memory. If unsure, say so.
-- Do not claim something works unless a test shows it. List what is untested at the end of every step.
-- If an invariant in `AGENTS.md` conflicts with a design choice, stop and ask.
-- Do not add dependencies, change the curve, hash or proof system, deploy anywhere, or use real keys without asking.
-- Keep a `docs/open-questions.md` for anything uncertain, and update it as you go.
-
-## First action
-Do not write code yet. Read `AGENTS.md`, then write `docs/spec.md` with your proposal for the six decisions above, and ask me any questions you have.
+1. **Conservation.** The pool pays out at most one denomination per accepted deposit. Its balance never drops below `denomination × (deposits − withdrawals)` plus the storage reserve.
+2. **Single spend.** A nullifier hash is accepted at most once, including under concurrent or reordered messages and bounces.
+3. **No payout without proof.** Funds leave the pool only after a valid Groth16 proof for a root from the pool's own history and an unspent nullifier.
+4. **Binding.** `recipient`, `relayer` and `fee` are public inputs; changing any of them invalidates the proof. `fee ≤ denomination`.
+5. **Exact deposits.** A deposit is accepted only with the exact denomination plus the documented gas/storage part; anything else is rejected and returned.
+6. **No privileged roles.** No admin, owner, upgrade or withdrawal-of-funds path besides the proof-based withdraw.
+7. **Generated verifier.** The verifier code equals the output of `export-ton-verifier` for the committed verification key.
+8. **Bounce safety.** Every outgoing message has a defined bounce handler that restores a consistent state.
