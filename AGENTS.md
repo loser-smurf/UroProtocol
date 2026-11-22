@@ -31,8 +31,8 @@ Privacy pool for native TON (Tornado Cash-style), written from scratch. The task
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-npx blueprint build --all
-npx blueprint test
+npm run gen:toy          # regenerate toy artifacts + verifier (INSECURE setup)
+npx blueprint test       # = jest; Tolk is compiled via @ton/tolk-js, see open-questions #5
 npx prettier --check .
 ```
 

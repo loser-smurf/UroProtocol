@@ -1,0 +1,19 @@
+[package]
+name = "toy-multiply"
+version = "0.1.0"
+description = "Toy a*b=c Groth16 circuit for the end-to-end verifier pipeline. INSECURE test setup."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ark-bls12-381.workspace = true
+ark-ff.workspace = true
+ark-groth16.workspace = true
+ark-r1cs-std.workspace = true
+ark-relations.workspace = true
+ark-serialize.workspace = true
+ark-snark.workspace = true
+ark-std.workspace = true
+serde_json.workspace = true

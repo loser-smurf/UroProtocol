@@ -5,10 +5,10 @@
     "scripts": {
         "bp": "blueprint",
         "start": "blueprint run",
-        "build": "blueprint build --all",
         "test": "jest --verbose",
         "format": "prettier --write .",
-        "format:check": "prettier --check ."
+        "format:check": "prettier --check .",
+        "gen:toy": "cargo run -q -p toy-multiply --bin toy-export -- circuits/toy-multiply/artifacts && export-ton-verifier circuits/toy-multiply/artifacts/vk.json contracts/toy_multiply_verifier.tolk --wrapper-dest wrappers/ToyMultiplyVerifier.ts --force"
     },
     "dependencies": {
         "@ton/core": "0.63.1"
@@ -23,6 +23,7 @@
         "@ton/ton": "16.3.0",
         "@types/jest": "30.0.0",
         "@types/node": "22.20.5",
+        "export-ton-verifier": "3.0.3",
         "jest": "30.5.2",
         "prettier": "3.10.1",
         "ts-jest": "29.4.15",

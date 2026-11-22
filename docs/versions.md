@@ -21,16 +21,27 @@ Exact versions are locked in `Cargo.lock` and `package-lock.json`. This file rec
 | @ton/test-utils                                     | 0.12.0                                                   |
 | @ton/ton                                            | 16.3.0                                                   |
 | @ton/crypto                                         | 3.3.0                                                    |
-| @ton/tolk-js (Tolk compiler)                        | 1.5.0                                                    |
+| @ton/tolk-js (Tolk compiler, reports Tolk 1.5.0)    | 1.5.0                                                    |
 | @ton-community/func-js (Blueprint peer dep, unused) | 0.11.0                                                   |
 | jest                                                | 30.5.2                                                   |
 | ts-jest                                             | 29.4.15                                                  |
 | ts-node                                             | 10.9.2                                                   |
 | typescript                                          | 5.9.3 (7.x not used: ts-jest/ts-node support unverified) |
+| export-ton-verifier                                 | 3.0.3                                                    |
 | prettier                                            | 3.10.1                                                   |
 | @types/jest                                         | 30.0.0                                                   |
 | @types/node                                         | 22.20.5                                                  |
 
-## Rust crates
+## Rust crates (direct, exact, `[workspace.dependencies]`)
 
-None yet.
+| Crate         | Version |
+| ------------- | ------- |
+| ark-bls12-381 | 0.6.0   |
+| ark-ff        | 0.6.0   |
+| ark-groth16   | 0.6.0   |
+| ark-r1cs-std  | 0.6.0   |
+| ark-relations | 0.6.0   |
+| ark-serialize | 0.6.0   |
+| ark-snark     | 0.6.0   |
+| ark-std       | 0.6.0   |
+| serde_json    | 1.0.154 |
