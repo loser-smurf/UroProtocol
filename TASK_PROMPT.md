@@ -21,7 +21,7 @@ Use this stack. Verify crate names, package names and versions against the regis
 
 Smart contracts
 - Language: Tolk. Use the current stable compiler and record its version. Prefer structs and typed messages over manual cell packing.
-- Project tooling: Blueprint (TypeScript), `@ton/sandbox` for tests, `@ton/core` and `@ton/ton` for wrappers and scripts.
+- Project tooling: Blueprint (TypeScript), `@ton/sandbox` for tests, `@ton/core` and `@ton/ton` for wrappers and scripts. Blueprint 0.47.x no longer compiles Tolk: compile Tolk with `@ton/tolk-js` directly (see `tests/helpers/compileTolk.ts`); `npx blueprint test` still runs Jest. Do not use `blueprint build` for Tolk contracts.
 - Verifier: generated with `export-ton-verifier` (Tolk output, Groth16, BLS12-381). Never edit the generated file by hand. Regenerate it from the verification key.
 
 Circuits and cryptography (Rust, stable toolchain)
