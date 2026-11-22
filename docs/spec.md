@@ -5,7 +5,7 @@ Status of the six design decisions from `TASK_PROMPT.md`. A decision is final on
 | #   | Decision                                   | Status       |
 | --- | ------------------------------------------ | ------------ |
 | 1   | Hash function                              | **Approved** |
-| 2   | Where the Merkle tree is updated           | Pending      |
+| 2   | Where the Merkle tree is updated           | **Approved** |
 | 3   | Verifier: separate contract or inside pool | Pending      |
 | 4   | Nullifier storage and reservation          | Pending      |
 | 5   | Deposit matching, storage and gas reserves | Pending      |
@@ -124,3 +124,18 @@ Profile of one hash: the modular multiplications themselves are 828 × 26 gas �
 1. Smaller tree per pool (depth ≤ 8–10) plus an optimized Poseidon; a full pool means deploying a new one (smaller anonymity set per pool).
 2. Insertion split over several transactions (the pool sends itself continuation messages); deposits wait in a queue. Adds async ordering and bounce cases.
 3. Off-chain insertion with a ZK proof of the update (batched), verified on chain; deposits are pending until a batch is proven.
+
+## 2. Where the Merkle tree is updated — on chain, over several transactions (Approved 2026-11-23)
+
+**Choice.** The pool computes the Poseidon tree itself (no off-chain insertion proof), split over several transactions because one insertion at a useful depth exceeds the 1 M gas transaction limit (§8). Chosen by the project owner over (1) a small tree per pool and (3) an off-chain insertion proof. Option 3 was rejected because it adds a second circuit and a second trusted setup whose failure lets an attacker insert leaves without a deposit.
+
+**Design.**
+
+- **One insertion at a time.** While an insertion is pending, a new deposit is rejected (and refunded by the pool). No queue, so no ordering problems.
+- **Progress lives in storage**: the pending leaf's index, the level reached and the running hash. `filledSubtrees` are updated level by level; the roots history is touched only when the last level is done.
+- **Each step processes at most `levelsPerStep` levels** (a constant of the pool), chosen so that a step stays well under the gas limit (target ≤ 50 % of 1 M, enforced by a test).
+- **Continuation.** After a step, if levels remain, the contract sends itself a `ContinueInsert` message carrying the remaining value. `ContinueInsert` carries no data and is also accepted from anyone who pays the gas: it only runs the next deterministic step. So a step that failed (e.g. ran out of gas) can always be resumed, and nobody can change the result.
+- **Roots.** Only completed insertions produce roots. Withdrawals during a pending insertion use the existing roots and are unaffected.
+- **Gas** is paid by the depositor (attached value covers all steps); a resume is paid by whoever sends it.
+
+**Risks accepted.** A pending insertion blocks new deposits until it is finished; liveness then relies on the self-continuation or on anyone sending `ContinueInsert`. Deposit cost is the full insertion gas (about 1.85 M gas at depth 20 today; less after the Poseidon optimisation).

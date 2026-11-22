@@ -24,7 +24,8 @@ Anything uncertain goes here. Each item: the question, why it matters, current s
 20. **Verifier with 3 public inputs.** `export-ton-verifier` was only exercised with 1 input (question 7). Gas with 3 inputs is not measured. _Status: step 4._
 21. **WASM proving time** for the production depth is not measured; the native numbers in spec.md §7 are a lower bound. _Status: open._
 22. **`sha2` is now a direct dependency of `common`** (0.10.9, already in the tree through `ark-crypto-primitives`; no new code). Pinned with a FIPS 180-2 known-answer test. _Status: recorded; flag if a separate approval is wanted._
-23. **On-chain tree does not fit one transaction at depth ≥ 11** (spec §8). Decision #2 must choose between a small tree per pool, multi-transaction insertion, or an off-chain insertion proof. _Status: open, needs the owner's decision._
+23. **On-chain tree does not fit one transaction at depth ≥ 11** (spec §8). _Resolved 2026-11-23: multi-transaction insertion (spec #2)._
 24. **Poseidon gas can be reduced further** (hand-written TVM assembly; sparse partial-round matrices). Estimate 40–50 k per hash, not measured. _Status: open; only worth doing if option 1 or 2 of §8 is chosen._
 25. **`acton check` E004 false positive** in `tests/merkle_tree.test.tolk` (`var s` read through `mutate`). Two warnings remain in test code; contracts are clean. _Status: open, report upstream if it persists._
 26. **Gas and storage prices** in spec §8 come from the emulator's bundled config. Testnet/mainnet prices may differ. _Status: re-measure on testnet in step 6._
+27. **Depth and history** (spec #6) are still pending. Working assumption for the multi-transaction tests: depth 20, history 30, `levelsPerStep` 5. _Status: open._
