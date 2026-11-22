@@ -8,7 +8,7 @@
 //! anything but local tests.
 
 use ark_bls12_381::{Bls12_381, Fr};
-use ark_ff::PrimeField;
+use ark_ff::{BigInteger, PrimeField};
 use ark_groth16::{Groth16, PreparedVerifyingKey, Proof, ProvingKey, VerifyingKey};
 use ark_r1cs_std::{alloc::AllocVar, eq::EqGadget, fields::fp::FpVar};
 use ark_relations::gr1cs::{ConstraintSynthesizer, ConstraintSystemRef, SynthesisError};
@@ -103,6 +103,25 @@ pub fn proof_json(proof: &Proof<Bls12_381>, public: &[Fr]) -> Result<Value, Seri
     }))
 }
 
+/// Same data as [`proof_json`] in a binary layout that Tolk tests read with
+/// `fs.readBytes` (Acton has no JSON parser):
+///
+/// `pi_a (48) || pi_b (96) || pi_c (48) || n: u8 || n × public input (32 bytes, big-endian)`
+pub fn proof_bin(proof: &Proof<Bls12_381>, public: &[Fr]) -> Result<Vec<u8>, SerializationError> {
+    let n = u8::try_from(public.len()).map_err(|_| SerializationError::InvalidData)?;
+    let mut out = Vec::with_capacity(192 + 1 + 32 * public.len());
+    proof.a.serialize_compressed(&mut out)?;
+    proof.b.serialize_compressed(&mut out)?;
+    proof.c.serialize_compressed(&mut out)?;
+    out.push(n);
+    for x in public {
+        let be = x.into_bigint().to_bytes_be();
+        out.extend(std::iter::repeat_n(0u8, 32 - be.len()));
+        out.extend(be);
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,6 +165,20 @@ mod tests {
         assert_eq!(b[0] & 0xc0, 0x80);
         // 1 public input -> gamma_abc_g1 has 2 points.
         assert_eq!(vk.gamma_abc_g1.len(), 2);
+    }
+
+    #[test]
+    fn binary_fixture_layout() {
+        let (pk, _) = insecure_setup().unwrap();
+        let (proof, c) = prove(&pk, Fr::from(3u64), Fr::from(11u64), 1).unwrap();
+        let bin = proof_bin(&proof, &[c]).unwrap();
+        assert_eq!(bin.len(), 192 + 1 + 32);
+        let mut a = Vec::new();
+        proof.a.serialize_compressed(&mut a).unwrap();
+        assert_eq!(&bin[..48], &a[..]);
+        assert_eq!(bin[192], 1);
+        assert_eq!(bin[193..224], [0u8; 31]);
+        assert_eq!(bin[224], 33);
     }
 
     #[test]

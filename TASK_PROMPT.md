@@ -21,7 +21,7 @@ Use this stack. Verify crate names, package names and versions against the regis
 
 Smart contracts
 - Language: Tolk. Use the current stable compiler and record its version. Prefer structs and typed messages over manual cell packing.
-- Project tooling: Blueprint (TypeScript), `@ton/sandbox` for tests, `@ton/core` and `@ton/ton` for wrappers and scripts. Blueprint 0.47.x no longer compiles Tolk: compile Tolk with `@ton/tolk-js` directly (see `tests/helpers/compileTolk.ts`); `npx blueprint test` still runs Jest. Do not use `blueprint build` for Tolk contracts.
+- Project tooling: Acton (`Acton.toml`). Build with `acton build`, test with `acton test` (tests in Tolk, `*.test.tolk`, Acton emulator), wrappers with `acton wrapper`, testnet scripts with `acton script`. Blueprint is deprecated and no longer compiles Tolk; do not use it.
 - Verifier: generated with `export-ton-verifier` (Tolk output, Groth16, BLS12-381). Never edit the generated file by hand. Regenerate it from the verification key.
 
 Circuits and cryptography (Rust, stable toolchain)
@@ -37,9 +37,9 @@ Indexer and relayer (Rust)
 
 Testing and quality
 - Rust: `cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `cargo audit`, `cargo deny`.
-- TypeScript: Prettier, ESLint, Jest through Blueprint.
+- Tolk: `acton fmt --check`, `acton check`, `acton test`. Prettier for Markdown and JSON.
 - CI (GitHub Actions) running all of the above on every push.
-- Shared test vectors live in `crates/common` as JSON. The Tolk contract tests and the Rust tests load the same files.
+- Shared test vectors live in `crates/common` as JSON. The Tolk contract tests and the Rust tests load the same vectors. Acton tests cannot parse JSON, so the Rust side writes a binary companion file with the same data next to each JSON file (see `circuits/toy-multiply` for the layout); Tolk tests read it with `fs.readBytes`.
 
 Network
 - TON testnet only. Keep endpoints and keys in `.env` (git-ignored), with an `.env.example` that contains no secrets.
@@ -71,8 +71,8 @@ Stop after each step, show the test results and wait for my go-ahead.
 1. `docs/spec.md` and `docs/threat-model.md`: protocol, message flow between contracts, invariants, attacks considered.
 2. `crates/common`: hash, Merkle tree, note format and shared test vectors.
 3. `circuits/withdraw`: the arkworks circuit with tests: valid witness, wrong secret, wrong root, wrong nullifier hash, wrong recipient/relayer/fee.
-4. Verifier generated with `export-ton-verifier` and a sandbox test with a real proof from the Rust prover. Local test setup only, clearly marked insecure.
-5. Contracts in Tolk: pool and nullifier shards. Blueprint tests for deposit and withdraw, including these failure cases:
+4. Verifier generated with `export-ton-verifier` and an Acton test with a real proof from the Rust prover. Local test setup only, clearly marked insecure.
+5. Contracts in Tolk: pool and nullifier shards. Acton tests for deposit and withdraw, including these failure cases:
    - double spend of one nullifier,
    - proof for a different recipient,
    - wrong deposit amount,
@@ -83,7 +83,7 @@ Stop after each step, show the test results and wait for my go-ahead.
 
 ## Working rules for this task
 - Plan first. Do not write contracts or circuits before the spec is approved.
-- Small steps. Run `cargo test --workspace` and `npx blueprint test` after each change and report the real output.
+- Small steps. Run `cargo test --workspace` and `acton test` after each change and report the real output.
 - Check TON and Tolk behavior against docs.ton.org and the installed compiler version, not from memory. If unsure, say so.
 - Do not claim something works unless a test shows it. List what is untested at the end of every step.
 - If an invariant in `AGENTS.md` conflicts with a design choice, stop and ask.

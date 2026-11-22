@@ -23,3 +23,16 @@ pkg/
 .vscode/*
 !.vscode/extensions.json
 .history/
+
+# Acton related files
+.acton/
+.studio/
+gen/
+lcov.info
+libraries.toml
+global.libraries.toml
+
+# Mnemonic and wallet files
+*.mnemonic
+wallets.toml
+global.wallets.toml
