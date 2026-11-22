@@ -138,4 +138,6 @@ Profile of one hash: the modular multiplications themselves are 828 Ã— 26 gas â‰
 - **Roots.** Only completed insertions produce roots. Withdrawals during a pending insertion use the existing roots and are unaffected.
 - **Gas** is paid by the depositor (attached value covers all steps); a resume is paid by whoever sends it.
 
+**Measured** (`tests/merkle_multistep.test.tolk`, depth 20, history 30, emulator prices): with `levelsPerStep = 4` an insertion takes 5 transactions; the most expensive step uses 446 k gas (< 50 % of the limit; 5 levels per step would be 542 k, over budget). A whole insertion uses about 2.13 M gas, about 0.142 TON in gas fees plus forward fees for 4 self-messages. All 8 vector insertions match the Rust roots bit for bit.
+
 **Risks accepted.** A pending insertion blocks new deposits until it is finished; liveness then relies on the self-continuation or on anyone sending `ContinueInsert`. Deposit cost is the full insertion gas (about 1.85 M gas at depth 20 today; less after the Poseidon optimisation).

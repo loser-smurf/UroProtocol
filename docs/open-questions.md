@@ -28,4 +28,5 @@ Anything uncertain goes here. Each item: the question, why it matters, current s
 24. **Poseidon gas can be reduced further** (hand-written TVM assembly; sparse partial-round matrices). Estimate 40–50 k per hash, not measured. _Status: open; only worth doing if option 1 or 2 of §8 is chosen._
 25. **`acton check` E004 false positive** in `tests/merkle_tree.test.tolk` (`var s` read through `mutate`). Two warnings remain in test code; contracts are clean. _Status: open, report upstream if it persists._
 26. **Gas and storage prices** in spec §8 come from the emulator's bundled config. Testnet/mainnet prices may differ. _Status: re-measure on testnet in step 6._
-27. **Depth and history** (spec #6) are still pending. Working assumption for the multi-transaction tests: depth 20, history 30, `levelsPerStep` 5. _Status: open._
+27. **Depth and history** (spec #6) are still pending. Working assumption for the multi-transaction tests: depth 20, history 30, `levelsPerStep` 4 (5 levels exceed the 50 % gas budget). _Status: open._
+28. **Deposit cost with depth 20** is about 0.14 TON of gas (emulator prices) because of the 5-step insertion. A cheaper Poseidon (open question 24) would cut both the cost and the number of steps. _Status: open._

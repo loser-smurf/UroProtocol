@@ -66,6 +66,16 @@ fun MerkleHarness.sendInsert(
     return net.send(from, genericMsg);
 }
 
+fun MerkleHarness.sendContinueInsert(self, from: address, config: SendParams = {}): SendResultList {
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: ContinueInsert {},
+    });
+    return net.send(from, genericMsg);
+}
+
 /// Send message to the contract with a custom body cell
 fun MerkleHarness.sendAny(
     self,
@@ -92,4 +102,8 @@ fun MerkleHarness.isKnownRoot(self, root: int): bool {
 
 fun MerkleHarness.nextIndex(self): int {
     return net.runGetMethod(self.address, "nextIndex");
+}
+
+fun MerkleHarness.isInsertPending(self): bool {
+    return net.runGetMethod(self.address, "isInsertPending");
 }

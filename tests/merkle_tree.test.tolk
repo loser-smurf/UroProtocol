@@ -20,24 +20,13 @@ import "@contracts/poseidon_constants"
 import "@wrappers/MerkleHarness.gen"
 import "@tests/contracts/merkle_harness"
 import "@tests/lib/snake"
+import "@tests/lib/vectors"
 
 const POSEIDON_BIN = "crates/common/vectors/poseidon.bin"
 const MERKLE4_BIN = "crates/common/vectors/merkle_depth4.bin"
 const MERKLE20_BIN = "crates/common/vectors/merkle_depth20.bin"
 
 const SECONDS_PER_YEAR = 31536000
-
-fun loadFr(mutate s: slice): int {
-    val x = loadSnakeUint(mutate s, 256);
-    expect(x < BLS_R).toBeTrue();
-    return x;
-}
-
-fun skipFr(mutate s: slice, count: int) {
-    repeat (count) {
-        loadFr(mutate s);
-    }
-}
 
 // ---------------------------------------------------------------------------- Poseidon
 
@@ -78,11 +67,12 @@ struct MerkleRun {
     totalGas: int
 }
 
-fun deployHarness(depth: int, historySize: int): MerkleHarness {
+fun deployHarness(depth: int, historySize: int, levelsPerStep: int = 32): MerkleHarness {
     val deployer = testing.treasury("deployer");
     val harness = MerkleHarness.fromStorage({
         depth,
         historySize,
+        levelsPerStep,
         tree: MerkleTree.create(depth, historySize),
     });
     val res = harness.deploy(deployer.address, { value: grams("1") });
@@ -225,9 +215,9 @@ get fun `test depth 20 module matches Rust roots, history 30`() {
     println("depth 20: module insert gas max = {} (limit per transaction: 1000000)", maxGas);
 }
 
-/// Pins the current limitation: one depth-20 insertion runs out of gas in a transaction.
-/// When Poseidon gets cheaper or spec.md #2 changes the design, update this test.
-get fun `test depth 20 insert exceeds the transaction gas limit`() {
+/// Why spec.md #2 splits insertions: all 20 levels in one transaction run out of gas.
+/// When Poseidon gets cheap enough for one step, update this test.
+get fun `test depth 20 insert in a single step exceeds the transaction gas limit`() {
     val harness = deployHarness(20, 30);
     val sender = testing.treasury("sender");
     val res = harness.sendInsert(sender.address, 1, { value: grams("10") });

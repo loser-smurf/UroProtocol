@@ -4,10 +4,13 @@
 // - `zeros` come from code (contracts/poseidon_constants.tolk), never from storage or
 //   messages: whoever controls `zeros[0]` could plant an "empty" leaf with a known preimage.
 // - Insertion costs exactly `depth` Poseidon hashes, independent of the number of leaves.
+//   It can run in one go ([MerkleTree.insert]) or in steps over several transactions
+//   ([MerkleTree.startInsert] + [MerkleTree.continueInsert], spec.md #2). Only one insertion
+//   can be pending; its progress lives in storage; roots change only when it completes.
 // - Roots history is a ring buffer of `historySize` roots; 0 marks a slot never written
 //   and is never a known root.
 //
-// This module holds no funds and sends no messages. `depth` and `historySize` are passed in
+// This module holds no funds and sends no messages (the owner sends continuations). `depth` and `historySize` are passed in
 // by the owning contract, which must keep them constant for the life of the tree.
 
 import "@contracts/poseidon"
@@ -18,8 +21,22 @@ enum MerkleErrors {
     TreeFull = 301
     /// Leaf is not a canonical field element (>= r).
     LeafNotCanonical = 302
-    /// depth not in 1..=MERKLE_MAX_DEPTH or historySize not in 1..=255.
+    /// depth not in 1..=MERKLE_MAX_DEPTH, historySize not in 1..=255, or maxLevels < 1.
     BadParams = 303
+    /// An insertion is already pending.
+    InsertPending = 304
+    /// No insertion is pending.
+    NoPendingInsert = 305
+}
+
+/// Progress of an insertion that spans several steps.
+struct PendingInsert {
+    /// Index of the leaf being inserted.
+    index: uint64
+    /// Levels already hashed (0..depth-1).
+    level: uint8
+    /// Hash of the subtree at `level` that contains the new leaf.
+    current: uint256
 }
 
 /// Values per cell in the packed chains (3 x 256 bits, next cell in ref 0).
@@ -34,6 +51,8 @@ struct MerkleTree {
     filledSubtrees: cell
     /// `historySize` values: the roots ring buffer.
     roots: cell
+    /// Insertion in progress, if any.
+    pending: PendingInsert?
 }
 
 /// Packs 256-bit values, 3 per cell, chained through ref 0. `values` must be non-empty.
@@ -104,43 +123,80 @@ fun MerkleTree.create(depth: int, historySize: int): MerkleTree {
         currentRootIndex: 0,
         filledSubtrees: packUint256Chain(filled),
         roots: packUint256Chain(roots),
+        pending: null,
     };
 }
 
-/// Appends `leaf`; returns its index. Throws (and so changes nothing) if the leaf is not
+/// Whether an insertion is in progress.
+fun MerkleTree.isInsertPending(self): bool {
+    return self.pending != null;
+}
+
+/// Reserves the next index for `leaf` and records it as pending; no hashing yet. Returns
+/// the index. Throws (changing nothing) if an insertion is pending, the leaf is not
 /// canonical or the tree is full.
-fun MerkleTree.insert(mutate self, leaf: int, depth: int, historySize: int): int {
+fun MerkleTree.startInsert(mutate self, leaf: int, depth: int, historySize: int): int {
     checkMerkleParams(depth, historySize);
+    assert (self.pending == null) throw MerkleErrors.InsertPending;
     assert (leaf >= 0 && leaf < BLS_R) throw MerkleErrors.LeafNotCanonical;
     val index = self.nextIndex;
     assert (index < (1 << depth)) throw MerkleErrors.TreeFull;
+    self.pending = {
+        index,
+        level: 0,
+        current: leaf,
+    };
+    return index;
+}
+
+/// Hashes up to `maxLevels` more levels of the pending insertion. Returns true when the
+/// insertion is complete: the new root is then in the history and `nextIndex` advanced.
+/// Reads everything from storage, so any caller gets the same result.
+fun MerkleTree.continueInsert(mutate self, depth: int, historySize: int, maxLevels: int): bool {
+    checkMerkleParams(depth, historySize);
+    assert (maxLevels >= 1) throw MerkleErrors.BadParams;
+    assert (self.pending != null) throw MerkleErrors.NoPendingInsert;
+    val p = self.pending;
 
     val zeros = unpackUint256Chain(merkleZeros(), depth);
     var filled = unpackUint256Chain(self.filledSubtrees, depth);
-    var current = leaf;
-    var path = index;
-    var h = 0;
-    while (h < depth) {
-        if (path % 2 == 0) {
+    var current = p.current;
+    var h = p.level;
+    val stop = min(depth, h + maxLevels);
+    while (h < stop) {
+        if ((p.index >> h) % 2 == 0) {
             // Left child; the right sibling is still empty.
             filled.set(current, h);
             current = poseidonHash(POSEIDON_TAG_NODE, current, zeros.get(h));
         } else {
             current = poseidonHash(POSEIDON_TAG_NODE, filled.get(h), current);
         }
-        path = path >> 1;
         h += 1;
     }
+    self.filledSubtrees = packUint256Chain(filled);
 
+    if (h < depth) {
+        self.pending = {
+            index: p.index,
+            level: h,
+            current,
+        };
+        return false;
+    }
     var roots = unpackUint256Chain(self.roots, historySize);
     val slot = (self.currentRootIndex + 1) % historySize;
     roots.set(current, slot);
-
-    // All hashes are done; now write the new state.
-    self.filledSubtrees = packUint256Chain(filled);
     self.roots = packUint256Chain(roots);
     self.currentRootIndex = slot;
-    self.nextIndex = index + 1;
+    self.nextIndex = p.index + 1;
+    self.pending = null;
+    return true;
+}
+
+/// Appends `leaf` in one go; returns its index. Same checks as [MerkleTree.startInsert].
+fun MerkleTree.insert(mutate self, leaf: int, depth: int, historySize: int): int {
+    val index = self.startInsert(leaf, depth, historySize);
+    self.continueInsert(depth, historySize, depth);
     return index;
 }
 
