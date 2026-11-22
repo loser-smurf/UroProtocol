@@ -1,0 +1,22 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Node / Blueprint
+node_modules/
+build/
+dist/
+temp/
+
+# wasm-pack output
+pkg/
+
+# Secrets and local env (see .env.example)
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
