@@ -6,7 +6,7 @@
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "gen:toy": "cargo run -q -p toy-multiply --bin toy-export -- circuits/toy-multiply/artifacts && export-ton-verifier circuits/toy-multiply/artifacts/vk.json contracts/toy_multiply_verifier.tolk --force && acton wrapper ToyMultiplyVerifier",
-        "gen:vectors": "cargo run -q -p common --bin gen-vectors -- crates/common/vectors"
+        "gen:vectors": "cargo run -q -p common --bin gen-vectors -- crates/common/vectors contracts/poseidon_constants.tolk"
     },
     "devDependencies": {
         "export-ton-verifier": "3.0.3",

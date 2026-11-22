@@ -26,6 +26,13 @@ pub const VECTOR_DEPTH: usize = 4;
 /// deposits, so eviction is covered). Pending spec.md #6.
 pub const VECTOR_ROOT_HISTORY: usize = 5;
 
+/// Depth of the second Merkle vector set (a candidate production depth, spec.md #6).
+pub const DEEP_VECTOR_DEPTH: usize = 20;
+/// Root history of the deep vectors (Tornado's value; spec.md #6 pending).
+pub const DEEP_VECTOR_ROOT_HISTORY: usize = 30;
+/// Number of insertions in the deep vectors.
+pub const DEEP_VECTOR_COUNT: u64 = 8;
+
 const FAKE_WARNING: &str = "FAKE deterministic test data. Never deposit funds with these notes.";
 
 fn hex_vec(v: &[Fr]) -> Vec<String> {
@@ -231,14 +238,19 @@ fn known_roots(tree: &IncrementalMerkleTree) -> Vec<Fr> {
 
 /// Builds the Merkle vector set: fills a tree of `depth` completely.
 pub fn merkle_vectors(depth: usize, root_history_size: usize) -> MerkleVectors {
+    merkle_vectors_prefix(depth, root_history_size, 1u64 << depth)
+}
+
+/// Like [`merkle_vectors`] but inserts only the first `count` leaves (for deep trees).
+pub fn merkle_vectors_prefix(depth: usize, root_history_size: usize, count: u64) -> MerkleVectors {
     let mut tree = IncrementalMerkleTree::new(depth, root_history_size).expect("valid params");
     let capacity = 1u64 << depth;
-    assert!(capacity <= 256, "vector notes are numbered by u8");
+    assert!(count <= capacity && count <= 256, "vector notes are numbered by u8");
     let initial_root = tree.root();
     let mut leaves = Vec::new();
     let mut deposits = Vec::new();
 
-    for i in 0..capacity {
+    for i in 0..count {
         let note = fake_note(i as u8);
         let commitment = note.commitment();
         let index = tree.insert(commitment).expect("tree not full");
@@ -259,10 +271,12 @@ pub fn merkle_vectors(depth: usize, root_history_size: usize) -> MerkleVectors {
             known_roots_after: hex_vec(&known_roots(&tree)),
         });
     }
-    assert!(tree.insert(Fr::ONE).is_err(), "tree must be full");
+    if count == capacity {
+        assert!(tree.insert(Fr::ONE).is_err(), "tree must be full");
+    }
 
     let full = MerkleTree::from_leaves(depth, &leaves).expect("fits");
-    let final_paths = (0..capacity).map(|i| PathVector::new(&full.path(i).expect("leaf exists"))).collect();
+    let final_paths = (0..count).map(|i| PathVector::new(&full.path(i).expect("leaf exists"))).collect();
 
     MerkleVectors {
         format_version: FORMAT_VERSION,
@@ -374,12 +388,15 @@ pub fn all_files() -> Vec<(String, Vec<u8>)> {
     let p = poseidon_vectors();
     let m = merkle_vectors(VECTOR_DEPTH, VECTOR_ROOT_HISTORY);
     let e = ext_data_vectors();
+    let deep = merkle_vectors_prefix(DEEP_VECTOR_DEPTH, DEEP_VECTOR_ROOT_HISTORY, DEEP_VECTOR_COUNT);
     let merkle_name = format!("merkle_depth{VECTOR_DEPTH}");
     vec![
         ("poseidon.json".into(), to_json(&p).into_bytes()),
         ("poseidon.bin".into(), poseidon_bin(&p)),
         (format!("{merkle_name}.json"), to_json(&m).into_bytes()),
         (format!("{merkle_name}.bin"), merkle_bin(&m)),
+        (format!("merkle_depth{DEEP_VECTOR_DEPTH}.json"), to_json(&deep).into_bytes()),
+        (format!("merkle_depth{DEEP_VECTOR_DEPTH}.bin"), merkle_bin(&deep)),
         ("ext_data.json".into(), to_json(&e).into_bytes()),
         ("ext_data.bin".into(), ext_data_bin(&e)),
     ]
@@ -469,4 +486,73 @@ pub fn ext_data_bin(v: &ExtDataVectors) -> Vec<u8> {
         b.hex(&c.hash);
     }
     b.0
+}
+
+/// Values per cell in the generated Tolk constant chains (3 x 256 bits + 1 ref).
+const PER_CELL: usize = 3;
+
+/// Fift cell literal: values packed `PER_CELL` per cell (256-bit big-endian each), cells
+/// chained through ref 0.
+fn fift_chain(values: &[Fr], per_cell: usize) -> String {
+    let chunks: Vec<&[Fr]> = values.chunks(per_cell).collect();
+    let mut inner = String::new();
+    for (i, chunk) in chunks.iter().enumerate().rev() {
+        let mut hex = String::new();
+        for v in *chunk {
+            push_hex(&mut hex, &to_be_bytes(v));
+        }
+        inner = if i + 1 == chunks.len() {
+            format!("<b x{{{hex}}} s, b>")
+        } else {
+            format!("<b x{{{hex}}} s, {inner} ref, b>")
+        };
+    }
+    inner
+}
+
+/// Tolk source with the Poseidon constants and Merkle zeros as code-embedded cells.
+/// Written to `contracts/poseidon_constants.tolk`; a test keeps it in sync.
+pub fn tolk_constants() -> String {
+    let c = poseidon::config();
+    let modulus = Fr::MODULUS;
+    let mut r_hex = String::from("0x");
+    push_hex(&mut r_hex, &ark_ff::BigInteger::to_bytes_be(&modulus));
+    let ark: Vec<Fr> = c.ark.iter().flatten().copied().collect();
+    let mds: Vec<Fr> = c.mds.iter().flatten().copied().collect();
+    let zeros = zeros(MAX_DEPTH).expect("valid depth");
+    // r is read at run time from the first MDS cell so that it stays a stack value
+    // (a 256-bit PUSHINT costs ~280 gas per use). r is not a field element, so it is
+    // encoded here directly rather than through `fift_chain`.
+    let mds_chain = format!("<b x{{{}}} s, {} ref, b>", &r_hex[2..], fift_chain(&mds, PER_CELL));
+    format!(
+        "// GENERATED by `npm run gen:vectors` (crates/common/src/vectors.rs, tolk_constants).\n\
+         // Do not edit by hand. A Rust test fails if this file differs from the generator.\n\
+         //\n\
+         // Poseidon over BLS12-381 Fr: t = 3, x^5, R_F = {full}, R_P = {partial}; Merkle zeros with\n\
+         // ZERO_LEAF = 0 and zeros[h + 1] = H_3(zeros[h], zeros[h]).\n\
+         \n\
+         const BLS_R = {r_hex}\n\
+         const POSEIDON_FULL_ROUNDS = {full}\n\
+         const POSEIDON_PARTIAL_ROUNDS = {partial}\n\
+         const MERKLE_MAX_DEPTH = {max_depth}\n\
+         \n\
+         /// Round constants: one cell per round holding c0 | c1 | c2 (256 bits each),\n\
+         /// the next round in ref 0. {rounds} cells.\n\
+         @pure\n\
+         fun poseidonRoundConstants(): cell\n    asm \"{ark} PUSHREF\"\n\
+         \n\
+         /// First cell: r (256 bits), ref 0: MDS matrix row-major, 3 values per cell, chained.\n\
+         @pure\n\
+         fun poseidonMds(): cell\n    asm \"{mds_chain} PUSHREF\"\n\
+         \n\
+         /// zeros[0..={max_depth}], 3 values per cell, chained through ref 0.\n\
+         @pure\n\
+         fun merkleZeros(): cell\n    asm \"{zeros} PUSHREF\"\n",
+        full = c.full_rounds,
+        partial = c.partial_rounds,
+        max_depth = MAX_DEPTH,
+        rounds = c.ark.len(),
+        ark = fift_chain(&ark, PER_CELL),
+        zeros = fift_chain(&zeros, PER_CELL),
+    )
 }

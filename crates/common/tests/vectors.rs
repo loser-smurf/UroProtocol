@@ -196,3 +196,14 @@ fn ext_data_json_matches_bin_and_recomputes() {
     }
     assert!(r.0.is_empty(), "trailing bytes in ext_data.bin");
 }
+
+#[test]
+fn committed_tolk_constants_are_current() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contracts/poseidon_constants.tolk");
+    let committed =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}; run `npm run gen:vectors`", path.display()));
+    assert!(
+        committed == common::vectors::tolk_constants(),
+        "contracts/poseidon_constants.tolk is stale; run `npm run gen:vectors`"
+    );
+}

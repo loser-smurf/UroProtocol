@@ -100,3 +100,27 @@ The contract recomputes it from the message fields with `slice.bitsHash()` (`SHA
 | 24    | 6 288       | 177 ms | 3 ms            |
 
 Constraints = `480 + 242 · depth` (tested). Browser (WASM) proving time is not measured yet.
+
+## 8. On-chain Merkle tree: measurements for decision #2 (step "tree in Tolk", 2026-11-23)
+
+`contracts/merkle_tree.tolk` (insertion and roots history only, no funds) and `contracts/poseidon.tolk` match the Rust reference bit for bit: every Poseidon vector, all 16 insertions at depth 4 (history 5), and the first 8 insertions at depth 20 (history 30). Constants and `zeros` are generated into code (`contracts/poseidon_constants.tolk`), never taken from storage or messages.
+
+**Gas** (Acton 1.2.1 emulator, basechain config of the emulator):
+
+| item                                                              | gas    | fee (emulator prices) |
+| ----------------------------------------------------------------- | ------ | --------------------- |
+| one Poseidon hash (after loop restructuring; first version 130 k) | 94 k   | —                     |
+| insert, depth 4 (max of 16)                                       | 405 k  | 0.027 TON             |
+| insert, depth 20 (module run in the test VM)                      | 1.85 M | over the 1 M limit    |
+
+Insertion costs about `37 k + 92 k · depth`. The basechain transaction limit is 1 M gas, so a single transaction fits depth ≤ 10 (about 0.96 M, too tight to be safe). Depth 20 is not possible in one transaction with this implementation; a test pins that.
+
+Profile of one hash: the modular multiplications themselves are 828 × 26 gas ≈ 21.5 k; the rest is stack shuffling, loop control and constant loading. A hand-written TVM assembly permutation could plausibly reach 40–50 k per hash (estimate, not measured), which still gives about 1 M gas at depth 20.
+
+**Storage** (code + data, emulator storage prices, per year): depth 4 / history 5: 113 cells, 73 190 bits, 0.0073 TON; depth 20 / history 30: 126 cells, 83 686 bits, 0.0082 TON. Code (Poseidon constants and logic) is about 108 cells and 70 k bits of that; the tree data at depth 20 / history 30 is about 18 cells and 13 k bits.
+
+**Consequence for #2.** With the approved Poseidon tree, on-chain insertion at a useful depth (≥ 16) does not fit one transaction. Options, still to be decided:
+
+1. Smaller tree per pool (depth ≤ 8–10) plus an optimized Poseidon; a full pool means deploying a new one (smaller anonymity set per pool).
+2. Insertion split over several transactions (the pool sends itself continuation messages); deposits wait in a queue. Adds async ordering and bounce cases.
+3. Off-chain insertion with a ZK proof of the update (batched), verified on chain; deposits are pending until a batch is proven.
