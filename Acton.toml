@@ -18,6 +18,12 @@ display-name = "UroProtocol Pool"
 src = "contracts/pool.tolk"
 depends = []
 
+# One contract per nullifier hash; only the pool stored in its data may mark it spent.
+[contracts.Nullifier]
+display-name = "UroProtocol Nullifier"
+src = "contracts/nullifier.tolk"
+depends = []
+
 # TEST-ONLY harness for the Merkle tree module (no funds, open insert). Never deploy.
 [contracts.MerkleHarness]
 display-name = "Merkle tree harness (TEST ONLY)"

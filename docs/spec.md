@@ -2,14 +2,14 @@
 
 Status of the six design decisions from `TASK_PROMPT.md`. A decision is final only when marked **Approved**.
 
-| #   | Decision                                   | Status                                                          |
-| --- | ------------------------------------------ | --------------------------------------------------------------- |
-| 1   | Hash function                              | **Approved**                                                    |
-| 2   | Where the Merkle tree is updated           | **Approved**                                                    |
-| 3   | Verifier: separate contract or inside pool | Pending                                                         |
-| 4   | Nullifier storage and reservation          | Pending                                                         |
-| 5   | Deposit matching, storage and gas reserves | Partly fixed: exact value (§9), `depositFee` for depth 20 (§10) |
-| 6   | Tree depth and roots-history size          | Pending                                                         |
+| #   | Decision                                   | Status                                                            |
+| --- | ------------------------------------------ | ----------------------------------------------------------------- |
+| 1   | Hash function                              | **Approved**                                                      |
+| 2   | Where the Merkle tree is updated           | **Approved**                                                      |
+| 3   | Verifier: separate contract or inside pool | Pending                                                           |
+| 4   | Nullifier storage and reservation          | Partly fixed: one contract per nullifier (§12); pool flow pending |
+| 5   | Deposit matching, storage and gas reserves | Partly fixed: exact value (§9), `depositFee` for depth 20 (§10)   |
+| 6   | Tree depth and roots-history size          | Pending                                                           |
 
 ## 1. Hash function — Poseidon (Approved 2026-11-22)
 
@@ -229,3 +229,29 @@ The worst case is the **first** leaf, not the last: a left child also writes its
 - Before depositing, the client may check its own downloaded deposit list for the commitment (it already downloads the full list for anonymity reasons; no query reveals the commitment).
 
 **Tested now:** the second deposit is accepted, gets the next index and its own log, and the root equals the tree with the commitment at both leaves (`tests/pool_duplicate.test.tolk`). **To test in step 7:** the note withdraws once; the second withdrawal fails on the spent nullifier, whichever leaf the proof uses.
+
+## 12. Nullifier contract (step 7.1, 2026-11-23)
+
+**Status:** contract implemented as specified by the project owner in step 7.1. The pool side (when `MarkSpent` is sent, what the pool does with each reply, payout and bounce handling) is a later step; decision #4 is complete only then.
+
+**Address.** One contract per nullifier hash, at `hash(code, { pool, nullifierHash, spent: false })`. The pool computes it and sends `MarkSpent` with this StateInit (deploy-or-call). A StateInit with `spent = true` or another pool lives at a different address.
+
+**Messages** (all fixed-shape, strict parse):
+
+| message        | opcode       | body                    | direction        |
+| -------------- | ------------ | ----------------------- | ---------------- |
+| `MarkSpent`    | `0x55524f4d` | none                    | pool → nullifier |
+| `SpentOk`      | `0x55524f53` | `nullifierHash:uint256` | nullifier → pool |
+| `AlreadySpent` | `0x55524f41` | `nullifierHash:uint256` | nullifier → pool |
+
+- `MarkSpent` is accepted only from `pool` (501 otherwise). Unspent → `spent = true`, reply `SpentOk`. Spent → reply `AlreadySpent`, no change.
+- Replies are non-bounceable and carry the rest of the pool's value back. The pool must accept a reply only from the address computed for the `nullifierHash` in it (AGENTS.md, sender checks).
+- Empty body (502), unknown opcode, trailing bits or refs: rejected before any state change.
+
+**Storage and deletion (the TON-specific double-spend risk).** Per docs.ton.org ("Account status"): an active account whose state has changed is frozen when its storage debt exceeds 0.1 TON; a frozen account is deleted when the debt exceeds 1 TON and its balance is zero; a deleted address can be deployed again. If a spent nullifier were deleted, the canonical StateInit (`spent = false`) could be deployed again at the same address: **a double spend**. A frozen nullifier is safe: it unfreezes only with a StateInit matching its last state (`spent = true`), so the pool's canonical StateInit bounces.
+
+- The contract keeps `NULLIFIER_RESERVE = 0.01 TON` (or its previous balance, if larger) on every `MarkSpent`; the reply carries only the rest. If the pool's value cannot fund it, the transaction fails and nothing is marked.
+- Measured: 10 cells, 2 029 bits (mostly code), 0.00065 TON per year. The reserve lasts about 15 years; deletion becomes possible after about `(0.01 + 1) / 0.00065 ≈ 1 550` years at today's prices. The horizon is dominated by the 1 TON deletion threshold, not by the reserve: a 0.1 TON reserve would give only about 1 690 years.
+- **Accepted risk:** a storage price rise shortens the horizon proportionally (10× → about 155 years). Shrinking the code (e.g. a library cell) would lengthen it; not done (open question 38).
+
+**Gas:** `MarkSpent` with deploy uses a few thousand gas (printed by the test); negligible next to the Groth16 verifier.
