@@ -2,7 +2,7 @@
 target/
 **/*.rs.bk
 
-# Node / Blueprint
+# Node
 node_modules/
 build/
 dist/
@@ -20,8 +20,6 @@ pkg/
 # Editors / OS
 .DS_Store
 .idea/
-.vscode/*
-!.vscode/extensions.json
 .history/
 
 # Acton related files
@@ -44,3 +42,10 @@ global.wallets.toml
 web/dist/
 test-results/
 playwright-report/
+
+# Local agent and editor files: not part of the repository
+AGENTS.md
+CLAUDE.md
+TASK_PROMPT.md
+.claude/
+.vscode/

@@ -76,7 +76,7 @@ The remaining doubt (56 vs 57 partial rounds) is question 14.
 
 ## 12. Acton outside PATH
 
-**Resolved.** CI uses `ton-blockchain/setup-acton` pinned by SHA. Locally, `AGENTS.md` documents `export PATH="$HOME/.acton/bin:$PATH"`.
+**Resolved.** CI uses `ton-blockchain/setup-acton` pinned by SHA. Locally, `README.md` documents `export PATH="$HOME/.acton/bin:$PATH"`.
 
 ## 15. Secret copies in memory
 

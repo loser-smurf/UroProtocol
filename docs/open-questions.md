@@ -28,7 +28,7 @@ Pass of 2026-11-23: every question was decided (owner's instruction: security an
 - ~~**9.** Poseidon on-chain cost~~ — multi-transaction insertion (spec #2).
 - ~~**10.** Poseidon parameters~~ — gcd and round inequalities tested in `poseidon.rs`.
 - ~~**11.** Acton tests cannot read JSON~~ — binary companions, layout tested, CI regenerates.
-- ~~**12.** Acton is installed outside the repo~~ — CI uses `setup-acton`; PATH in AGENTS.md.
+- ~~**12.** Acton is installed outside the repo~~ — CI uses `setup-acton`; PATH in README.md.
 - ~~**13.** `npm audit` after the move to Acton:~~ — `npm audit fix`: bfj 7.0.2 drops underscore, 0 vulnerabilities.
 - ~~**15.** Secret copies in memory~~ — accepted: notes zeroized, `Fr` copies not; the worker is terminated.
 - ~~**16.** Tree depth and root history in vectors~~ — depth 20, history 30 approved (spec §29).

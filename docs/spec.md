@@ -1,6 +1,6 @@
 # Specification
 
-Status of the six design decisions from `TASK_PROMPT.md`. A decision is final only when marked **Approved**. #4–#6 were approved on 2026-11-23 under the owner's instruction to decide every open question (§29).
+Status of the six design decisions of the project. A decision is final only when marked **Approved**. #4–#6 were approved on 2026-11-23 under the owner's instruction to decide every open question (§29).
 
 | #   | Decision                                   | Status                                                       |
 | --- | ------------------------------------------ | ------------------------------------------------------------ |
@@ -10,6 +10,40 @@ Status of the six design decisions from `TASK_PROMPT.md`. A decision is final on
 | 4   | Nullifier storage and reservation          | **Approved** (one contract per nullifier, pool flow §12–§17) |
 | 5   | Deposit matching, storage and gas reserves | **Approved** (exact value §9, `depositFee` §10, refund §26)  |
 | 6   | Tree depth and roots-history size          | **Approved** (depth 20, history 30, 4 levels per step; §29)  |
+
+## Invariants
+
+1. **Conservation.** The pool pays out at most one denomination per accepted deposit. Its balance never drops below `denomination × (deposits − withdrawals)` plus the storage reserve.
+2. **Single spend.** A nullifier hash is accepted at most once, including under concurrent or reordered messages and bounces.
+3. **No payout without proof.** Funds leave the pool only after a valid Groth16 proof for a root from the pool's own history and an unspent nullifier.
+4. **Binding.** `recipient`, `relayer` and `fee` are public inputs; changing any of them invalidates the proof. `fee ≤ denomination`.
+5. **Exact deposits.** A deposit is accepted only with the exact denomination plus the documented gas/storage part; anything else is rejected and returned.
+6. **No privileged roles.** No admin, owner, upgrade or withdrawal-of-funds path besides the proof-based withdraw.
+7. **Generated verifier.** The verifier code equals the output of `export-ton-verifier` for the committed verification key.
+8. **Bounce safety.** Every outgoing message has a defined bounce handler that restores a consistent state.
+9. **Domain separation.** A proof is valid for exactly one pool on one network: the pool address and network id are bound into the proof (directly or via a hash of public inputs). Replaying a proof on another pool, denomination or network fails.
+10. **Canonical inputs.** All public inputs are reduced field elements (`< r`); encodings of addresses and amounts are injective. Non-canonical inputs are rejected before verification.
+11. **Sound circuit.** Every private witness is fully constrained; for any public input, only a prover who knows a matching `(nullifier, secret)` and leaf in the tree can produce an accepted proof.
+12. **Unlinkability.** Apart from what the proof reveals (`root`, `nullifierHash`, bound public inputs), nothing in deposit or withdraw messages, contract state or emitted data links a withdrawal to a specific deposit.
+13. **Secrets stay client-side.** No component other than the user's own client ever receives notes, `nullifier`, `secret` or witnesses.
+14. **Bounded resources.** Every handler has a documented worst-case gas cost independent of the number of deposits; no user can make another user's operation fail by growing state.
+
+Every invariant is referenced by number in this spec, the threat model and the tests.
+
+## Anonymity rules
+
+The question for every change: **"Does this create a link between a deposit and a withdrawal, or shrink the anonymity set?"** If the answer is not a clear "no", the change needs its own approved spec.
+
+- **On-chain fingerprinting.** Deposit and withdraw messages have a fixed shape: same opcode layout, same attached gas/forward amounts, no comments, no free-form fields, no `query_id` derived from user data. Clients must not be distinguishable by how they build messages.
+- **Minimal on-chain data.** The pool stores and emits only what the protocol needs (commitment, leaf index, roots, nullifier hashes). No extra metadata, no sender addresses in withdraw-side state.
+- **Fixed denominations.** Each pool has exactly one denomination. Do not add features (arbitrary amounts, partial withdrawals, top-ups) to a pool without a separate approved spec, because they split the anonymity set.
+- **Withdraw without a funded address.** The relayer path must work for a fresh recipient with zero balance; otherwise users fund the recipient from a linked address.
+- **Client is local-first.** Proofs are generated on the user's device. Notes and witnesses never leave it: not to the relayer, not to the indexer, not to any server.
+- **No leaking queries.** The client downloads the full deposit list or tree (or a whole fixed-size chunk) from the indexer; it never asks for "the path for leaf N" or "the deposit with commitment X", since that request alone reveals which deposit is theirs.
+- **No telemetry.** No analytics, crash reporters, CDN fonts/scripts or other third-party requests in the client or prover. Tor- and VPN-friendly by design.
+- **Relayer and indexer keep no linkable logs.** No IP addresses, user agents or timing logs tied to nullifier hashes, recipients or proofs. No accounts, no sign-up.
+- **Warn the user** about patterns that hurt anonymity: withdrawing shortly after depositing, a small anonymity set, reusing the deposit address as recipient, unique amounts around the pool. Show the current anonymity set size.
+- **Note format** contains only what is needed to withdraw (version, network, pool, denomination, secret material). Never the deposit tx hash, depositor address or timestamps.
 
 ## 1. Hash function — Poseidon (Approved 2026-11-22)
 
