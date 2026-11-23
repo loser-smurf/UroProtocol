@@ -129,6 +129,25 @@ fun Pool.sendSpentOk(
     return net.send(from, genericMsg);
 }
 
+fun Pool.sendAlreadySpent(
+    self,
+    from: address,
+    nullifierHash: uint256,
+    payout: NullifierPayout,
+    config: SendParams = {},
+): SendResultList {
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: AlreadySpent {
+            nullifierHash,
+            payout: payout.toCell(),
+        },
+    });
+    return net.send(from, genericMsg);
+}
+
 /// Send message to the contract with a custom body cell
 fun Pool.sendAny(self, from: address, body: cell, config: SendParams = {}): SendResultList {
     val genericMsg = createMessage({

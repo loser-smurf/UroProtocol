@@ -1,9 +1,6 @@
 // Privacy pool for native TON. Implemented: storage, deploy, opcode dispatch, deposit
-// (steps 6.1-6.8), the withdraw checks (7.3), `MarkSpent` to the nullifier (7.4) and the
-// payout on `SpentOk` (7.5).
-// NOT YET IMPLEMENTED: `AlreadySpent` (refund to origin) and the bounce of `MarkSpent`. Until
-// then their value stays in the pool and the sender loses its gas: never deploy this
-// intermediate version.
+// (steps 6.1-6.8), the withdraw checks (7.3), `MarkSpent` to the nullifier (7.4), the payout on
+// `SpentOk` (7.5), and the refund to `origin` on `AlreadySpent` or a bounced `MarkSpent` (7.6).
 //
 // - All parameters come from the StateInit. There is no admin, owner, setter or upgrade path.
 // - The canonical initial data holds the parameters and `tree = null`. The empty tree is built
@@ -129,7 +126,7 @@ struct (0x55524f57) Withdraw {
     ext: Cell<WithdrawExt>
 }
 
-type PoolMessage = Init | Deposit | ContinueInsert | Withdraw | SpentOk
+type PoolMessage = Init | Deposit | ContinueInsert | Withdraw | SpentOk | AlreadySpent
 
 /// Topic of the deposit log, carried in the external destination (`ExtOutLogBucket`), so the
 /// body holds only protocol data. Future withdraw logs get their own topic.
@@ -234,6 +231,20 @@ fun payOut(p: NullifierPayout, denomination: coins, replyValue: coins) {
     leftover.send(SEND_MODE_CARRY_ALL_BALANCE | SEND_MODE_IGNORE_ERRORS);
 }
 
+/// Sends the rest of an incoming message's value to `origin` and nothing else: the pool keeps
+/// exactly the balance it had before the message.
+fun refundOrigin(origin: address, valueCoins: coins) {
+    reserveGramsOnBalance(balanceBeforeMessage(valueCoins), RESERVE_MODE_EXACT_AMOUNT);
+    val refund = createMessage({
+        bounce: BounceMode.NoBounce,
+        value: 0,
+        dest: origin,
+    });
+    // SAFETY: the reserve above keeps the pool's balance from before this message, so only
+    // what is left of this message's value goes out. IGNORE_ERRORS: nothing left, nothing sent.
+    refund.send(SEND_MODE_CARRY_ALL_BALANCE | SEND_MODE_IGNORE_ERRORS);
+}
+
 /// Balance the pool held before a message carrying `valueCoins` was credited.
 fun balanceBeforeMessage(valueCoins: coins): coins {
     return contract.getOriginalBalance() - valueCoins;
@@ -317,7 +328,29 @@ fun onInternalMessage(in: InMessage) {
             // and echoed unchanged, and fee <= denomination was checked there.
             payOut(msg.payout.load(), st.denomination, in.valueCoins);
         }
+        AlreadySpent => {
+            // Same sender check as SpentOk. The note was spent before: no payout, only the rest
+            // of this withdraw's value goes back to whoever sent it (threat model Z1-Z3).
+            assert (
+                in.senderAddress == nullifierAddressFor(contract.getAddress(), msg.nullifierHash)
+            ) throw PoolErrors.NotNullifier;
+            refundOrigin(msg.payout.load().origin, in.valueCoins);
+        }
     }
+}
+
+/// The only bounceable message the pool sends is `MarkSpent` (RichBounce). If it bounces (the
+/// nullifier ran out of gas or could not fund its reserve), nothing was marked: no payout, the
+/// rest of the value goes back to `origin` and the note can be withdrawn again (threat model
+/// Z4-Z6). Anything else that arrives bounced throws and stays in the pool.
+fun onBouncedMessage(in: InMessageBounced) {
+    val rich = RichBounceBody.fromSlice(in.bouncedBody);
+    val original = MarkSpent.fromCell(rich.originalBody);
+    // Bounces are created by the network from the pool's own message; checked anyway.
+    assert (
+        in.senderAddress == nullifierAddressFor(contract.getAddress(), original.nullifierHash)
+    ) throw PoolErrors.NotNullifier;
+    refundOrigin(original.payout.load().origin, in.valueCoins);
 }
 
 /// The network's global id (config param 19), so a proof is valid on one network only.

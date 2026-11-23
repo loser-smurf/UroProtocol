@@ -303,7 +303,7 @@ There is no explicit "domain field" to compare: the domain is bound by computing
 
 ## 15. MarkSpent from the pool (step 7.4, 2026-11-23)
 
-**Status:** implemented. Payout on `SpentOk`: §16. Still missing: refund on `AlreadySpent` and the bounce of `MarkSpent` (their value stays in the pool; do not deploy before they exist).
+**Status:** implemented. Payout on `SpentOk`: §16. Refund on `AlreadySpent` and on a bounced `MarkSpent`: §17.
 
 **Flow.** After every check of §14 passes, the pool writes nothing and sends exactly one message:
 
@@ -330,3 +330,19 @@ There is no explicit "domain field" to compare: the domain is bound by computing
 `fee ≤ denomination` was checked at withdraw time, so `denomination − fee ≥ 0`. `WITHDRAW_MIN_VALUE` (0.2 TON) leaves about 0.18 TON in the reply, far more than the payouts' forward fees (tested with a masterchain recipient, the most expensive case).
 
 **Measured:** withdraw 133 200 gas, nullifier 3 740, `SpentOk` handler 9 276; a full withdrawal is 6 transactions (withdraw, MarkSpent, SpentOk, recipient, relayer, origin). The pool balance drops by exactly one denomination per spent note.
+
+## 17. AlreadySpent and bounced MarkSpent (step 7.6, 2026-11-23)
+
+Both paths pay nothing and send the rest of the incoming value to `origin`, keeping exactly the pool's previous balance (reserve, then `CARRY_ALL_BALANCE | IGNORE_ERRORS`).
+
+- **`AlreadySpent`** is accepted only from `nullifierAddressFor(pool, hash in the body)` (otherwise 415). Repeated withdrawals of a spent note never cost the pool.
+- **Bounced `MarkSpent`** (`onBouncedMessage`, `RichBounce`): the original body is parsed from `RichBounceBody.originalBody`; the sender is checked against the nullifier address for its hash; `origin` gets the bounced value. Nothing was marked, so the note can be withdrawn again. Any other bounced message throws and stays in the pool (the pool sends no other bounceable message).
+
+**TON behaviour found in testing (emulator).**
+
+- **Real out-of-gas in the nullifier burns the whole value:** gas consumes everything up to the message value, so no bounce can be paid and nothing reaches `origin`. Nothing is marked and nothing paid; the note stays withdrawable. With `WITHDRAW_MIN_VALUE` this cannot happen at current prices (the nullifier needs 3 740 gas, about 0.00025 TON, and receives about 0.19 TON); it needs a gas price rise of roughly 750×.
+- **A bounce with value happens when the nullifier's computation succeeds but its action phase fails** (e.g. it cannot fund its 0.01 TON reserve). Then the pool refunds `origin` with what is left.
+
+Both are tested for real by running the trace step by step and scaling the basechain gas price only for the nullifier's transaction (×1000 for out-of-gas; ×745 so that 0.005 TON remains, below the reserve).
+
+**Emulator config:** `freeze_due_limit = 0.1 TON`, `delete_due_limit = 1 TON` (matches the docs, §12).
