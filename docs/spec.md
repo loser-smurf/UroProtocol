@@ -449,3 +449,55 @@ Last run: 600 operations (159 deposits, 46 rejected deposits, 143 withdrawals, 4
 Deployed with `acton script scripts/deploy_pool.tolk --net testnet` (wallet `deployer-v5`, W5). The script refuses any network whose global id (config 19, fetched from the network) is not −3, and does nothing if the pool exists. Checked on chain with `acton rpc`: code hash, storage (empty tree), getters `getDenomination`, `getDepositFee`, `getNextIndex = 0`, `getWithdrawMinValue = 43 146 672` nanoton (the same as in the emulator: testnet prices equal the bundled config today).
 
 **Found:** inside `acton script`, `blockchain.configParam(19)` returns the script VM's local config (−239) even with `--net testnet`; the network's config comes from `scripts.fetchConfig()`. Testnet's global id is −3 (question 42).
+
+## 23. CLI `tonpool` (step 9, 2026-11-23)
+
+**TESTNET ONLY, INSECURE setup.** Crate `crates/cli`, binary `tonpool`. The CLI uses blocking HTTP (`ureq`, rustls only) to toncenter v2 testnet. The key comes from `TONCENTER_TESTNET_API_KEY` in the environment, or from that one line in `./.env`. Arguments are parsed with std only.
+
+| command                                     | what it does                                                                                                                                                                         |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `note new --pool <addr> --out <file>`       | Checks the pool is canonical, makes a note from `getrandom` and writes it to a new file (`O_EXCL`, mode 0600). Prints no secret                                                      |
+| `deposit --note <file>`                     | Checks the pool and the denomination, syncs, refuses a commitment already in the pool (§11). Prints a `ton://transfer` link and the body with exactly `denomination + depositFee`    |
+| `sync --pool <addr>`                        | Rebuilds the tree from every deposit log and checks it against `getRoot` / `isKnownRoot`                                                                                             |
+| `status --note <file>`                      | Reports deposited, spent and the anonymity set, all from the full history                                                                                                            |
+| `withdraw --note <file> --recipient <addr>` | Syncs, makes the proof locally and verifies it natively. Prints a `ton://transfer` link with `getWithdrawMinValue` and the body, with warnings. `--relayer` is refused until step 13 |
+
+**Accepted pools.** The address must equal `pool_address(embedded pool code, {denomination, depositFee from the getters, 20, 30, 4})`. Anything else is refused (P1, CL4). The embedded code is `circuits/withdraw/artifacts/pool_code.boc`, so its verification key is the INSECURE one that `insecure_setup(20)` reproduces at run time.
+
+**Sync.**
+
+- **Deposit logs** are the pool's external-out messages; each body must parse exactly as `DepositLog`. Leaf indices must be exactly `0..n`.
+- **Root check:**
+    - `n == getNextIndex`: the root must equal `getRoot`;
+    - `n == getNextIndex + 1`: the last insertion is still running, so the root of the first `n − 1` leaves must equal `getRoot`;
+    - `getNextIndex > n`: newer deposits arrived after the fetch, so the rebuilt root must satisfy `isKnownRoot`;
+    - anything else is an error.
+- **Spent hashes** come from `SpentOk` in-messages whose sender equals the nullifier address computed locally for the hash. This answers "is this note spent" without asking about the note (§13).
+- **Archival fallback.** If toncenter's archival mode is unavailable (code 542, frequent on testnet), regular nodes are used. If they lack old history, the leaf-order or root check fails.
+
+**Network requests** are only `getTransactions(pool)` and the pool's getters. A test records every request of every command and checks that each one is about the pool (CL9).
+
+**Self-withdrawal.** `relayer = recipient`, `fee = 0` (question 18 still open). Proof blinding comes from ChaCha (`StdRng`) seeded with 32 bytes of `getrandom`. Warnings:
+
+- the sending wallet becomes public as the sender (origin);
+- the recipient is the depositor (known from the deposit transaction);
+- less than 24 hours since the deposit;
+- an anonymity set under 20.
+
+**Tests.** 18 in total:
+
+- 4 unit tests and 14 integration tests against a fake chain;
+- one regression test on the pool's real testnet history (`crates/cli/tests/fixtures`);
+- 8 of 8 mutants killed: SpentOk sender check, canonical pool, duplicate deposit, root check, leaf order, file mode, overwrite, spent refusal.
+
+**Full cycle on testnet (9.7, 2026-11-23).** The bodies were sent by `scripts/send_to_pool.tolk` from Acton wallet `deployer-v5`. The `ton://` links were not opened in a wallet app (question 50).
+
+| step                | result                                                                                                                                                |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sync` (empty pool) | 0 deposits; root `0x20d2…ae74` = `getRoot`; three text-comment spam transfers in the history ignored                                                  |
+| `note new`          | file mode 0600                                                                                                                                        |
+| `deposit` + send    | 1.3 TON, 6 transactions (wallet, Deposit, 4 × ContinueInsert)                                                                                         |
+| `sync` / `status`   | 1 deposit; root `0x6a41…19c9` = `getRoot`; "Deposited: leaf 0"; a second `deposit` refused                                                            |
+| `withdraw` + send   | proof in 1.35 s CPU (with the setup); all four warnings shown (same wallet, recipient = depositor, < 24 h, set of 1); 0.0431 TON sent, 6 transactions |
+| `status` afterwards | "Spent: yes"; a second `withdraw` refused locally                                                                                                     |
+| balances            | wallet 0.5933 → 1.5720 TON; pool 0.354 TON (initial 0.197 + deposit-fee remainder)                                                                    |

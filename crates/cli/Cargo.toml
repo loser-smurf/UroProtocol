@@ -1,0 +1,24 @@
+[package]
+name = "cli"
+version = "0.1.0"
+description = "tonpool CLI: notes, deposit links, sync, status and self-withdrawal (TESTNET ONLY, INSECURE setup)."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tonpool"
+path = "src/main.rs"
+
+[dependencies]
+ark-bls12-381.workspace = true
+ark-groth16.workspace = true
+ark-serialize.workspace = true
+ark-std.workspace = true
+common = { path = "../common" }
+getrandom.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+withdraw = { path = "../../circuits/withdraw" }
+zeroize.workspace = true

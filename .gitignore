@@ -36,3 +36,6 @@ global.libraries.toml
 *.mnemonic
 wallets.toml
 global.wallets.toml
+
+# Deposit notes (secret): never in the repository
+*.note

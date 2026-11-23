@@ -5,8 +5,8 @@
 //! client never has to ask a remote node "what is the address for this nullifier hash".
 //!
 //! Scope is deliberately small and fail-closed: only ordinary (non-exotic, level 0) cells;
-//! BOCs with an index, CRC or cache bits, several roots, absent cells, back references or
-//! trailing bytes are rejected.
+//! BOCs with an index or cache bits, several roots, absent cells, back references or
+//! trailing bytes are rejected. A CRC32C, if present, must match.
 
 use sha2::{Digest, Sha256};
 
@@ -318,8 +318,19 @@ pub fn parse_boc(bytes: &[u8]) -> Result<Cell, CellError> {
         return Err(bad("magic"));
     }
     let flags = r.u8()?;
-    if flags & 0xe0 != 0 {
-        return Err(bad("index, CRC or cache bits not supported"));
+    if flags & 0xa0 != 0 {
+        return Err(bad("index or cache bits not supported"));
+    }
+    if flags & 0x40 != 0 {
+        // CRC32C of everything before it, little-endian, in the last 4 bytes.
+        if bytes.len() < 4 + 5 {
+            return Err(bad("truncated"));
+        }
+        let (body, crc) = bytes.split_at(bytes.len() - 4);
+        if crc32c(body).to_le_bytes() != crc {
+            return Err(bad("CRC32C mismatch"));
+        }
+        r.b = body;
     }
     if flags & 0x18 != 0 {
         return Err(bad("reserved flags"));
@@ -400,6 +411,18 @@ pub fn parse_boc(bytes: &[u8]) -> Result<Cell, CellError> {
         built[i] = Some(Cell::new(data, raw[i].bits, refs).map_err(|_| bad("cell"))?);
     }
     built[root].take().ok_or(bad("root"))
+}
+
+/// CRC-32C (Castagnoli, reflected polynomial 0x82f63b78), as used by BOCs.
+pub fn crc32c(data: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in data {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0x82f6_3b78 } else { crc >> 1 };
+        }
+    }
+    !crc
 }
 
 struct Reader<'a> {
@@ -494,6 +517,24 @@ mod tests {
         let mut s = String::from("0x");
         push_hex(&mut s, &h);
         s
+    }
+
+    #[test]
+    fn crc32c_check_value_and_boc_with_crc() {
+        // Standard check value of CRC-32C.
+        assert_eq!(crc32c(b"123456789"), 0xe306_9283);
+        // A bounce body from a real testnet transaction (toncenter, `te6cck...`, with CRC).
+        let boc = crate::ton_address::base64_decode(
+            "te6cckEBAQEAJgAASP////8AAAAAR2V0IDMwMCB0ZXN0bmV0IFRPTiB8IFRHOiBAdCV7ZnM=",
+        )
+        .unwrap();
+        assert_eq!(boc[4] & 0x40, 0x40);
+        let c = parse_boc(&boc).unwrap();
+        assert_eq!(c.parser().uint(32).unwrap(), 0xffff_ffff);
+        let mut broken = boc.clone();
+        let n = broken.len();
+        broken[n - 6] ^= 1;
+        assert_eq!(parse_boc(&broken).unwrap_err(), CellError::BadBoc("CRC32C mismatch"));
     }
 
     #[test]

@@ -28,7 +28,7 @@ Removed on 2026-11-22 with the move to Acton: `@ton/blueprint`, `@ton/sandbox`, 
 | Deployer wallet | Acton wallet `deployer-v5` (W5, `v5r1`), local store               |
 | API             | toncenter v2 testnet; key in `.env` as `TONCENTER_TESTNET_API_KEY` |
 
-Planned for the CLI (step 9, approved 2026-11-23, not added yet): `ureq` 3.5.2 with `rustls` only.
+CLI (`crates/cli`, approved 2026-11-23): `ureq` 3.5.2, `default-features = false`, `rustls` only (no gzip, no native-tls). It pulls in, among others, `rustls` 0.23.46, `ring` 0.17.14, `rustls-webpki` 0.103.17, `webpki-roots` 1.0.12, `http` 1.5.0, `httparse` 1.10.1, `ureq-proto` 0.7.1 and `base64` 0.23.1 (exact set in `Cargo.lock`). The prover and `common` do not depend on it.
 
 ## CI actions (pinned by commit SHA, `.github/workflows/ci.yml`)
 

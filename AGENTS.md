@@ -44,6 +44,8 @@ npm run gen:withdraw     # withdraw verifier, pool code, proofs and e2e vectors 
 npx prettier --check .
 acton script scripts/deploy_pool.tolk               # deploy in emulation (nothing sent)
 acton script scripts/deploy_pool.tolk --net testnet # testnet deploy; ask first
+cargo run -p cli --bin tonpool -- <command>          # CLI: note new, deposit, sync, status, withdraw
+acton script scripts/send_to_pool.tolk --net testnet <nanoton> <body hex>  # send a CLI body from deployer-v5
 ```
 
 Acton lives in `~/.acton/bin` (`export PATH="$HOME/.acton/bin:$PATH"`). Testnet wallets are kept by `acton wallet` (never in `.env` or the repo); the toncenter key goes in `.env` as `TONCENTER_TESTNET_API_KEY`.
