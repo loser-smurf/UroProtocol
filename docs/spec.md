@@ -238,11 +238,11 @@ The worst case is the **first** leaf, not the last: a left child also writes its
 
 **Messages** (all fixed-shape, strict parse):
 
-| message        | opcode       | body                    | direction        |
-| -------------- | ------------ | ----------------------- | ---------------- |
-| `MarkSpent`    | `0x55524f4d` | none                    | pool → nullifier |
-| `SpentOk`      | `0x55524f53` | `nullifierHash:uint256` | nullifier → pool |
-| `AlreadySpent` | `0x55524f41` | `nullifierHash:uint256` | nullifier → pool |
+| message        | opcode       | body                                         | direction        |
+| -------------- | ------------ | -------------------------------------------- | ---------------- |
+| `MarkSpent`    | `0x55524f4d` | `nullifierHash:uint256`, ref `payout` (§15)  | pool → nullifier |
+| `SpentOk`      | `0x55524f53` | `nullifierHash:uint256`, ref `payout` echoed | nullifier → pool |
+| `AlreadySpent` | `0x55524f41` | `nullifierHash:uint256`, ref `payout` echoed | nullifier → pool |
 
 - `MarkSpent` is accepted only from `pool` (501 otherwise). Unspent → `spent = true`, reply `SpentOk`. Spent → reply `AlreadySpent`, no change.
 - Replies are non-bounceable and carry the rest of the pool's value back. The pool must accept a reply only from the address computed for the `nullifierHash` in it (AGENTS.md, sender checks).
@@ -300,3 +300,20 @@ There is no explicit "domain field" to compare: the domain is bound by computing
 **Measured** (emulator): all checks including verification ≈ 129 000 gas; a rejection at the root check ≈ 23 700 gas; a rejection at the value check < 20 000 gas. The pool code grew to about 11.4 kB (BOC) with the verifier: storage 159 cells, 0.0103 TON per year (was 0.009). Deposit cost unchanged (0.1432 TON worst case).
 
 **Test artifacts** (`npm run gen:withdraw`, INSECURE fixed-seed setup, FAKE notes): `circuits/withdraw/artifacts/{vk.json, pool_code.boc, withdraw_proofs.json, withdraw_proofs.bin}`. Proofs are bound to the canonical test pool's address, which depends on the pool code; a test fails until the artifacts are regenerated after any pool code change.
+
+## 15. MarkSpent from the pool (step 7.4, 2026-11-23)
+
+**Status:** implemented. The reply handling (payout on `SpentOk`, refund on `AlreadySpent`) and the bounce of `MarkSpent` are the next steps. **Until they exist a valid withdraw marks the nullifier spent and pays nothing: this intermediate version must never be deployed.**
+
+**Flow.** After every check of §14 passes, the pool writes nothing and sends exactly one message:
+
+- to `nullifierAddressFor(pool, nullifierHash)`, with the canonical StateInit (deploy-or-call); address and StateInit come from one function, so they cannot differ;
+- body `MarkSpent { nullifierHash:uint256, payout: ref }`, `payout = recipient | relayer | fee:uint128 | origin` with `origin = sender of the withdraw message` (§14). The payout is in a ref: the body would be 1 217 bits;
+- bounce mode `RichBounce` (the bounced body carries the whole original body, so the pool can refund `origin` in the bounce step);
+- value: everything left of the withdraw value after the pool's own fees (`CARRY_ALL_BALANCE` above a reserve of the pool's previous balance, bounce on action failure). Pooled funds never leave in this step.
+
+**Nullifier changes.** `MarkSpent` now carries `nullifierHash` and `payout`. The nullifier rejects a hash other than its own (503) and echoes `payout` unchanged in `SpentOk` / `AlreadySpent`. The nullifier code changed, hence all nullifier addresses: `nullifier_code.boc` and the address vectors were regenerated (Rust and Acton agree again).
+
+**Why the pool keeps no spent set.** Uniqueness comes only from the nullifier contract (inv. 2); Groth16 proofs are re-randomisable, so the pool never keys anything on proof bytes. A second withdraw of the same note sends `MarkSpent` again and receives `AlreadySpent` (tested).
+
+**Measured:** withdraw transaction incl. verification and `MarkSpent` ≈ 132 900 gas.

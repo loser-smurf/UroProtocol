@@ -84,7 +84,15 @@ get fun `test a nullifier deployed from the pool lands at the computed address`(
         bounce: true,
         value: grams("0.05"),
         dest: { workchain: BASECHAIN, stateInit: n.stateInit! },
-        body: MarkSpent {},
+        body: MarkSpent {
+            nullifierHash,
+            payout: NullifierPayout {
+                recipient: pool,
+                relayer: pool,
+                fee: 0,
+                origin: pool,
+            }.toCell(),
+        },
     });
     val res = net.send(pool, markMessage);
     expect(res).toHaveSuccessfulTx<MarkSpent>({ from: pool, to: computed, deploy: true });

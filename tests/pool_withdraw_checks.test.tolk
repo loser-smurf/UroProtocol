@@ -4,174 +4,21 @@
 //
 // Order (spec §14): opcode -> value -> canonical inputs -> domain -> fee -> root -> proof.
 // Every check has its own test and a test that it runs before the next one. A withdraw that
-// passes every check currently ends in WithdrawNotImplemented (499): the payout is step 7.4.
+// passes every check sends `MarkSpent` to its nullifier (step 7.4, pool_mark_spent.test.tolk);
+// a rejected one changes nothing and sends nothing but the bounce.
 // Threat model W*: see docs/threat-model.md "Withdraw checks".
 
 import "@acton/build"
-import "@acton/fs"
 import "@acton/io"
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@acton/types/big_array"
-import "@acton/types/transaction"
 import "@contracts/pool"
 import "@contracts/poseidon_constants"
 import "@contracts/withdraw_verifier"
 import "@wrappers/Pool.gen"
-import "@tests/lib/snake"
-import "@tests/lib/vectors"
-
-const PROOFS_BIN = "circuits/withdraw/artifacts/withdraw_proofs.bin"
-const MERKLE20_BIN = "crates/common/vectors/merkle_depth20.bin"
-const TESTNET_GLOBAL_ID = -3
-
-const DENOMINATION = 10000000000 // 10 TON
-const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10
-const PASSED = 499 // WithdrawNotImplemented: every check passed
-
-const KIND_VALID = 0
-const KIND_OTHER_POOL = 1
-const KIND_OTHER_NETWORK = 2
-
-struct ProofCase {
-    kind: int
-    piA: slice
-    piB: slice
-    piC: slice
-    root: int
-    nullifierHash: int
-    recipient: address
-    relayer: address
-    fee: int
-}
-
-struct Fixture {
-    codeHash: int
-    pool: address
-    cases: array<ProofCase>
-}
-
-fun loadAddr(mutate s: slice): address {
-    var wc = loadSnakeUint(mutate s, 8);
-    if (wc >= 128) {
-        wc -= 256;
-    }
-    return address.fromWorkchainAndHash(wc, loadSnakeUint(mutate s, 256));
-}
-
-fun loadFixture(): Fixture {
-    var s = fs.readBytes(PROOFS_BIN)!;
-    expect(loadSnakeUint(mutate s, 8)).toEqual(1);
-    val codeHash = loadSnakeUint(mutate s, 256);
-    val pool = loadAddr(mutate s);
-    val n = loadSnakeUint(mutate s, 8);
-    var cases: array<ProofCase> = [];
-    repeat (n) {
-        val kind = loadSnakeUint(mutate s, 8);
-        val piA = loadSnakeBits(mutate s, 48 * 8);
-        val piB = loadSnakeBits(mutate s, 96 * 8);
-        val piC = loadSnakeBits(mutate s, 48 * 8);
-        val root = loadSnakeUint(mutate s, 256);
-        val nullifierHash = loadSnakeUint(mutate s, 256);
-        val recipient = loadAddr(mutate s);
-        val relayer = loadAddr(mutate s);
-        val fee = loadSnakeUint(mutate s, 128);
-        cases.push({ kind, piA, piB, piC, root, nullifierHash, recipient, relayer, fee });
-    }
-    expect(snakeIsEmpty(s)).toBeTrue();
-    return {
-        codeHash,
-        pool,
-        cases,
-    };
-}
-
-fun useTestnet() {
-    var config = testing.getConfig();
-    config.set(19, beginCell().storeInt(TESTNET_GLOBAL_ID, 32).endCell());
-    expect(testing.setConfig(config)).toBeTrue();
-    expect(blockchain.configParam(19)!.beginParse().loadInt(32)).toEqual(TESTNET_GLOBAL_ID);
-}
-
-fun poolParams(denomination: int): PoolStorage {
-    return {
-        denomination,
-        depositFee: DEPOSIT_FEE,
-        depth: 20,
-        historySize: 30,
-        levelsPerStep: 4,
-        tree: null,
-    };
-}
-
-fun deployPool(st: PoolStorage): Pool {
-    val pool = Pool.fromStorage(st);
-    val deployMessage = createMessage({
-        bounce: true,
-        value: grams("1"),
-        dest: { workchain: BASECHAIN, stateInit: pool.stateInit! },
-        body: Init {},
-    });
-    expect(net.send(testing.treasury("deployer").address, deployMessage)).toHaveSuccessfulDeploy({
-        to: pool.address,
-    });
-    return pool;
-}
-
-/// Canonical test pool with the 8 FAKE deposits of the depth-20 vectors.
-fun livePool(): (Pool, Fixture) {
-    useTestnet();
-    val fx = loadFixture();
-    val pool = deployPool(poolParams(DENOMINATION));
-    expect(pool.address == fx.pool).toBeTrue();
-    var s = fs.readBytes(MERKLE20_BIN)!;
-    loadMerkleHeader(mutate s);
-    val sender = testing.treasury("depositor");
-    repeat (8) {
-        val (commitment, _) = loadMerkleDeposit(mutate s, 20);
-        pool.sendDeposit(
-            sender.address,
-            commitment,
-            { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
-        );
-    }
-    expect(pool.getNextIndex()).toEqual(8);
-    return (pool, fx);
-}
-
-fun pointCell(p: slice): cell {
-    return beginCell().storeSlice(p).endCell();
-}
-
-fun proofCell(c: ProofCase): cell {
-    return beginCell()
-        .storeRef(pointCell(c.piA))
-        .storeRef(pointCell(c.piB))
-        .storeRef(pointCell(c.piC))
-        .endCell();
-}
-
-fun body(c: ProofCase): cell {
-    return Withdraw {
-        proof: proofCell(c),
-        root: c.root,
-        nullifierHash: c.nullifierHash,
-        ext: WithdrawExt {
-            recipient: c.recipient,
-            relayer: c.relayer,
-            fee: c.fee,
-        }.toCell(),
-    }.toCell();
-}
-
-fun dataHash(addr: address): int {
-    val st = testing.getAccountState(addr)!.storage.state;
-    if (st is TlbAccountStateActive) {
-        return st.stateInit.data!.hash();
-    }
-    throw 999;
-}
+import "@tests/lib/withdraw_fixture"
 
 /// Sends `b` with `value`; expects exit `exitCode`, a bounce to the sender, no other message
 /// from the pool, and no state change. Returns the gas of the pool transaction.
@@ -186,8 +33,17 @@ fun expectExit(pool: Pool, b: cell, value: int, exitCode: int): int {
     return res.at(0).gasUsed;
 }
 
+/// Every check passes: the pool's transaction succeeds and sends `MarkSpent`.
+fun expectPassesWith(pool: Pool, c: ProofCase, value: int): int {
+    val sender = testing.treasury("relayer-wallet");
+    val res = pool.sendAny(sender.address, body(c), { value, bounce: true });
+    expect(res).toHaveSuccessfulTx({ from: sender.address, to: pool.address });
+    expect(res).toHaveTx({ from: pool.address, opcode: MARK_SPENT_OP });
+    return res.at(0).gasUsed;
+}
+
 fun expectPasses(pool: Pool, c: ProofCase): int {
-    return expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PASSED);
+    return expectPassesWith(pool, c, WITHDRAW_MIN_VALUE);
 }
 
 // ------------------------------------------------------------------ fixtures are current
@@ -279,7 +135,7 @@ get fun `test malformed withdraw bodies are rejected`() {
             { value: WITHDRAW_MIN_VALUE, bounce: true },
         );
         expect(res).toHaveFailedTx({ to: pool.address, exitCode: isNonZero });
-        expect(res).toNotHaveTx({ to: pool.address, exitCode: PASSED });
+        expect(res).toNotHaveTx({ from: pool.address, opcode: MARK_SPENT_OP });
         expect(dataHash(pool.address)).toEqual(before);
         i += 1;
     }
@@ -299,7 +155,7 @@ get fun `test value below the minimum is rejected before anything else`() {
     // Rejected cheaply: the proof was not verified.
     expect(gas < 20000).toBeTrue();
     // Exactly the minimum is enough.
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PASSED);
+    expectPassesWith(pool, c, WITHDRAW_MIN_VALUE);
     // Value check runs before the canonical check.
     var bad = c;
     bad.root = c.root + BLS_R;

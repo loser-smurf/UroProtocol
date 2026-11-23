@@ -4,7 +4,8 @@
 // - Only `pool` may send `MarkSpent`. Anything else (other sender, unknown opcode, empty body,
 //   trailing data) throws before any state change (threat model N1, N4).
 // - `MarkSpent` on an unspent nullifier sets `spent = true` and replies `SpentOk`; on a spent one
-//   it replies `AlreadySpent` and changes nothing (N2).
+//   it replies `AlreadySpent` and changes nothing (N2). Its `nullifierHash` must be this
+//   contract's own; its `payout` cell is echoed back unchanged in either reply (spec §15).
 // - Anyone may deploy the canonical StateInit in advance: the contract then exists with
 //   `spent = false` and the pool can still mark it (N3). A StateInit with `spent = true` or
 //   another pool lives at a different address.
@@ -22,6 +23,8 @@ enum NullifierErrors {
     NotPool = 501
     /// The message has no body.
     EmptyBody = 502
+    /// `MarkSpent` names another nullifier hash than this contract's.
+    WrongNullifierHash = 503
 }
 
 /// Balance the contract keeps for storage (spec §12). Measured storage fee is far below
@@ -44,6 +47,7 @@ fun onInternalMessage(in: InMessage) {
     match (msg) {
         MarkSpent => {
             assert (in.senderAddress == st.pool) throw NullifierErrors.NotPool;
+            assert (msg.nullifierHash == st.nullifierHash) throw NullifierErrors.WrongNullifierHash;
             val wasSpent = st.spent;
             if (!wasSpent) {
                 st.spent = true;
@@ -60,13 +64,19 @@ fun onInternalMessage(in: InMessage) {
                     bounce: false,
                     value: 0,
                     dest: st.pool,
-                    body: AlreadySpent { nullifierHash: st.nullifierHash },
+                    body: AlreadySpent {
+                        nullifierHash: st.nullifierHash,
+                        payout: msg.payout,
+                    },
                 })
                 : createMessage({
                     bounce: false,
                     value: 0,
                     dest: st.pool,
-                    body: SpentOk { nullifierHash: st.nullifierHash },
+                    body: SpentOk {
+                        nullifierHash: st.nullifierHash,
+                        payout: msg.payout,
+                    },
                 });
             // SAFETY: the reserve above keeps max(previous balance, NULLIFIER_RESERVE) on the
             // contract and bounces the transaction if it cannot; the reply carries only the rest

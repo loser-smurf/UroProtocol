@@ -23,13 +23,31 @@ fun canonical(pool: address, nullifierHash: int): Nullifier {
     return Nullifier.fromStorage({ pool, nullifierHash, spent: false });
 }
 
+/// FAKE payout the test "pool" attaches; the nullifier must echo it unchanged.
+fun testPayout(): NullifierPayout {
+    return {
+        recipient: address.fromWorkchainAndHash(0, 0xaa),
+        relayer: address.fromWorkchainAndHash(0, 0xbb),
+        fee: 12345,
+        origin: address.fromWorkchainAndHash(0, 0xcc),
+    };
+}
+
+/// Nullifier hash in a wrapper's StateInit data.
+fun hashOf(n: Nullifier): int {
+    return NullifierStorage.fromCell(n.stateInit!.data).nullifierHash;
+}
+
 /// What the pool will do: send `MarkSpent` with the canonical StateInit (deploy-or-call).
 fun markFrom(from: address, n: Nullifier, value: int): SendResultList {
     val markMessage = createMessage({
         bounce: true,
         value,
         dest: { workchain: BASECHAIN, stateInit: n.stateInit! },
-        body: MarkSpent {},
+        body: MarkSpent {
+            nullifierHash: hashOf(n),
+            payout: testPayout().toCell(),
+        },
     });
     return net.send(from, markMessage);
 }
@@ -42,12 +60,31 @@ fun isActive(addr: address): bool {
     return state.storage.state is TlbAccountStateActive;
 }
 
+/// Expected replies, built by hand: opcode | nullifierHash | ref(payout as sent).
+fun payoutCell(): cell {
+    val p = testPayout();
+    return beginCell()
+        .storeAddress(p.recipient)
+        .storeAddress(p.relayer)
+        .storeUint(p.fee, 128)
+        .storeAddress(p.origin)
+        .endCell();
+}
+
 fun spentOkBody(nullifierHash: int): cell {
-    return beginCell().storeUint(0x55524f53, 32).storeUint(nullifierHash, 256).endCell();
+    return beginCell()
+        .storeUint(0x55524f53, 32)
+        .storeUint(nullifierHash, 256)
+        .storeRef(payoutCell())
+        .endCell();
 }
 
 fun alreadySpentBody(nullifierHash: int): cell {
-    return beginCell().storeUint(0x55524f41, 32).storeUint(nullifierHash, 256).endCell();
+    return beginCell()
+        .storeUint(0x55524f41, 32)
+        .storeUint(nullifierHash, 256)
+        .storeRef(payoutCell())
+        .endCell();
 }
 
 fun isNonZero(code: int32): bool {
@@ -131,7 +168,12 @@ get fun `test MarkSpent from a stranger on a spent nullifier is rejected`() {
     val n = canonical(poolAddr(), NH);
     markFrom(poolAddr(), n, MARK_VALUE);
     val stranger = testing.treasury("stranger");
-    val res = n.sendMarkSpent(stranger.address, { value: MARK_VALUE, bounce: true });
+    val res = n.sendMarkSpent(
+        stranger.address,
+        NH,
+        testPayout(),
+        { value: MARK_VALUE, bounce: true },
+    );
     expect(res).toHaveFailedTx({ to: n.address, exitCode: NullifierErrors.NotPool as int });
     expect(res).toNotHaveTx({ from: n.address, to: stranger.address, bounced: false });
     expect(n.isSpent()).toBeTrue();
@@ -240,4 +282,37 @@ get fun `test deletion horizon is at least 1000 years at current prices`() {
         years,
     );
     expect(years >= 1000).toBeTrue();
+}
+
+// ------------------------------------------------- MarkSpent payload (step 7.4)
+
+get fun `test MarkSpent with another nullifier hash is rejected`() {
+    val n = canonical(poolAddr(), NH);
+    markFrom(poolAddr(), canonical(poolAddr(), NH + 1), MARK_VALUE); // unrelated record
+    val deployMessage = createMessage({
+        bounce: true,
+        value: MARK_VALUE,
+        dest: { workchain: BASECHAIN, stateInit: n.stateInit! },
+        body: MarkSpent {
+            nullifierHash: NH + 1,
+            payout: testPayout().toCell(),
+        },
+    });
+    val res = net.send(poolAddr(), deployMessage);
+    expect(res).toHaveFailedTx({
+        to: n.address,
+        exitCode: NullifierErrors.WrongNullifierHash as int,
+    });
+    expect(res).toNotHaveTx({ from: n.address, to: poolAddr(), body: spentOkBody(NH + 1) });
+    expect(n.isSpent()).toBeFalse();
+}
+
+get fun `test payout is echoed unchanged in both replies`() {
+    val n = canonical(poolAddr(), NH);
+    // The hand-built payout equals the struct encoding the pool uses.
+    expect(testPayout().toCell().hash()).toEqual(payoutCell().hash());
+    val first = markFrom(poolAddr(), n, MARK_VALUE);
+    expect(first).toHaveTx({ from: n.address, to: poolAddr(), body: spentOkBody(NH) });
+    val second = markFrom(poolAddr(), n, MARK_VALUE);
+    expect(second).toHaveTx({ from: n.address, to: poolAddr(), body: alreadySpentBody(NH) });
 }

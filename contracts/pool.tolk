@@ -1,6 +1,8 @@
 // Privacy pool for native TON. Implemented: storage, deploy, opcode dispatch, deposit
-// (steps 6.1-6.8) and the withdraw checks (step 7.3). The withdraw payout is not implemented
-// yet: after every check passes, `Withdraw` throws `WithdrawNotImplemented`.
+// (steps 6.1-6.8), the withdraw checks (7.3) and `MarkSpent` to the nullifier (7.4).
+// NOT YET IMPLEMENTED: handling the nullifier's reply (payout) and the bounce of `MarkSpent`.
+// Until then a valid withdraw marks the nullifier spent and pays nothing: never deploy this
+// intermediate version.
 //
 // - All parameters come from the StateInit. There is no admin, owner, setter or upgrade path.
 // - The canonical initial data holds the parameters and `tree = null`. The empty tree is built
@@ -57,8 +59,6 @@ enum PoolErrors {
     WrongProof = 413
     /// Network config param 19 (global id) is missing.
     NoGlobalId = 414
-    /// Every withdraw check passed; the payout comes in step 7.4. Nothing was changed.
-    WithdrawNotImplemented = 499
 }
 
 /// Smallest value a withdraw message must carry (gas for the checks and the proof
@@ -236,9 +236,35 @@ fun onInternalMessage(in: InMessage) {
             runInsertStep(mutate st, balanceBeforeMessage(in.valueCoins));
         }
         Withdraw => {
-            checkWithdraw(st, msg, in.valueCoins);
-            // Step 7.4: mark the nullifier and pay out. Until then nothing changes.
-            throw PoolErrors.WithdrawNotImplemented;
+            val ext = checkWithdraw(st, msg, in.valueCoins);
+            // Nothing is written in the pool: the nullifier contract is the only record of a
+            // spend. Its reply (SpentOk / AlreadySpent) carries `payout` back (spec §15).
+            val payout = NullifierPayout {
+                recipient: ext.recipient,
+                relayer: ext.relayer,
+                fee: ext.fee,
+                origin: in.senderAddress,
+            };
+            val markSpent = createMessage({
+                bounce: BounceMode.RichBounce,
+                value: 0,
+                dest: nullifierStateInit(contract.getAddress(), msg.nullifierHash),
+                body: MarkSpent {
+                    nullifierHash: msg.nullifierHash,
+                    payout: payout.toCell(),
+                },
+            });
+            // Pooled funds stay: keep the balance the pool had before this message.
+            reserveGramsOnBalance(
+                balanceBeforeMessage(in.valueCoins),
+                RESERVE_MODE_EXACT_AMOUNT | RESERVE_MODE_BOUNCE_ON_ACTION_FAIL,
+            );
+            // SAFETY: the reserve above keeps the pool's previous balance and bounces the
+            // transaction if the withdraw value did not cover this transaction's fees, so the
+            // message carries only what is left of the withdraw value (gas for the nullifier,
+            // its storage reserve and the reply). It goes to the nullifier computed from this
+            // pool's address and the proven nullifier hash.
+            markSpent.send(SEND_MODE_CARRY_ALL_BALANCE | SEND_MODE_BOUNCE_ON_ACTION_FAIL);
         }
     }
 }
@@ -305,22 +331,28 @@ fun checkWithdraw(st: PoolStorage, msg: Withdraw, valueCoins: coins): WithdrawEx
     return ext;
 }
 
-/// Address of the nullifier contract for `nullifierHash` under `pool`: the canonical StateInit
+/// The canonical StateInit of the nullifier contract for `nullifierHash` under `pool`:
 /// `{ code: Nullifier, data: { pool, nullifierHash, spent: false } }` in the pool's workchain.
-/// Must match the client's computation (crates/common/src/ton_cell.rs) bit for bit.
-fun nullifierAddressFor(pool: address, nullifierHash: int): address {
+/// Used both to compute the address and to deploy, so the two can never differ.
+fun nullifierStateInit(pool: address, nullifierHash: int): AutoDeployAddress {
     val data = NullifierStorage {
         pool,
         nullifierHash,
         spent: false,
     }.toCell();
-    return AutoDeployAddress {
+    return {
         workchain: pool.getWorkchain(),
         stateInit: ContractState {
             code: nullifierCompiledCode(),
             data,
         },
-    }.calculateAddress();
+    };
+}
+
+/// Address of the nullifier contract for `nullifierHash` under `pool`. Must match the
+/// client's computation (crates/common/src/ton_cell.rs) bit for bit.
+fun nullifierAddressFor(pool: address, nullifierHash: int): address {
+    return nullifierStateInit(pool, nullifierHash).calculateAddress();
 }
 
 /// Address of this pool's nullifier contract for `nullifierHash`. Deliberately not exposed as a

@@ -51,12 +51,21 @@ fun Nullifier.deploy(self, from: address, config: SendParams = {}): SendResultLi
     return net.send(from, genericMsg);
 }
 
-fun Nullifier.sendMarkSpent(self, from: address, config: SendParams = {}): SendResultList {
+fun Nullifier.sendMarkSpent(
+    self,
+    from: address,
+    nullifierHash: uint256,
+    payout: NullifierPayout,
+    config: SendParams = {},
+): SendResultList {
     val genericMsg = createMessage({
         bounce: config.bounce,
         value: config.value,
         dest: self.address,
-        body: MarkSpent {},
+        body: MarkSpent {
+            nullifierHash,
+            payout: payout.toCell(),
+        },
     });
     return net.send(from, genericMsg);
 }

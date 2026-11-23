@@ -12,15 +12,32 @@ struct NullifierStorage {
     spent: bool
 }
 
-/// From the pool: mark the nullifier as spent. No payload.
-struct (0x55524f4d) MarkSpent {}
-
-/// To the pool: the nullifier was unspent and is now spent.
-struct (0x55524f53) SpentOk {
-    nullifierHash: uint256
+/// What the pool needs to finish a withdrawal when the nullifier replies. Defined by the pool;
+/// the nullifier never parses it, it only echoes the cell back unchanged.
+struct NullifierPayout {
+    recipient: address
+    relayer: address
+    fee: uint128
+    /// Sender of the withdraw message; receives the leftover value (spec §14).
+    origin: address
 }
 
-/// To the pool: the nullifier was already spent; nothing changed.
+/// From the pool: mark the nullifier as spent. `nullifierHash` must equal the contract's own;
+/// `payout` is echoed back in the reply. The payout is in a ref: the whole body does not fit
+/// one cell.
+struct (0x55524f4d) MarkSpent {
+    nullifierHash: uint256
+    payout: Cell<NullifierPayout>
+}
+
+/// To the pool: the nullifier was unspent and is now spent; `payout` as received.
+struct (0x55524f53) SpentOk {
+    nullifierHash: uint256
+    payout: Cell<NullifierPayout>
+}
+
+/// To the pool: the nullifier was already spent; nothing changed; `payout` as received.
 struct (0x55524f41) AlreadySpent {
     nullifierHash: uint256
+    payout: Cell<NullifierPayout>
 }
