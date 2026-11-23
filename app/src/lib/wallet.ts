@@ -15,6 +15,9 @@ export const connector = new TonConnect({
     manifestUrl: here('./tonconnect-manifest.json'),
     walletsListSource: here('./wallets.json'),
     analytics: { mode: 'off' },
+    // Keep the bridge connection open while the tab is hidden: on a desktop the user approves in
+    // another tab or on the phone, and the wallet's answer must not be missed.
+    disableAutoPauseConnection: true,
 });
 connector.setConnectionNetwork(CHAIN.TESTNET);
 
