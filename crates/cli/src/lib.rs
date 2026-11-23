@@ -4,14 +4,16 @@
 //! Commands: `note new`, `deposit`, `sync`, `status`, `withdraw`. Every command returns its
 //! output as a string (tests read it); none of them ever prints a note or a secret.
 //!
-//! Network use: all transactions of the pool and the pool's getters, nothing else (spec §13,
-//! threat model CL9). Notes and proofs are made locally.
+//! Network use: all transactions of the pool and the pool's getters, and (with
+//! `TONPOOL_INDEXER`) the indexer's whole snapshot; nothing else (spec §13, §25, threat model
+//! CL9, IX6). Notes and proofs are made locally.
 
 #![forbid(unsafe_code)]
 
 pub mod chain;
 pub mod commands;
 pub mod pool;
+pub mod snapshot;
 pub mod sync;
 
 /// CLI error: a message for the user. Never contains note contents.

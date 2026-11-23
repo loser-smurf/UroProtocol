@@ -37,6 +37,14 @@ jobs:
             - run: cargo test --workspace
             - name: Prover builds for the browser
               run: cargo clippy -p prover --target wasm32-unknown-unknown -- -D warnings
+            # Threat model IX7: the indexer's HTTP stack must not pull in any logging crate.
+            - name: Indexer HTTP stack has no logging
+              run: |
+                  for c in tracing tracing-core log; do
+                      if cargo tree -p indexer -e normal -i "$c" 2>/dev/null | grep -E 'axum|hyper|tower|tokio'; then
+                          echo "logging crate $c reachable from the HTTP stack"; exit 1
+                      fi
+                  done
 
     contracts:
         name: Contracts and e2e (Acton)

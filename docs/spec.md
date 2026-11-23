@@ -541,3 +541,27 @@ No browser automation was available here, so the browser and phone rows wait for
 **Test 10.4.** `npm run gen:wasm-proof` builds the Node package and proves with WASM for the e2e vectors (FAKE note of deposit 7 of 12, fresh recipient and relayer). It checks that the WASM tree root equals Rust's and that a tampered key is refused, then writes `wasm_withdraw.boc`. The Acton test `proof from the WASM prover is accepted by the pool` makes the same 12 deposits, sends that body and checks the payouts; a later withdrawal of the same note gets `AlreadySpent`. CI makes a fresh WASM proof and runs this test on every push (job `wasm`).
 
 **CLI.** `tonpool withdraw` now calls the same prover with the pinned key embedded in the binary, instead of rebuilding the key from the seed (question 54).
+
+## 25. Deposit data source and indexer (step 11, 2026-11-23)
+
+**Decision (owner, 11.1):** the client takes the deposit and spent lists from an indexer snapshot and falls back to the pool's full history through the public API. The threat model is in `threat-model.md`, "Deposit data source" (IX1–IX13).
+
+**Snapshot** (`cli::snapshot`, format `tonpool-snapshot-v1`): JSON with the pool address, every deposit in leaf order (`commitment`, `utime`, `depositor`) and every spent nullifier hash. It holds only public chain data. Parsing is strict: unknown fields, another pool, non-canonical field elements and repeated spent hashes are errors.
+
+**Indexer** (`crates/indexer`, binary `tonpool-indexer`, axum 0.8.9 with `http1` and `tokio` only, tokio 1.54.1):
+
+- every 20 s rebuilds the canonical testnet pool from its full history (same code as the CLI) and publishes the snapshot only if it gives the pool's current root and the pool is canonical; otherwise it keeps serving the last good one;
+- one route, `GET /v1/snapshot`, the same bytes for everyone, `Cache-Control: public, max-age=10`; no path or query parameter is read, every other path is 404, other methods 405;
+- no request logging: no `tracing` feature in axum, no middleware, nothing written per request. CI checks that the HTTP stack (axum, hyper, tower, tokio) depends on no logging crate. **Operators:** a reverse proxy or TLS terminator in front must not keep access logs either;
+- binds `127.0.0.1:8787` by default (`TONPOOL_INDEXER_BIND`); uses its own toncenter key.
+
+**Client** (`TONPOOL_INDEXER=<url>`): only `https://` or `http://` to localhost. One request, `GET <url>/v1/snapshot`, no redirects, at most 256 MiB. The snapshot is then checked like any source:
+
+1. leaves exactly `0..n`, rebuilt root equal to `getRoot` read from the contract through toncenter (11.3);
+2. used only if it is current and lists exactly `getNextIndex` deposits. A deposit whose insertion is still running cannot be confirmed by the root, so a snapshot that lists one is dropped (IX13);
+3. any problem (unreachable, malformed, wrong, behind, pending insertion) → the full history through the public API, and `sync` says why;
+4. a "spent" claim for the user's own note is re-checked against the full history (IX3).
+
+**Withdraw only against the current root** (IX2, applies to both sources): a list behind the contract still has a known root, but a proof against it would let whoever served the shortened list recognise the withdrawal. `withdraw` now refuses unless the rebuilt root equals `getRoot`.
+
+Checked on testnet (2026-11-23): the indexer built a snapshot of the real pool (2 deposits, 1 spent); `tonpool sync` through it dropped the snapshot because the second deposit's insertion was still pending (question 58) and synced from the full history; the root matched the pool.

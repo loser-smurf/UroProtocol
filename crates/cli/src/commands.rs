@@ -17,7 +17,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::CliError;
 use crate::chain::Chain;
 use crate::pool::{PoolInfo, ton, transfer_link, verify_pool};
-use crate::sync::{PoolState, sync};
+use crate::sync::{PoolState, Source, sync, sync_direct};
 
 /// The proving key, checked against the pinned hash on every use (`prover::load_proving_key`).
 const PROVING_KEY: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/withdraw_pk.bin");
@@ -146,13 +146,26 @@ pub fn sync_cmd(chain: &dyn Chain, pool: &str) -> Result<String, CliError> {
     let info = verify_pool(chain, &pool_arg(pool)?)?;
     let state = sync(chain, &info.address)?;
     Ok(format!(
-        "Pool {}: {} deposits ({} inserted), {} withdrawn.\nRoot {} matches the pool.\n",
+        "Pool {}: {} deposits ({} inserted), {} withdrawn.\nRoot {} {}.\n{}",
         to_friendly(&info.address, true, true),
         state.deposits.len(),
         state.completed,
         state.spent.len(),
         to_hex(&state.root),
+        if state.current { "matches the pool" } else { "is a known older root (new deposits since)" },
+        source_line(&state.source),
     ))
+}
+
+/// Where the lists came from, for the user.
+fn source_line(source: &Source) -> String {
+    match source {
+        Source::Indexer => "Lists from the indexer, checked against the contract.\n".into(),
+        Source::Direct { indexer_problem: None } => "Lists from the pool's full history (public API).\n".into(),
+        Source::Direct { indexer_problem: Some(p) } => {
+            format!("Indexer snapshot not used ({p}); lists from the pool's full history (public API) instead.\n")
+        }
+    }
 }
 
 fn now() -> u64 {
@@ -162,7 +175,12 @@ fn now() -> u64 {
 fn note_state(chain: &dyn Chain, note: &Path) -> Result<(NoteEnvelope, PoolInfo, PoolState), CliError> {
     let env = load_note(note)?;
     let info = pool_of(chain, &env)?;
-    let state = sync(chain, &info.address)?;
+    let mut state = sync(chain, &info.address)?;
+    // An indexer that marks our note spent could deny the withdrawal: confirm it from the
+    // pool's full history, a whole-pool request that reveals nothing (threat model IX3).
+    if state.source == Source::Indexer && state.spent.contains(&env.note.nullifier_hash()) {
+        state = sync_direct(chain, &info.address, None)?;
+    }
     Ok((env, info, state))
 }
 
@@ -214,6 +232,10 @@ pub fn withdraw(
     let leaf = *leaves.first().ok_or_else(|| CliError::new("this note is not deposited (or not on chain yet)"))?;
     if leaf >= state.completed {
         return Err(CliError::new("the deposit's insertion is still running; try again in a minute"));
+    }
+    // Only the pool's current root: an older one could single out this user (threat model IX2).
+    if !state.current {
+        return Err(CliError::new("the pool got new deposits while syncing; run the command again"));
     }
 
     // The shared prover (crates/prover, also the WASM build): pinned proving key, CSPRNG

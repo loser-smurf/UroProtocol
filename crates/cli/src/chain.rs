@@ -106,6 +106,108 @@ pub trait Chain {
     fn transactions(&self, account: &TonAddress) -> Result<Vec<Tx>, CliError>;
     /// Runs a get-method with integer arguments (256-bit big-endian, non-negative).
     fn get_method(&self, account: &TonAddress, method: &str, args: &[[u8; 32]]) -> Result<Vec<Num>, CliError>;
+    /// The indexer's snapshot as text, if this chain has an indexer (step 11). `sync` checks it
+    /// against the getters above and falls back to [`Chain::transactions`] on any problem.
+    fn snapshot(&self) -> Option<Result<String, CliError>> {
+        None
+    }
+}
+
+/// Largest snapshot the client reads (threat model IX10). A full depth-20 tree is about
+/// 2^20 deposits of ~200 bytes each in JSON.
+pub const MAX_SNAPSHOT_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Accepts `https://…`, or `http://` only to this machine (a local indexer or a tunnel):
+/// anything else on plain HTTP shows a network observer that the user syncs the pool and lets
+/// it swap the data (threat model IX12).
+pub fn check_indexer_url(url: &str) -> Result<String, CliError> {
+    let url = url.trim_end_matches('/');
+    let bad = || CliError::new("TONPOOL_INDEXER must be an https:// URL, or http:// to localhost / 127.0.0.1 / [::1]");
+    let rest = if let Some(r) = url.strip_prefix("https://") {
+        r
+    } else if let Some(r) = url.strip_prefix("http://") {
+        let host = r.split('/').next().unwrap_or("");
+        let host = match host.rsplit_once(':') {
+            Some((h, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => h,
+            _ => host,
+        };
+        if !matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
+            return Err(bad());
+        }
+        r
+    } else {
+        return Err(bad());
+    };
+    if rest.is_empty() || rest.starts_with('/') || rest.contains(['?', '#', '@', ' ']) {
+        return Err(bad());
+    }
+    Ok(url.to_string())
+}
+
+/// HTTP client of the indexer: one request, `GET <url>/v1/snapshot`, the same for every user
+/// and every pool question (threat model IX6). No key, no cookies.
+pub struct IndexerClient {
+    url: String,
+    max_bytes: u64,
+    agent: ureq::Agent,
+}
+
+impl IndexerClient {
+    /// `url` checked by [`check_indexer_url`].
+    pub fn new(url: &str) -> Result<Self, CliError> {
+        Self::with_limit(url, MAX_SNAPSHOT_BYTES)
+    }
+
+    /// With another size limit (tests).
+    pub fn with_limit(url: &str, max_bytes: u64) -> Result<Self, CliError> {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(120)))
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .build()
+            .into();
+        Ok(IndexerClient { url: check_indexer_url(url)?, max_bytes, agent })
+    }
+
+    /// The snapshot text.
+    pub fn fetch(&self) -> Result<String, CliError> {
+        let mut resp = self
+            .agent
+            .get(format!("{}/v1/snapshot", self.url))
+            .call()
+            .map_err(|e| CliError::new(format!("indexer unreachable: {e}")))?;
+        let status = resp.status().as_u16();
+        if status != 200 {
+            return Err(CliError::new(format!("indexer answered HTTP {status}")));
+        }
+        resp.body_mut()
+            .with_config()
+            .limit(self.max_bytes)
+            .read_to_string()
+            .map_err(|e| CliError::new(format!("indexer snapshot unreadable or too large: {e}")))
+    }
+}
+
+/// The lists from an indexer, everything else (getters, the fallback history) from `chain`.
+pub struct WithIndexer<C: Chain> {
+    /// Public API: getters, and the full history when the snapshot is dropped.
+    pub chain: C,
+    /// The indexer.
+    pub indexer: IndexerClient,
+}
+
+impl<C: Chain> Chain for WithIndexer<C> {
+    fn transactions(&self, account: &TonAddress) -> Result<Vec<Tx>, CliError> {
+        self.chain.transactions(account)
+    }
+
+    fn get_method(&self, account: &TonAddress, method: &str, args: &[[u8; 32]]) -> Result<Vec<Num>, CliError> {
+        self.chain.get_method(account, method, args)
+    }
+
+    fn snapshot(&self) -> Option<Result<String, CliError>> {
+        Some(self.indexer.fetch())
+    }
 }
 
 /// toncenter v2 over HTTPS (rustls).

@@ -1,7 +1,11 @@
-//! `sync` (step 9.4): every deposit log of the pool -> the tree -> the root checked against the
-//! pool's `getRoot` / `isKnownRoot`. Also collects the spent nullifier hashes from the pool's
-//! `SpentOk` transactions, each accepted only from the nullifier address computed locally for
-//! its hash (step 9.5, spec §13). Any mismatch is an error, never a guess.
+//! `sync` (steps 9.4, 11): the pool's deposit list and spent list -> the tree -> the root
+//! checked against the pool's `getRoot` / `isKnownRoot`.
+//!
+//! Two sources give the lists ([`History`]): the pool's full transaction history through the
+//! public API ([`collect`]), or an indexer snapshot ([`crate::snapshot`]). Both go through the
+//! same [`verify`] against the contract's getters; the indexer is never trusted (threat model
+//! IX1-IX12). Spent hashes from the history are accepted only from the nullifier address
+//! computed locally for each hash (spec §13). Any mismatch is an error, never a guess.
 
 use ark_bls12_381::Fr;
 use common::field::{from_be_bytes, to_be_bytes};
@@ -11,11 +15,11 @@ use common::note::TonAddress;
 use common::ton_cell::{nullifier_address, nullifier_code};
 
 use crate::CliError;
-use crate::chain::Chain;
+use crate::chain::{Chain, Tx};
 use crate::pool::DEPTH;
 
 /// One deposit, by leaf index.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Deposit {
     /// The leaf.
     pub commitment: Fr,
@@ -25,7 +29,29 @@ pub struct Deposit {
     pub depositor: Option<TonAddress>,
 }
 
-/// The pool as rebuilt from its transactions.
+/// The pool's lists, not yet checked against the contract.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct History {
+    /// Deposits in leaf order (leaf `i` at index `i`).
+    pub deposits: Vec<Deposit>,
+    /// Nullifier hashes the pool has paid out for.
+    pub spent: Vec<Fr>,
+}
+
+/// Where the lists came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The indexer's snapshot, checked against the contract.
+    Indexer,
+    /// The pool's full history through the public API. `indexer_problem` says why the
+    /// indexer's snapshot was not used, if one was asked for.
+    Direct {
+        /// Why the snapshot was dropped.
+        indexer_problem: Option<String>,
+    },
+}
+
+/// The pool as rebuilt and checked.
 #[derive(Clone, Debug)]
 pub struct PoolState {
     /// Deposits in leaf order.
@@ -34,8 +60,13 @@ pub struct PoolState {
     pub completed: usize,
     /// Root of the completed leaves: a root the pool knows.
     pub root: Fr,
+    /// `root` is the pool's current `getRoot`. Only then may a proof use it: an older known
+    /// root would let whoever served a shortened list recognise the withdrawal (IX2).
+    pub current: bool,
     /// Nullifier hashes the pool has paid out for.
     pub spent: Vec<Fr>,
+    /// Where the lists came from.
+    pub source: Source,
 }
 
 impl PoolState {
@@ -68,13 +99,13 @@ fn single(
     }
 }
 
-/// Rebuilds the pool from all of its transactions and checks the root against the pool.
-pub fn sync(chain: &dyn Chain, pool: &TonAddress) -> Result<PoolState, CliError> {
+/// Deposit logs and spent hashes from the pool's transactions.
+pub fn collect(pool: &TonAddress, txs: &[Tx]) -> Result<History, CliError> {
     let code = nullifier_code();
-    let txs = chain.transactions(pool)?;
     let mut logs: Vec<(u64, Deposit)> = Vec::new();
     let mut spent: Vec<Fr> = Vec::new();
-    for tx in &txs {
+    let mut seen = std::collections::HashSet::new();
+    for tx in txs {
         // Deposit logs: external-out messages of the pool. Only an accepted deposit emits one
         // (a failed transaction sends nothing but its bounce).
         for out in &tx.out_msgs {
@@ -95,12 +126,11 @@ pub fn sync(chain: &dyn Chain, pool: &TonAddress) -> Result<PoolState, CliError>
             && let (Some(src), Some(body)) = (m.source, m.body.as_ref())
             && let Ok(h) = parse_spent_ok(body)
             && nullifier_address(&code, pool, &to_be_bytes(&h)) == src
-            && !spent.contains(&h)
+            && seen.insert(to_be_bytes(&h))
         {
             spent.push(h);
         }
     }
-
     logs.sort_by_key(|(leaf, _)| *leaf);
     for (i, (leaf, _)) in logs.iter().enumerate() {
         if *leaf != i as u64 {
@@ -109,9 +139,13 @@ pub fn sync(chain: &dyn Chain, pool: &TonAddress) -> Result<PoolState, CliError>
             )));
         }
     }
-    let deposits: Vec<Deposit> = logs.into_iter().map(|(_, d)| d).collect();
-    let leaves: Vec<Fr> = deposits.iter().map(|d| d.commitment).collect();
+    Ok(History { deposits: logs.into_iter().map(|(_, d)| d).collect(), spent })
+}
 
+/// Checks `history` against the contract's getters (through `chain`).
+pub fn verify(chain: &dyn Chain, pool: &TonAddress, history: History, source: Source) -> Result<PoolState, CliError> {
+    let History { deposits, spent } = history;
+    let leaves: Vec<Fr> = deposits.iter().map(|d| d.commitment).collect();
     let next = single(chain, pool, "getNextIndex", &[])?.as_u128()? as usize;
     let pool_root = from_be_bytes(&single(chain, pool, "getRoot", &[])?.magnitude)
         .map_err(|_| CliError::new("getRoot returned a value >= r"))?;
@@ -121,18 +155,53 @@ pub fn sync(chain: &dyn Chain, pool: &TonAddress) -> Result<PoolState, CliError>
     } else if next + 1 == n {
         next // the last deposit's insertion is still running
     } else if next > n {
-        // Deposits arrived after the transactions were fetched: ours must still be a known root.
-        let known = single(chain, pool, "isKnownRoot", &[to_be_bytes(&root_of(&leaves)?)])?.as_bool()?;
+        // Deposits arrived after the lists were fetched (or the source is behind): ours must
+        // still be a known root. Fine for display; never used for a proof (`current` false).
+        let root = root_of(&leaves)?;
+        let known = single(chain, pool, "isKnownRoot", &[to_be_bytes(&root)])?.as_bool()?;
         if !known {
             return Err(CliError::new("rebuilt root is not known to the pool: the deposit list is wrong"));
         }
-        return Ok(PoolState { root: root_of(&leaves)?, completed: n, deposits, spent });
+        return Ok(PoolState { root, completed: n, current: false, deposits, spent, source });
     } else {
-        return Err(CliError::new(format!("the pool has {next} leaves but {n} deposit logs were found")));
+        return Err(CliError::new(format!("the pool has {next} leaves but {n} deposits were listed")));
     };
     let root = root_of(&leaves[..completed])?;
     if root != pool_root {
         return Err(CliError::new("rebuilt root differs from the pool's getRoot: the deposit list is wrong"));
     }
-    Ok(PoolState { deposits, completed, root, spent })
+    Ok(PoolState { deposits, completed, root, current: true, spent, source })
+}
+
+/// The pool from its full history through the public API, ignoring any indexer.
+pub fn sync_direct(
+    chain: &dyn Chain,
+    pool: &TonAddress,
+    indexer_problem: Option<String>,
+) -> Result<PoolState, CliError> {
+    let history = collect(pool, &chain.transactions(pool)?)?;
+    verify(chain, pool, history, Source::Direct { indexer_problem })
+}
+
+/// The pool from the indexer's snapshot if the chain has one, it checks out, is current and
+/// lists only completed insertions; otherwise from the full history through the public API.
+pub fn sync(chain: &dyn Chain, pool: &TonAddress) -> Result<PoolState, CliError> {
+    let Some(snapshot) = chain.snapshot() else {
+        return sync_direct(chain, pool, None);
+    };
+    let checked = snapshot
+        .and_then(|text| crate::snapshot::from_json(&text, pool))
+        .and_then(|history| verify(chain, pool, history, Source::Indexer));
+    match checked {
+        // Every listed deposit is confirmed by the root: a deposit whose insertion is still
+        // running is not (the pool has no getter for it), so an indexer could invent one.
+        Ok(state) if state.current && state.completed == state.deposits.len() => Ok(state),
+        Ok(state) if state.current => sync_direct(
+            chain,
+            pool,
+            Some("the snapshot lists an insertion in progress, which the pool cannot confirm".into()),
+        ),
+        Ok(_) => sync_direct(chain, pool, Some("the snapshot is behind the pool".into())),
+        Err(e) => sync_direct(chain, pool, Some(e.0)),
+    }
 }

@@ -30,6 +30,8 @@ Removed on 2026-11-22 with the move to Acton: `@ton/blueprint`, `@ton/sandbox`, 
 
 Prover (`crates/prover`, step 10): `wasm-bindgen` 0.2.130 (wasm32 only); tool `wasm-pack` 0.15.1 (`cargo install --locked`), which fetches the matching `wasm-bindgen-cli`. `ark-groth16` is used without default features; `withdraw/parallel` turns rayon on for native builds only.
 
+Indexer (`crates/indexer`, approved 2026-11-23, step 11): `axum` 0.8.9 with `default-features = false`, features `http1` and `tokio` only (no `tracing`, `json`, `query`, `form`), and `tokio` 1.54.1 with `rt-multi-thread` and `net`. Only the indexer depends on them; the CLI, `common` and the prover do not. CI checks that the HTTP stack pulls in no logging crate.
+
 CLI (`crates/cli`, approved 2026-11-23): `ureq` 3.5.2, `default-features = false`, `rustls` only (no gzip, no native-tls). It pulls in, among others, `rustls` 0.23.46, `ring` 0.17.14, `rustls-webpki` 0.103.17, `webpki-roots` 1.0.12, `http` 1.5.0, `httparse` 1.10.1, `ureq-proto` 0.7.1 and `base64` 0.23.1 (exact set in `Cargo.lock`). The prover and `common` do not depend on it.
 
 ## CI actions (pinned by commit SHA, `.github/workflows/ci.yml`)

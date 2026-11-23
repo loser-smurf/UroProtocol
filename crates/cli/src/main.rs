@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use cli::CliError;
-use cli::chain::Toncenter;
+use cli::chain::{Chain, IndexerClient, Toncenter, WithIndexer};
 use cli::commands;
 
 const USAGE: &str = "\
@@ -16,8 +16,10 @@ tonpool — UroProtocol client. TESTNET ONLY, INSECURE setup.
   tonpool status   --note <file>
   tonpool withdraw --note <file> --recipient <address> [--body-out <file>]
 
-Environment: TONCENTER_TESTNET_API_KEY (or the same line in ./.env), optional
-TONCENTER_API_V2 (default https://testnet.toncenter.com/api/v2).";
+Environment (or the same lines in ./.env): TONCENTER_TESTNET_API_KEY, optional
+TONCENTER_API_V2 (default https://testnet.toncenter.com/api/v2), optional
+TONPOOL_INDEXER (https:// URL of an indexer; its snapshot is checked against the
+contract, and the full history from the public API is used if it does not match).";
 
 /// `--name value` pairs after the command words; unknown or repeated flags are errors.
 fn flags(args: &[String], allowed: &[&str]) -> Result<Vec<(String, String)>, CliError> {
@@ -60,35 +62,39 @@ fn setting(name: &str) -> Option<String> {
 }
 
 fn run(args: &[String]) -> Result<String, CliError> {
-    let chain = Toncenter::new(
+    let toncenter = Toncenter::new(
         setting("TONCENTER_API_V2").unwrap_or_else(|| "https://testnet.toncenter.com/api/v2".into()),
         setting("TONCENTER_TESTNET_API_KEY"),
     );
+    let indexed;
+    let chain: &dyn Chain = match setting("TONPOOL_INDEXER") {
+        Some(url) => {
+            indexed = WithIndexer { chain: toncenter, indexer: IndexerClient::new(&url)? };
+            &indexed
+        }
+        None => &toncenter,
+    };
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["note", "new", rest @ ..] => {
             let f = flags(&args[2..2 + rest.len()], &["pool", "out"])?;
-            commands::note_new(&chain, get(&f, "pool")?, &PathBuf::from(get(&f, "out")?))
+            commands::note_new(chain, get(&f, "pool")?, &PathBuf::from(get(&f, "out")?))
         }
         ["deposit", ..] => {
             let f = flags(&args[1..], &["note"])?;
-            commands::deposit(&chain, &PathBuf::from(get(&f, "note")?))
+            commands::deposit(chain, &PathBuf::from(get(&f, "note")?))
         }
         ["sync", ..] => {
             let f = flags(&args[1..], &["pool"])?;
-            commands::sync_cmd(&chain, get(&f, "pool")?)
+            commands::sync_cmd(chain, get(&f, "pool")?)
         }
         ["status", ..] => {
             let f = flags(&args[1..], &["note"])?;
-            commands::status(&chain, &PathBuf::from(get(&f, "note")?))
+            commands::status(chain, &PathBuf::from(get(&f, "note")?))
         }
         ["withdraw", ..] => {
             let f = flags(&args[1..], &["note", "recipient", "body-out", "relayer"])?;
-            let (out, boc) = commands::withdraw(
-                &chain,
-                &PathBuf::from(get(&f, "note")?),
-                get(&f, "recipient")?,
-                opt(&f, "relayer"),
-            )?;
+            let (out, boc) =
+                commands::withdraw(chain, &PathBuf::from(get(&f, "note")?), get(&f, "recipient")?, opt(&f, "relayer"))?;
             if let Some(path) = opt(&f, "body-out") {
                 std::fs::write(path, &boc).map_err(|e| CliError::new(format!("cannot write {path}: {e}")))?;
             }

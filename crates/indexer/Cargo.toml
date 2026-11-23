@@ -1,0 +1,23 @@
+[package]
+name = "indexer"
+version = "0.1.0"
+description = "UroProtocol indexer: serves the whole deposit list of the pool as one snapshot, keeps no logs (TESTNET ONLY)."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tonpool-indexer"
+path = "src/main.rs"
+
+[dependencies]
+axum.workspace = true
+cli = { path = "../cli" }
+common = { path = "../common" }
+tokio.workspace = true
+
+[dev-dependencies]
+ark-bls12-381.workspace = true
+serde_json.workspace = true
+ureq.workspace = true

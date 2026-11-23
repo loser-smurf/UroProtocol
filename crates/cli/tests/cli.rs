@@ -5,10 +5,12 @@ use std::path::{Path, PathBuf};
 
 use ark_bls12_381::Fr;
 use cli::CliError;
+use cli::chain::check_indexer_url;
 use cli::chain::{Chain, Msg, Num, Tx};
 use cli::commands::{deposit, load_note, note_new, status, sync_cmd, withdraw};
 use cli::pool::canonical_address;
-use cli::sync::sync;
+use cli::snapshot::{FORMAT, from_json, to_json};
+use cli::sync::{History, Source, collect, sync};
 use common::field::to_be_bytes;
 use common::merkle::MerkleTree;
 use common::messages::{SPENT_OK_OP, WITHDRAW_OP, deposit_body};
@@ -45,6 +47,8 @@ struct Fake {
     root: Fr,
     known: Vec<Fr>,
     deposit_fee: u128,
+    /// What the indexer serves (`None`: no indexer configured).
+    snapshot: Option<Result<String, CliError>>,
     requests: RefCell<Vec<String>>,
 }
 
@@ -57,6 +61,7 @@ impl Fake {
             root: Fr::from(0u64),
             known: vec![],
             deposit_fee: FEE,
+            snapshot: None,
             requests: RefCell::new(vec![]),
         };
         for c in commitments {
@@ -146,6 +151,12 @@ impl Chain for Fake {
             }
             _ => panic!("unexpected get-method {method}"),
         }])
+    }
+
+    fn snapshot(&self) -> Option<Result<String, CliError>> {
+        let s = self.snapshot.clone()?;
+        self.requests.borrow_mut().push("snapshot".into());
+        Some(s)
     }
 }
 
@@ -453,7 +464,15 @@ fn sync_on_the_real_testnet_history() {
     assert_eq!(txs.len(), 11);
     let root = Num::parse("0x6a41a81b5141fcacfd908eff0ee152d8e385d691d3a45a05eee33404c41f19c9").unwrap();
     let root = common::field::from_be_bytes(&root.magnitude).unwrap();
-    let chain = Fake { txs, next_index: 1, root, known: vec![root], deposit_fee: FEE, requests: RefCell::new(vec![]) };
+    let chain = Fake {
+        txs,
+        next_index: 1,
+        root,
+        known: vec![root],
+        deposit_fee: FEE,
+        snapshot: None,
+        requests: RefCell::new(vec![]),
+    };
     let s = sync(&chain, &pool()).unwrap();
     assert_eq!((s.deposits.len(), s.completed, s.spent.len()), (1, 1, 1));
     assert_eq!(s.root, root);
@@ -464,4 +483,202 @@ fn sync_on_the_real_testnet_history() {
     // The spent hash's nullifier is the account that sent SpentOk in the real history.
     let nullifier = nullifier_address(&nullifier_code(), &pool(), &to_be_bytes(&s.spent[0]));
     assert!(chain.txs.iter().any(|t| t.in_msg.as_ref().and_then(|m| m.source) == Some(nullifier)));
+}
+
+// ------------------------------------------------------------------ 11 indexer snapshot
+
+impl Fake {
+    /// The honest snapshot of this chain's history.
+    fn honest_snapshot(&self) -> String {
+        to_json(&pool(), &collect(&pool(), &self.txs).unwrap())
+    }
+
+    fn asked_for_history(&self) -> bool {
+        self.requests.borrow().iter().any(|r| r.starts_with("transactions"))
+    }
+}
+
+/// A pool with three deposits and one real SpentOk.
+fn pool_with_spent() -> Fake {
+    let mut chain = Fake::with(&[Fr::from(1u64), Fr::from(2u64), Fr::from(3u64)]);
+    let h = Fr::from(77u64);
+    chain.spent_ok(h, nullifier_address(&nullifier_code(), &pool(), &to_be_bytes(&h)));
+    chain
+}
+
+#[test]
+fn a_matching_snapshot_replaces_the_history_download() {
+    let mut chain = pool_with_spent();
+    let direct = sync(&chain, &pool()).unwrap();
+    chain.snapshot = Some(Ok(chain.honest_snapshot()));
+    chain.requests.borrow_mut().clear();
+    let s = sync(&chain, &pool()).unwrap();
+    assert_eq!(s.source, Source::Indexer);
+    assert_eq!((s.deposits, s.spent, s.root, s.current), (direct.deposits, direct.spent, direct.root, true));
+    assert!(!chain.asked_for_history(), "the full history was downloaded anyway");
+    assert!(sync_cmd(&chain, &to_raw(&pool())).unwrap().contains("from the indexer, checked"));
+}
+
+#[test]
+fn a_wrong_snapshot_is_dropped_for_the_full_history() {
+    // IX1, IX10, IX11: every variant falls back to the direct sync with the right lists.
+    let base = pool_with_spent();
+    let direct = sync(&base, &pool()).unwrap();
+    let honest: serde_json::Value = serde_json::from_str(&base.honest_snapshot()).unwrap();
+    let edit = |f: &dyn Fn(&mut serde_json::Value)| {
+        let mut v = honest.clone();
+        f(&mut v);
+        v.to_string()
+    };
+    let r_hex = "0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001"; // r itself
+    let variants: Vec<(&str, Result<String, CliError>)> = vec![
+        ("missing deposit", Ok(edit(&|v| drop(v["deposits"].as_array_mut().unwrap().remove(1))))),
+        (
+            "extra deposit",
+            Ok(edit(&|v| {
+                let d = v["deposits"][0].clone();
+                v["deposits"].as_array_mut().unwrap().push(d)
+            })),
+        ),
+        ("altered commitment", Ok(edit(&|v| v["deposits"][2]["commitment"] = to_hex_value(Fr::from(9u64))))),
+        ("reordered", Ok(edit(&|v| v["deposits"].as_array_mut().unwrap().swap(0, 1)))),
+        ("other pool", Ok(edit(&|v| v["pool"] = serde_json::Value::from(to_raw(&addr(0x42)))))),
+        ("format", Ok(edit(&|v| v["format"] = serde_json::Value::from("tonpool-snapshot-v0")))),
+        ("unknown field", Ok(edit(&|v| v["leafOfUser"] = serde_json::Value::from(1)))),
+        ("non-canonical", Ok(edit(&|v| v["deposits"][0]["commitment"] = serde_json::Value::from(r_hex)))),
+        (
+            "spent twice",
+            Ok(edit(&|v| {
+                let h = v["spent"][0].clone();
+                v["spent"].as_array_mut().unwrap().push(h)
+            })),
+        ),
+        ("garbage", Ok("<html>".into())),
+        ("unreachable", Err(CliError::new("indexer unreachable: refused"))),
+    ];
+    for (what, snapshot) in variants {
+        let mut chain = pool_with_spent();
+        chain.snapshot = Some(snapshot);
+        let s = sync(&chain, &pool()).unwrap();
+        assert!(matches!(s.source, Source::Direct { indexer_problem: Some(_) }), "{what}: {:?}", s.source);
+        assert_eq!((&s.deposits, &s.spent, s.root), (&direct.deposits, &direct.spent, direct.root), "{what}");
+        assert!(chain.asked_for_history(), "{what}");
+        assert!(sync_cmd(&chain, &to_raw(&pool())).unwrap().contains("Indexer snapshot not used"), "{what}");
+    }
+    // The format tag is the one the parser expects.
+    assert_eq!(honest["format"], FORMAT);
+}
+
+fn to_hex_value(x: Fr) -> serde_json::Value {
+    serde_json::Value::from(common::field::to_hex(&x))
+}
+
+#[test]
+fn a_shortened_snapshot_is_never_used_for_a_proof() {
+    // IX2: the indexer serves this user a list cut at a unique length. Its root is still a
+    // known root of the pool, so the list "checks out", but a proof against it would single the
+    // user out on chain. The snapshot is dropped; the proof uses the current root.
+    let mut chain = Fake::with(&[Fr::from(1u64), Fr::from(2u64)]);
+    let dir = TempDir::new("ix2");
+    let (path, env) = new_note(&chain, &dir, "a.note");
+    chain.add_deposit(env.note.commitment(), addr(0x77), 1_000);
+    chain.settle();
+    let cut = Fake::with(&[Fr::from(1u64), Fr::from(2u64)]).honest_snapshot();
+    let mut cut_with_note: serde_json::Value = serde_json::from_str(&chain.honest_snapshot()).unwrap();
+    chain.snapshot = Some(Ok(cut));
+    let s = sync(&chain, &pool()).unwrap();
+    assert_eq!(s.source, Source::Direct { indexer_problem: Some("the snapshot is behind the pool".into()) });
+    let (_, boc) = withdraw(&chain, &path, &to_raw(&addr(0xe1)), None).unwrap();
+    let body = parse_boc(&boc).unwrap();
+    let mut p = body.parser();
+    p.uint(32).unwrap();
+    p.reference().unwrap();
+    assert_eq!(p.bytes::<32>().unwrap(), to_be_bytes(&chain.root), "the proof is not for the current root");
+
+    // A later deposit by someone else after the user's: a snapshot ending at the user's note
+    // has a known but old root. Dropped as well.
+    chain.add_deposit(Fr::from(5u64), addr(0x78), 1_000);
+    chain.settle();
+    cut_with_note["format"] = serde_json::Value::from(FORMAT);
+    chain.snapshot = Some(Ok(cut_with_note.to_string()));
+    assert!(matches!(sync(&chain, &pool()).unwrap().source, Source::Direct { indexer_problem: Some(_) }));
+
+    // The direct sync itself behind the pool (deposits after the fetch): no proof at all.
+    let mut moving = Fake::with(&[Fr::from(1u64)]);
+    let (path, env) = new_note(&moving, &dir, "b.note");
+    moving.add_deposit(env.note.commitment(), addr(0x77), 1_000);
+    moving.settle();
+    moving.next_index = 3;
+    moving.root = Fr::from(4242u64);
+    let err = withdraw(&moving, &path, &to_raw(&addr(0xe1)), None).unwrap_err().0;
+    assert!(err.contains("run the command again"), "{err}");
+}
+
+#[test]
+fn a_snapshot_marking_the_note_spent_is_rechecked() {
+    // IX3: an indexer that lists the user's nullifier hash as spent cannot block the
+    // withdrawal: the claim is checked against the pool's full history.
+    let mut chain = Fake::with(&[Fr::from(1u64)]);
+    let dir = TempDir::new("ix3");
+    let (path, env) = new_note(&chain, &dir, "a.note");
+    chain.add_deposit(env.note.commitment(), addr(0x77), 1_000);
+    chain.settle();
+    let mut history = collect(&pool(), &chain.txs).unwrap();
+    history.spent.push(env.note.nullifier_hash());
+    chain.snapshot = Some(Ok(to_json(&pool(), &history)));
+    assert_eq!(sync(&chain, &pool()).unwrap().source, Source::Indexer);
+    assert!(status(&chain, &path).unwrap().contains("Spent: no"));
+    assert!(withdraw(&chain, &path, &to_raw(&addr(0xe1)), None).is_ok());
+    // Really spent: both agree, refused.
+    let real = nullifier_address(&nullifier_code(), &pool(), &to_be_bytes(&env.note.nullifier_hash()));
+    chain.spent_ok(env.note.nullifier_hash(), real);
+    let err = withdraw(&chain, &path, &to_raw(&addr(0xe1)), None).unwrap_err().0;
+    assert!(err.contains("already withdrawn"), "{err}");
+    // Requests: the snapshot and whole-pool ones only.
+    for r in chain.requests.borrow().iter() {
+        assert!(r == "snapshot" || r.ends_with(&to_raw(&pool())), "{r}");
+    }
+}
+
+#[test]
+fn snapshot_round_trip_and_strict_parsing() {
+    let chain = pool_with_spent();
+    let history: History = collect(&pool(), &chain.txs).unwrap();
+    let json = to_json(&pool(), &history);
+    assert_eq!(from_json(&json, &pool()).unwrap(), history);
+    assert!(from_json(&json, &addr(1)).unwrap_err().0.contains("another pool"));
+    // Field elements are written canonically (0x + 64 lowercase hex).
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let c = v["deposits"][0]["commitment"].as_str().unwrap();
+    assert!(c.len() == 66 && c == c.to_lowercase());
+    // The snapshot holds nothing beyond the public lists.
+    let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["deposits", "format", "pool", "spent"]);
+}
+
+#[test]
+fn indexer_url_must_not_leak_on_the_network() {
+    // IX12.
+    for ok in [
+        "https://indexer.example",
+        "https://indexer.example:8443/base/",
+        "http://127.0.0.1:8787",
+        "http://localhost:1",
+        "http://[::1]:8787",
+    ] {
+        assert!(check_indexer_url(ok).is_ok(), "{ok}");
+    }
+    for bad in [
+        "http://indexer.example",
+        "http://localhost.evil.example",
+        "http://127.0.0.1.evil.example:80",
+        "http://user@127.0.0.1",
+        "ftp://127.0.0.1",
+        "https://",
+        "https://x/?leaf=1",
+        "indexer.example",
+        "",
+    ] {
+        assert!(check_indexer_url(bad).is_err(), "{bad}");
+    }
 }
