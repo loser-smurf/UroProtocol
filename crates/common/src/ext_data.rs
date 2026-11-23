@@ -8,7 +8,7 @@
 //! Encoding (123 bytes = 984 bits, fits one cell; fixed length, so injective):
 //!
 //! ```text
-//! "uwd1"                         4 bytes  domain tag (UroLending withdraw, v1)
+//! "uwd1"                         4 bytes  domain tag (UroProtocol withdraw, v1)
 //! network global_id   int32 BE   4 bytes
 //! pool        workchain int8 + account id   33 bytes
 //! recipient   workchain int8 + account id   33 bytes

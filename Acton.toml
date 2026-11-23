@@ -1,5 +1,5 @@
 [package]
-name = "urolending"
+name = "uroprotocol"
 description = "Privacy pool for native TON (testnet only)"
 version = "0.1.0"
 
