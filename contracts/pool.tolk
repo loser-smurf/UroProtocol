@@ -1,5 +1,5 @@
-// Privacy pool for native TON: skeleton (step 6.1). Storage, deploy and opcode dispatch only;
-// deposit and withdraw are not implemented yet.
+// Privacy pool for native TON. Implemented: storage, deploy, opcode dispatch and deposit
+// (steps 6.1-6.4). Withdraw is not implemented yet.
 //
 // - All parameters come from the StateInit. There is no admin, owner, setter or upgrade path.
 // - The canonical initial data holds the parameters and `tree = null`. The empty tree is built
@@ -10,6 +10,11 @@
 // - Every message body is parsed strictly. An empty body, a text comment, an unknown opcode or
 //   trailing data throws before any state change, so a bounceable message gets its value back
 //   (P4).
+// - Deposit: exact body, canonical commitment, exact value; the leaf is inserted over several
+//   transactions (spec #2) through payload-free `ContinueInsert` self-messages that anyone may
+//   also send. Every transaction that runs a step reserves the pool's previous balance (plus
+//   the denomination for a deposit), so gas is always paid from the incoming message, never from
+//   pooled funds (threat model S1).
 //
 // Spec decisions #3-#6 are still pending: the parameter values used in tests are working
 // assumptions, not approved choices.
@@ -62,20 +67,28 @@ struct PoolStorage {
 struct (0x55524f49) Init {}
 
 /// Deposit: one 256-bit commitment, nothing else (no refs, no extra bits, no comment), so all
-/// deposits have the same shape. Parsed by [parseDeposit]; not yet accepted by the dispatcher
-/// (the value check and insertion come with the handler).
+/// deposits have the same shape.
 struct (0x55524f44) Deposit {
     commitment: uint256
 }
 
-type PoolMessage = Init
+/// Runs the next step of the pending insertion. No payload: the step reads everything from
+/// storage, so any sender gets the same deterministic result (spec #2). Sent by the pool to
+/// itself, and accepted from anyone to resume a stuck insertion.
+struct (0x55524f43) ContinueInsert {}
+
+type PoolMessage = Init | Deposit | ContinueInsert
+
+fun checkCommitment(commitment: int) {
+    assert (commitment < BLS_R) throw PoolErrors.CommitmentNotCanonical;
+}
 
 /// Strict parse of a deposit body: opcode, exactly 256 bits of commitment, no further bits or
 /// refs, and `commitment < r`. Throws before any state is touched.
 fun parseDeposit(body: slice): Deposit {
     // Non-lazy parse with the default end check: trailing bits or refs throw.
     val deposit = Deposit.fromSlice(body);
-    assert (deposit.commitment < BLS_R) throw PoolErrors.CommitmentNotCanonical;
+    checkCommitment(deposit.commitment);
     return deposit;
 }
 
@@ -96,6 +109,36 @@ fun checkDepositValue(st: PoolStorage, valueCoins: coins, valueExtra: ExtraCurre
     assert (valueCoins == st.denomination + st.depositFee) throw PoolErrors.WrongDepositValue;
 }
 
+/// Hashes the next `levelsPerStep` levels, saves the state and, if levels remain, sends the
+/// pool a `ContinueInsert` carrying everything above `keep`. `keep` is the balance the pool must
+/// hold after this transaction; the reserve fails the transaction (and bounces a bounceable
+/// message) if the incoming value did not cover this step's gas.
+fun runInsertStep(mutate st: PoolStorage, keep: coins) {
+    var tree = st.tree!;
+    val done = tree.continueInsert(st.depth, st.historySize, st.levelsPerStep);
+    st.tree = tree;
+    contract.setData(st.toCell());
+    reserveGramsOnBalance(keep, RESERVE_MODE_EXACT_AMOUNT | RESERVE_MODE_BOUNCE_ON_ACTION_FAIL);
+    if (!done) {
+        val continueMessage = createMessage({
+            bounce: false,
+            value: 0,
+            dest: contract.getAddress(),
+            body: ContinueInsert {},
+        });
+        // SAFETY: the reserve above keeps `keep` (the balance before this message, plus the
+        // denomination for a deposit) on the pool and bounces the transaction if it cannot, so
+        // this send carries only the unspent part of the incoming value. The destination is
+        // the pool itself and the message is non-bounceable: nothing leaves the pool.
+        continueMessage.send(SEND_MODE_CARRY_ALL_BALANCE);
+    }
+}
+
+/// Balance the pool held before a message carrying `valueCoins` was credited.
+fun balanceBeforeMessage(valueCoins: coins): coins {
+    return contract.getOriginalBalance() - valueCoins;
+}
+
 fun onInternalMessage(in: InMessage) {
     assert (!in.body.isEmpty()) throw PoolErrors.EmptyBody;
     // Non-lazy parse: an unknown opcode or trailing data throws.
@@ -107,6 +150,21 @@ fun onInternalMessage(in: InMessage) {
             checkPoolParams(st);
             st.tree = MerkleTree.create(st.depth, st.historySize);
             contract.setData(st.toCell());
+        }
+        Deposit => {
+            assert (st.tree != null) throw PoolErrors.NotInitialized;
+            checkCommitment(msg.commitment);
+            checkDepositValue(st, in.valueCoins, in.valueExtra);
+            var tree = st.tree;
+            // Throws InsertPending or TreeFull without changing anything.
+            tree.startInsert(msg.commitment, st.depth, st.historySize);
+            st.tree = tree;
+            runInsertStep(mutate st, balanceBeforeMessage(in.valueCoins) + st.denomination);
+        }
+        ContinueInsert => {
+            assert (st.tree != null) throw PoolErrors.NotInitialized;
+            // Throws NoPendingInsert if nothing is pending.
+            runInsertStep(mutate st, balanceBeforeMessage(in.valueCoins));
         }
     }
 }

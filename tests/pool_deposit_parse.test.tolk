@@ -1,13 +1,10 @@
 // Deposit body parsing (step 6.2): exact layout `op | commitment:uint256`, no extra bits or
-// refs, commitment < r. Runs `parseDeposit` from contracts/pool.tolk in the test VM, plus one
-// message-level test that the dispatcher does not accept deposits yet.
+// refs, commitment < r. Runs `parseDeposit` from contracts/pool.tolk in the test VM; the same
+// rules at message level are in pool_deposit.test.tolk.
 
-import "@acton/emulation/network"
-import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@contracts/pool"
 import "@contracts/poseidon_constants"
-import "@wrappers/Pool.gen"
 
 const DEPOSIT_OP = 0x55524f44
 
@@ -80,32 +77,4 @@ get fun `test extra ref is rejected`() {
 get fun `test wrong opcode is rejected`() {
     val body = beginCell().storeUint(DEPOSIT_OP + 1, 32).storeUint(1, 256).endCell();
     expect(parseExitCode(body)).toEqual(63);
-}
-
-get fun `test dispatcher does not accept deposits yet`() {
-    val pool = Pool.fromStorage({
-        denomination: grams("10"),
-        depositFee: grams("0.2"),
-        depth: 4,
-        historySize: 5,
-        levelsPerStep: 4,
-        tree: null,
-    });
-    val deployer = testing.treasury("deployer");
-    val deployMessage = createMessage({
-        bounce: true,
-        value: grams("1"),
-        dest: { workchain: BASECHAIN, stateInit: pool.stateInit! },
-        body: Init {},
-    });
-    expect(net.send(deployer.address, deployMessage)).toHaveSuccessfulDeploy({ to: pool.address });
-    val sender = testing.treasury("sender");
-    val res = pool.sendAny(
-        sender.address,
-        depositHead(1).endCell(),
-        { value: grams("10.2"), bounce: true },
-    );
-    expect(res).toHaveFailedTx({ to: pool.address, exitCode: 63 });
-    expect(res).toHaveTx({ from: pool.address, to: sender.address, bounced: true });
-    expect(pool.getNextIndex()).toEqual(0);
 }

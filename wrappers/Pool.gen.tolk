@@ -61,6 +61,31 @@ fun Pool.sendInit(self, from: address, config: SendParams = {}): SendResultList 
     return net.send(from, genericMsg);
 }
 
+fun Pool.sendDeposit(
+    self,
+    from: address,
+    commitment: uint256,
+    config: SendParams = {},
+): SendResultList {
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: Deposit { commitment },
+    });
+    return net.send(from, genericMsg);
+}
+
+fun Pool.sendContinueInsert(self, from: address, config: SendParams = {}): SendResultList {
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: ContinueInsert {},
+    });
+    return net.send(from, genericMsg);
+}
+
 /// Send message to the contract with a custom body cell
 fun Pool.sendAny(self, from: address, body: cell, config: SendParams = {}): SendResultList {
     val genericMsg = createMessage({

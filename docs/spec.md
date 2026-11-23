@@ -163,9 +163,16 @@ Profile of one hash: the modular multiplications themselves are 828 × 26 gas �
 
 **Dispatch.** The whole body is parsed strictly. Empty body (plain transfer) → 401; text comment, unknown opcode or short body → 63; `Init` with trailing data fails; second `Init` → 402. Nothing changes state before all checks pass. No `onBouncedMessage` yet: the skeleton sends no messages.
 
-**Deposit body** (step 6.2): `op 0x55524f44 (32 bits) | commitment (uint256)`, exactly 288 bits and no refs; `commitment < r`, otherwise `CommitmentNotCanonical` (405). Fixed shape, so all deposit messages look alike (no comments, no free-form fields). Parsed by `parseDeposit`; the dispatcher will accept `Deposit` only together with the amount check and insertion.
+**Deposit body** (step 6.2): `op 0x55524f44 (32 bits) | commitment (uint256)`, exactly 288 bits and no refs; `commitment < r`, otherwise `CommitmentNotCanonical` (405). Fixed shape, so all deposit messages look alike (no comments, no free-form fields). Parsed by `parseDeposit`; the dispatcher applies the same rules.
 
 **Deposit value** (step 6.3): exactly `denomination + depositFee` nanoton, no extra currencies; otherwise `WrongDepositValue` (406) or `ExtraCurrenciesNotAccepted` (407) and the message bounces. No partial refund: a refund message would carry a per-user amount. `Init` additionally requires `denomination + depositFee ≤ 2^120 − 1` (largest `coins` value). The checked value is `in.valueCoins`, the amount attached to the message; the sender's forward fee is not part of it. Whether `depositFee` covers the whole insertion gas and the storage reserve is still decision #5.
+
+**Deposit handler** (step 6.4). Order: initialised, commitment `< r`, exact value, then `startInsert` (throws `InsertPending` 304 or `TreeFull` 301), then the first step. Nothing is written before all checks pass.
+
+- Each step hashes `levelsPerStep` levels. If levels remain, the pool sends itself a non-bounceable `ContinueInsert` (opcode `0x55524f43`, no payload) with `SEND_MODE_CARRY_ALL_BALANCE`. `ContinueInsert` is also accepted from anyone (spec #2).
+- **Gas is paid by the message, never by the pool.** Every step reserves the balance before the message (+ `denomination` for the deposit step) with `RESERVE_MODE_BOUNCE_ON_ACTION_FAIL`. If the incoming value does not cover the step, the reserve fails, the transaction is reverted and a bounceable message gets its value back. The continuation carries only what is above the reserve, so later steps run on the depositor's fee, not on pooled funds.
+- After the last step the leftover of the fee stays in the pool (storage reserve; #5).
+- Measured (emulator): depth 4 in one step: up to 409 717 gas per deposit; depth 20 with 4 levels per step: 5 transactions, up to 447 339 gas per step (29.8 M nanoton). A failed underfunded deposit changes the pool balance by 0.
 
 **Getters:** `getDenomination`, `getDepositFee`, `getRoot`, `getNextIndex`, `isKnownRoot(root)` (0 is never a known root).
 
