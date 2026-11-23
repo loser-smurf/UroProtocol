@@ -3,7 +3,7 @@
 // transactions before either nullifier transaction is "the same block" on the pool's shard.
 // Exactly one is paid; the other gets AlreadySpent and the rest of its value back. Then the
 // duplicate commitment of step 6.8: the note behind two equal leaves is withdrawable once.
-// Threat model R1-R6. INSECURE setup, FAKE notes.
+// Threat model X1-X6. INSECURE setup, FAKE notes.
 
 import "@acton/io"
 import "@acton/emulation/network"

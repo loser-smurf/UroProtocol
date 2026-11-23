@@ -253,12 +253,12 @@ Mutation tests regenerate the proofs for every mutant.
 
 | #   | Attack / failure                                                | Mitigation                                                                                | Covered by                                                                                 |
 | --- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| R1  | Two withdrawals of one note in one block both paid              | Single nullifier contract per hash; TON serialises its messages; `spent` set on the first | Test: both pool txs before the nullifier; mutations (never set spent, always SpentOk) fail |
-| R2  | A specific message order breaks the single spend                | Pool is stateless for withdraw; only the nullifier's order matters                        | Test: all 20 interleavings, both sides win in some                                         |
-| R3  | Re-randomised or different proof of one note spends twice       | Uniqueness from `nullifierHash` only, never proof bytes                                   | Test with two different proofs of one note                                                 |
-| R4  | Same message relayed twice (two relayers) pays twice            | As R1                                                                                     | Test: identical bodies, all interleavings                                                  |
-| R5  | Losing side of a race loses its value                           | `AlreadySpent` refunds its sender                                                         | Tests; mutation (AlreadySpent pays out) fails                                              |
-| R6  | Duplicate commitment lets a note be withdrawn through each leaf | Nullifier hash does not depend on the leaf index                                          | Tests: both orders and all interleavings of the two leaves                                 |
+| X1  | Two withdrawals of one note in one block both paid              | Single nullifier contract per hash; TON serialises its messages; `spent` set on the first | Test: both pool txs before the nullifier; mutations (never set spent, always SpentOk) fail |
+| X2  | A specific message order breaks the single spend                | Pool is stateless for withdraw; only the nullifier's order matters                        | Test: all 20 interleavings, both sides win in some                                         |
+| X3  | Re-randomised or different proof of one note spends twice       | Uniqueness from `nullifierHash` only, never proof bytes                                   | Test with two different proofs of one note                                                 |
+| X4  | Same message relayed twice (two relayers) pays twice            | As X1                                                                                     | Test: identical bodies, all interleavings                                                  |
+| X5  | Losing side of a race loses its value                           | `AlreadySpent` refunds its sender                                                         | Tests; mutation (AlreadySpent pays out) fails                                              |
+| X6  | Duplicate commitment lets a note be withdrawn through each leaf | Nullifier hash does not depend on the leaf index                                          | Tests: both orders and all interleavings of the two leaves                                 |
 
 ## Balance invariant (step 7.9)
 
@@ -276,3 +276,22 @@ Mutation tests regenerate the proofs for every mutant.
 | E3  | Bound fields replaced in transit by a relayer                   | `extDataHash` public input                    | e2e: recipient, relayer, fee, nullifier hash replaced → 413 |
 | E4  | Proof replayed on a pool with another denomination              | Pool address in `extDataHash`                 | e2e: rejected here, valid only on its own pool              |
 | E5  | Committed verifier or vectors drift from their generators       | CI regenerates everything and fails on a diff | CI job `generated` (not run on GitHub yet, question 49)     |
+
+## Note format (step 9.1)
+
+| #   | Attack / failure                                                   | Mitigation                                                                                | Covered by                                                                               |
+| --- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| NF1 | Damaged note (typo, truncation, swap) parses as another valid note | 4-byte SHA-256 checksum over the whole note; checked before the secrets are used          | `note::tests::damaged_notes_are_rejected_by_the_checksum` (all 1 980 single-digit edits) |
+| NF2 | Testnet note used on mainnet or the reverse                        | Network in the note, covered by the checksum; `parse_for(network)` returns `WrongNetwork` | `note::tests::wrong_network_is_rejected`                                                 |
+| NF3 | Unknown or future version silently accepted                        | Exact prefix `tonpool` and version `v1`                                                   | `note::tests::rejects_malformed`                                                         |
+| NF4 | Note for a masterchain pool written but not readable back          | Encoding fails for workchain ≠ 0                                                          | `note::tests::masterchain_pool_is_not_encodable`                                         |
+| NF5 | Client builds a message body the contract reads differently        | Bodies built in `common::messages`; Acton compares them bit for bit and sends them        | `tests/e2e.test.tolk` (client bodies)                                                    |
+
+## Testnet deployment (step 9.7)
+
+| #   | Attack / failure                                 | Mitigation                                                                                             | Covered by                                                                 |
+| --- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| TN1 | Deploy script run against mainnet                | Refuses unless the network's config 19 (fetched from the network) is −3                                | First run stopped on the VM's local −239; fixed to `scripts.fetchConfig()` |
+| TN2 | Deployed code differs from the reviewed build    | Address is fixed by code and parameters; on-chain code hash compared with `build("Pool")`              | Manual check, spec §22                                                     |
+| TN3 | Anyone forges proofs and drains the testnet pool | Accepted: INSECURE fixed-seed setup; testnet value only, stated everywhere                             | Not mitigated (question 51)                                                |
+| TN4 | Deployer secrets end up in the repository        | Wallet kept by Acton (`wallets.toml` / keyring, git-ignored); `.env` git-ignored; `.env.example` empty | Review; incident of 2026-11-23 caught before any commit (question 52)      |

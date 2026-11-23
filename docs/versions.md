@@ -20,6 +20,16 @@ Exact versions are locked in `Cargo.lock` and `package-lock.json`. This file rec
 
 Removed on 2026-11-22 with the move to Acton: `@ton/blueprint`, `@ton/sandbox`, `@ton/test-utils`, `@ton/core`, `@ton/ton`, `@ton/crypto`, `@ton/tolk-js`, `@ton-community/func-js`, `jest`, `ts-jest`, `ts-node`, `typescript`, `@types/jest`, `@types/node`.
 
+## Testnet
+
+| Item            | Value                                                              |
+| --------------- | ------------------------------------------------------------------ |
+| Pool (spec §22) | `kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB`                 |
+| Deployer wallet | Acton wallet `deployer-v5` (W5, `v5r1`), local store               |
+| API             | toncenter v2 testnet; key in `.env` as `TONCENTER_TESTNET_API_KEY` |
+
+Planned for the CLI (step 9, approved 2026-11-23, not added yet): `ureq` 3.5.2 with `rustls` only.
+
 ## CI actions (pinned by commit SHA, `.github/workflows/ci.yml`)
 
 | Action                     | Version | Commit                                     |

@@ -39,8 +39,14 @@ acton check
 acton build
 acton test
 npm run gen:toy          # regenerate toy artifacts, verifier and wrapper (INSECURE setup)
+npm run gen:nullifier-code  # rebuild the nullifier code BOC and the address vectors
+npm run gen:withdraw     # withdraw verifier, pool code, proofs and e2e vectors (INSECURE setup)
 npx prettier --check .
+acton script scripts/deploy_pool.tolk               # deploy in emulation (nothing sent)
+acton script scripts/deploy_pool.tolk --net testnet # testnet deploy; ask first
 ```
+
+Acton lives in `~/.acton/bin` (`export PATH="$HOME/.acton/bin:$PATH"`). Testnet wallets are kept by `acton wallet` (never in `.env` or the repo); the toncenter key goes in `.env` as `TONCENTER_TESTNET_API_KEY`.
 
 ## Working rules
 
