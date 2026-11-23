@@ -141,3 +141,28 @@ Profile of one hash: the modular multiplications themselves are 828 × 26 gas �
 **Measured** (`tests/merkle_multistep.test.tolk`, depth 20, history 30, emulator prices): with `levelsPerStep = 4` an insertion takes 5 transactions; the most expensive step uses 446 k gas (< 50 % of the limit; 5 levels per step would be 542 k, over budget). A whole insertion uses about 2.13 M gas, about 0.142 TON in gas fees plus forward fees for 4 self-messages. All 8 vector insertions match the Rust roots bit for bit.
 
 **Risks accepted.** A pending insertion blocks new deposits until it is finished; liveness then relies on the self-continuation or on anyone sending `ContinueInsert`. Deposit cost is the full insertion gas (about 1.85 M gas at depth 20 today; less after the Poseidon optimisation).
+
+## 9. Pool skeleton: storage, deploy and dispatch (step 6.1, 2026-11-23)
+
+**Status:** implemented as a skeleton. It does not approve #3–#6: the parameter values below are working assumptions for tests.
+
+**Storage** (`contracts/pool.tolk`, `PoolStorage`), written only in the StateInit; no admin, setter or upgrade path:
+
+| field           | type          | rule (checked by `Init`)                                |
+| --------------- | ------------- | ------------------------------------------------------- |
+| `denomination`  | `coins`       | `> 0`                                                   |
+| `depositFee`    | `coins`       | not checked yet (meaning and bounds belong to #5)       |
+| `depth`         | `uint8`       | `1 ..= 32`                                              |
+| `historySize`   | `uint8`       | `1 ..= 255`                                             |
+| `levelsPerStep` | `uint8`       | `1 ..= depth`                                           |
+| `tree`          | `MerkleTree?` | `null` in the canonical StateInit; built only by `Init` |
+
+**Deploy.** The canonical StateInit carries the parameters and `tree = null`. The deploy message carries `Init` (opcode `0x55524f49`, no payload). `Init` checks the parameters, refuses if the tree already exists, and builds the empty tree from constants in code. The pool's address is therefore `hash(code, parameters, null)`; a StateInit with a planted tree gives a different address, and clients must reject any pool whose address does not match this computation (threat model P1). A contract cannot see the StateInit of the message that deployed it, so this check cannot live on chain.
+
+**Failed deploy.** Observed in the Acton emulator: when the deploy transaction's compute phase fails, the StateInit is still applied and the account becomes active with `tree = null`; a bounceable message gets its value back. Such a pool answers every getter with `NotInitialized` (403) and can be finished by anyone with `Init` if its parameters are valid; with bad parameters it stays unusable forever (open question 29).
+
+**Dispatch.** The whole body is parsed strictly. Empty body (plain transfer) → 401; text comment, unknown opcode or short body → 63; `Init` with trailing data fails; second `Init` → 402. Nothing changes state before all checks pass. No `onBouncedMessage` yet: the skeleton sends no messages.
+
+**Getters:** `getDenomination`, `getDepositFee`, `getRoot`, `getNextIndex`, `isKnownRoot(root)` (0 is never a known root).
+
+**Gas:** `Init` at depth 20 / history 30 uses 44 808 gas (emulator).

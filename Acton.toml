@@ -12,6 +12,12 @@ display-name = "Toy Multiply Verifier (INSECURE)"
 src = "contracts/toy_multiply_verifier.tolk"
 depends = []
 
+# Privacy pool (skeleton, step 6.1). Parameters only in the StateInit; no admin.
+[contracts.Pool]
+display-name = "UroProtocol Pool"
+src = "contracts/pool.tolk"
+depends = []
+
 # TEST-ONLY harness for the Merkle tree module (no funds, open insert). Never deploy.
 [contracts.MerkleHarness]
 display-name = "Merkle tree harness (TEST ONLY)"
