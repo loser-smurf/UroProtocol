@@ -298,6 +298,49 @@ get fun `test unknown opcode is rejected`() {
     expect(dataHash(pool.address)).toEqual(before);
 }
 
+/// The pool's own opcodes (`0x55524fXX`): Init, Deposit, ContinueInsert, Withdraw, SpentOk,
+/// AlreadySpent. Everything else in that prefix must be unknown.
+fun isPoolOpcode(op: int): bool {
+    return op == 0x55524f49 || op == 0x55524f44 || op == 0x55524f43 || op == 0x55524f57 ||
+        op == 0x55524f53 ||
+        op == 0x55524f41;
+}
+
+get fun `test no hidden entry point: every other opcode of the prefix and random ones are rejected`() {
+    // P6: no admin, setter or debug message exists. All 250 other opcodes of the project's
+    // prefix (incl. MarkSpent, which only the nullifier accepts) and 64 pseudo-random opcodes
+    // fail with 63, bounce, and leave the state and the balance untouched.
+    val pool = deployPool(20, 30, 4);
+    val before = dataHash(pool.address);
+    val sender = testing.treasury("sender");
+    var rejected = 0;
+    var low = 0;
+    while (low < 256) {
+        val op = 0x55524f00 + low;
+        if (!isPoolOpcode(op)) {
+            val body = beginCell().storeUint(op, 32).storeUint(0, 256).endCell();
+            val res = pool.sendAny(sender.address, body, { value: grams("1"), bounce: true });
+            expect(res).toHaveFailedTx({ to: pool.address, exitCode: 63 });
+            expect(res).toHaveTx({ from: pool.address, to: sender.address, bounced: true });
+            rejected += 1;
+        }
+        low += 1;
+    }
+    var x = 0x2545F491;
+    repeat (64) {
+        x = (x * 1103515245 + 12345) % (1 << 32);
+        if (!isPoolOpcode(x)) {
+            val body = beginCell().storeUint(x, 32).endCell();
+            val res = pool.sendAny(sender.address, body, { value: grams("1"), bounce: true });
+            expect(res).toHaveFailedTx({ to: pool.address, exitCode: 63 });
+            rejected += 1;
+        }
+    }
+    expect(rejected >= 250 + 60).toBeTrue();
+    expect(dataHash(pool.address)).toEqual(before);
+    expect(pool.getNextIndex()).toEqual(0);
+}
+
 get fun `test short body is rejected`() {
     val pool = deployPool(20, 30, 4);
     val before = dataHash(pool.address);

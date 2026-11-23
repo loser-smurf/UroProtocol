@@ -138,7 +138,9 @@ impl Chain for Fake {
     }
 
     fn get_method(&self, account: &TonAddress, method: &str, args: &[[u8; 32]]) -> Result<Vec<Num>, CliError> {
-        self.requests.borrow_mut().push(format!("{method} {}", to_raw(account)));
+        // Arguments are recorded too: none may name the note (A4, CL9).
+        let hex: Vec<String> = args.iter().map(|a| a.iter().map(|b| format!("{b:02x}")).collect()).collect();
+        self.requests.borrow_mut().push(format!("{method}({}) {}", hex.join(","), to_raw(account)));
         if *account != self.address {
             return Err(CliError::new("no such account"));
         }
@@ -193,6 +195,21 @@ fn new_note(chain: &Fake, dir: &TempDir, name: &str) -> (PathBuf, NoteEnvelope) 
     let secret_hex = &text.trim()[text.trim().rfind('-').unwrap() + 1..];
     assert!(!out.contains(&secret_hex[..20]), "output contains secret material");
     (path.clone(), load_note(&path).unwrap())
+}
+
+/// No request (account or argument) carries the note's commitment, nullifier hash or nullifier
+/// address: asking about any of them would tell the server which deposit is the user's (A4).
+fn assert_names_nothing_of(chain: &Fake, env: &NoteEnvelope) {
+    let hex = |x: &Fr| to_be_bytes(x).iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let h = env.note.nullifier_hash();
+    let nullifier = to_raw(&nullifier_address(&nullifier_code(), &pool(), &to_be_bytes(&h)));
+    let requests = chain.requests.borrow();
+    assert!(!requests.is_empty());
+    for r in requests.iter() {
+        assert!(!r.contains(&hex(&env.note.commitment())), "request names the commitment: {r}");
+        assert!(!r.contains(&hex(&h)), "request names the nullifier hash: {r}");
+        assert!(!r.contains(&nullifier), "request names the nullifier address: {r}");
+    }
 }
 
 fn mode(p: &Path) -> u32 {
@@ -369,11 +386,12 @@ fn status_from_the_full_history_only() {
     let real = nullifier_address(&nullifier_code(), &pool(), &to_be_bytes(&h));
     chain.spent_ok(h, real);
     assert!(status(&chain, &path).unwrap().contains("Spent: yes"));
-    // Every request was about the pool as a whole (CL9).
+    // Every request was about the pool as a whole (CL9) and names nothing of the note (A4).
     for r in chain.requests.borrow().iter() {
         assert!(r.ends_with(&to_raw(&pool())), "request about something else: {r}");
         assert!(!r.contains(&to_raw(&real)));
     }
+    assert_names_nothing_of(&chain, &env);
 }
 
 // ------------------------------------------------------------------ 9.6 withdraw
@@ -404,10 +422,11 @@ fn withdraw_makes_a_bound_proof_for_the_note() {
     assert_eq!(ext.address().unwrap(), recipient);
     assert_eq!(ext.address().unwrap(), recipient);
     assert_eq!(ext.uint(128).unwrap(), 0);
-    // Only whole-pool requests.
+    // Only whole-pool requests, none naming the note.
     for r in chain.requests.borrow().iter() {
         assert!(r.ends_with(&to_raw(&pool())), "{r}");
     }
+    assert_names_nothing_of(&chain, &env);
 }
 
 #[test]

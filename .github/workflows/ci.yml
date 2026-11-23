@@ -154,6 +154,10 @@ jobs:
                   echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tgz" | sha256sum -c -
                   tar -xzf gitleaks.tgz gitleaks
                   ./gitleaks git --redact --no-banner .
+            # T8, P6, TN4: no test code in contracts, the exact message union, no tracked secret
+            # files, and the pre-commit hook refuses a staged secret.
+            - name: Static repository checks
+              run: PATH="$PWD:$PATH" sh scripts/check_repo.sh
 
     # Open question 4: known vulnerabilities, licences and sources of every Rust dependency.
     audit:

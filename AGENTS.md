@@ -65,6 +65,7 @@ acton script scripts/send_to_pool.tolk --net testnet <nanoton> <body hex>  # sen
 acton script scripts/testnet_config.tolk --net testnet  # read-only: testnet prices vs the emulator's config
 cargo audit --deny warnings && cargo deny check     # dependency advisories, licences, sources
 git config core.hooksPath scripts/hooks              # once: gitleaks pre-commit hook (brew install gitleaks)
+sh scripts/check_repo.sh                             # static checks: no test code in contracts, message union, hook works
 ```
 
 Acton lives in `~/.acton/bin` (`export PATH="$HOME/.acton/bin:$PATH"`). Testnet wallets are kept by `acton wallet` (never in `.env` or the repo); the toncenter key goes in `.env` as `TONCENTER_TESTNET_API_KEY`.
