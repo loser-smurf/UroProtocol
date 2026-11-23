@@ -14,3 +14,9 @@ crates/common/vectors/
 # wasm-pack output and the built benchmark page
 crates/prover/pkg-*
 web/dist
+
+# Web client build output; Svelte files have no Prettier parser without a plugin (not added)
+app/dist
+app/**/*.svelte
+test-results
+playwright-report

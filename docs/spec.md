@@ -586,3 +586,31 @@ Checked on testnet (2026-11-23): the indexer built a snapshot of the real pool (
 **Anonymity.** The refund goes to the depositor, who is already public in the deposit transaction. Its amount depends on the leaf path (public through the log) and the network's prices, not on anything the user chooses. Nothing on the withdraw side changes.
 
 **Consequence.** The pool code changed, so the canonical address changed: the §22 pool is superseded and needs a new deploy. The new canonical testnet pool (1 TON, fee 0.3 TON, 20/30/4) will be at `kQCd6Nadh4nfnspAwGFLHvCKVWq1wFe__Oo_aNh52LWeO4i_` (computed by `scripts/deploy_pool.tolk` in emulation; not deployed).
+
+## 27. Web client (step 12, 2026-11-23)
+
+**INSECURE setup, testnet only.** A static Svelte 5 + Vite + TypeScript app in `app/`. Threat model FE1–FE13.
+
+**What runs where.**
+
+- All logic that decides something is Rust: `crates/poolsync` (history from toncenter JSON, snapshot parsing, root checks, note status, warnings) and `crates/prover` (notes, proofs), built to WASM and run in a module Web Worker. The page does only `fetch`, TON Connect and the UI. The CLI and the indexer use the same `poolsync` code.
+- **Network:** the page's own origin; `testnet.toncenter.com` without an API key (all transactions of the pool, its getters); the indexer if built with `VITE_INDEXER_URL`; the TON Connect bridges of the three listed wallets (Tonkeeper, MyTonWallet, Tonhub). Nothing else: no CDN, fonts, analytics or images from other domains.
+- **CSP** (`<meta>`, and as a header from `app/scripts/serve.mjs` with `frame-ancestors 'none'`): `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src` the list above`; img-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`. A real deployment must send the same header (frame-ancestors cannot be set by `<meta>`).
+
+**TON Connect** (`@tonconnect/sdk` 5.0.0, own UI): `analytics: { mode: 'off' }` (the SDK otherwise sends telemetry to `analytics.ton.org`); `walletsListSource` = the bundled `wallets.json` (otherwise `config.ton.org`); `setConnectionNetwork(testnet)`. The manifest is generated at build time from `APP_URL`. The bridge sees the IP, the wallet address and what is signed (question 61); a `ton://` link without a bridge is always offered as well.
+
+**Screens.**
+
+1. **Deposit** (12.3): the pool (one: 1 TON) and its anonymity set → a fresh note (WASM, `crypto.getRandomValues`) → the note is downloaded as a file; the deposit stays disabled until the download and the "I saved it" box; the note is never shown and is dropped from memory after sending → exactly `denomination + depositFee` with the WASM-built body.
+2. **Withdraw** (12.4): the note file → sync → status → recipient → the warnings, each ticked → fresh sync, then the proof in the Worker with progress (sync, key download, pinned-hash check, proving) → send from the user's own wallet (warned) or a `ton://` link. The relayer option is shown disabled until step 13.
+3. **Check a note** (12.5): deposited, still inserting, spent; from the whole pool lists only.
+
+**Warnings** (12.6, `poolsync::client::withdraw_warnings`, the same as the CLI): own wallet sends the withdrawal (and its bridge sees the IP); recipient = depositor; less than 24 h since the deposit; anonymity set below 20.
+
+**Sync** follows §25: a snapshot is used only if current and complete; otherwise the full history; a list behind the pool is fetched again; a "spent" from the indexer is re-checked from the full history; proofs only against the current root.
+
+**Reproducible build** (12.7): `npm run build:app` builds the WASM with absolute paths remapped and its own target dir, then Vite (no inlined assets, no timestamps), and writes `app/dist/SHA256SUMS` and the build hash. `npm run check:app-repro` builds the committed HEAD in a fresh worktree elsewhere (clean `npm ci`) and compares.
+
+**Tests** (12.8, Playwright, Chromium): `npm run test:app` (mocked chain, in CI): CSP enforced; every request of every screen goes to an allowed host; no request, URL or browser storage contains the note's secret; no CSP violations; the note must be saved before depositing. `npm run test:app-testnet` (by hand): the full cycle on the canonical testnet pool through the page, with a test-only injected TON Connect bridge that hands each transaction to Acton (deployer-v5).
+
+**Testnet pool v2** (deployed 2026-11-23 with `scripts/deploy_pool.tolk`): `kQCd6Nadh4nfnspAwGFLHvCKVWq1wFe__Oo_aNh52LWeO4i_`, the code of §26, 1 TON, fee 0.3 TON, 20/30/4, initial balance 0.2 TON (0.1969 after Init).

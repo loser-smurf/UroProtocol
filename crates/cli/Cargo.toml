@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 ark-bls12-381.workspace = true
 common = { path = "../common" }
+poolsync = { path = "../poolsync" }
 prover = { path = "../prover", features = ["parallel"] }
 getrandom.workspace = true
 serde.workspace = true

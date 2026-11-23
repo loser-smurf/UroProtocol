@@ -1,0 +1,16 @@
+// Playwright (12.8). `npm run test:app` runs the local tests (mocked chain); with
+// E2E_TESTNET=1 it also runs the full cycle on testnet (real toncenter, the canonical pool,
+// transactions sent by Acton from deployer-v5).
+import { defineConfig, devices } from '@playwright/test';
+
+export default defineConfig({
+    testDir: './e2e',
+    timeout: 20 * 60_000,
+    expect: { timeout: 30_000 },
+    fullyParallel: false,
+    workers: 1,
+    reporter: [['list']],
+    use: { baseURL: 'http://127.0.0.1:4173', acceptDownloads: true, trace: 'off', screenshot: 'off', video: 'off' },
+    webServer: { command: 'node scripts/serve.mjs 4173', url: 'http://127.0.0.1:4173', reuseExistingServer: false },
+    projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+});

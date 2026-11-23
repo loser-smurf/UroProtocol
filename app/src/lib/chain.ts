@@ -1,0 +1,123 @@
+// Chain access from the browser: toncenter testnet without an API key (a key in a web page is
+// public), or the indexer's snapshot. Only whole-pool requests: all transactions of the pool,
+// its getters, the snapshot. Nothing names a note, commitment, leaf or nullifier (FE6).
+import { INDEXER_URL, TONCENTER_API } from './config';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+let lastCall = 0;
+
+/** toncenter without a key allows about 1 request per second. */
+async function throttle() {
+    const wait = lastCall + 1100 - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastCall = Date.now();
+}
+
+const FETCH: RequestInit = { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error' };
+
+async function call(method: string, query: Record<string, string> | null, body?: unknown): Promise<unknown> {
+    let last = '';
+    for (let attempt = 0; attempt < 6; attempt++) {
+        await throttle();
+        if (attempt > 0) await sleep(1500 * attempt);
+        const url = new URL(`${TONCENTER_API}/${method}`);
+        for (const [k, v] of Object.entries(query ?? {})) url.searchParams.set(k, v);
+        let resp: Response;
+        try {
+            resp = await fetch(url, {
+                ...FETCH,
+                method: body === undefined ? 'GET' : 'POST',
+                headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+                body: body === undefined ? undefined : JSON.stringify(body),
+            });
+        } catch (e) {
+            last = `toncenter ${method}: ${e instanceof Error ? e.message : e}`;
+            continue;
+        }
+        const json = (await resp.json().catch(() => null)) as {
+            ok?: boolean;
+            result?: unknown;
+            error?: string;
+            code?: number;
+        } | null;
+        if (json?.ok) return json.result;
+        const code = json?.code ?? resp.status;
+        last = `toncenter ${method}: ${json?.error ?? 'error'} (code ${code})`;
+        if (code !== 429 && code < 500) break;
+    }
+    throw new Error(last);
+}
+
+interface TxJson {
+    transaction_id: { lt: string; hash: string };
+}
+
+async function transactionsFrom(pool: string, archival: boolean): Promise<TxJson[]> {
+    const PAGE = 50;
+    const all: TxJson[] = [];
+    const seen = new Set<string>();
+    let cursor: { lt: string; hash: string } | null = null;
+    for (;;) {
+        const q: Record<string, string> = { address: pool, limit: String(PAGE), archival: String(archival) };
+        if (cursor) {
+            q.lt = cursor.lt;
+            q.hash = cursor.hash;
+        }
+        const page = (await call('getTransactions', q)) as TxJson[];
+        if (!Array.isArray(page)) throw new Error('toncenter: transactions are not a list');
+        let fresh = 0;
+        for (const t of page) {
+            if (seen.has(t.transaction_id.lt)) continue; // the page starts at the cursor
+            seen.add(t.transaction_id.lt);
+            all.push(t);
+            fresh++;
+        }
+        const last = page[page.length - 1];
+        if (fresh === 0 || page.length < PAGE || !last) break;
+        cursor = { lt: last.transaction_id.lt, hash: last.transaction_id.hash };
+    }
+    return all;
+}
+
+/** Every transaction of the pool as a JSON array (any order; WASM sorts and checks). */
+export async function poolTransactions(pool: string): Promise<string> {
+    try {
+        return JSON.stringify(await transactionsFrom(pool, true));
+    } catch (e) {
+        // Archival nodes are often busy on testnet (code 5xx); a regular node keeps only
+        // recent history, and the leaf-order and root checks then fail instead of guessing.
+        if (e instanceof Error && /code 5\d\d/.test(e.message))
+            return JSON.stringify(await transactionsFrom(pool, false));
+        throw e;
+    }
+}
+
+/** A get-method returning one integer, as `0x…` hex. */
+export async function getter(pool: string, method: string): Promise<string> {
+    const r = (await call('runGetMethod', null, { address: pool, method, stack: [] })) as {
+        exit_code: number;
+        stack: [string, string][];
+    };
+    if (r.exit_code !== 0) throw new Error(`get-method ${method} failed with exit code ${r.exit_code}`);
+    const [only] = r.stack;
+    if (r.stack.length !== 1 || !only || only[0] !== 'num')
+        throw new Error(`get-method ${method} returned an unexpected stack`);
+    return only[1];
+}
+
+/** Hex or decimal get-method number as a decimal string (non-negative only). */
+export function decimal(n: string): string {
+    if (n.startsWith('-')) throw new Error('negative number from a getter');
+    return BigInt(n).toString();
+}
+
+export const hasIndexer = INDEXER_URL !== '';
+
+/** The indexer's whole snapshot (step 11). */
+export async function indexerSnapshot(): Promise<string> {
+    const resp = await fetch(`${INDEXER_URL.replace(/\/$/, '')}/v1/snapshot`, FETCH);
+    if (!resp.ok) throw new Error(`indexer answered HTTP ${resp.status}`);
+    const text = await resp.text();
+    if (text.length > 256 * 1024 * 1024) throw new Error('indexer snapshot too large');
+    return text;
+}

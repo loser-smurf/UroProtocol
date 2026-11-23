@@ -10,33 +10,12 @@
 use ark_bls12_381::Fr;
 use common::field::{from_be_bytes, to_be_bytes};
 use common::merkle::MerkleTree;
-use common::messages::{parse_deposit_log, parse_spent_ok};
 use common::note::TonAddress;
-use common::ton_cell::{nullifier_address, nullifier_code};
+pub use poolsync::history::{Deposit, History, collect};
 
 use crate::CliError;
-use crate::chain::{Chain, Tx};
+use crate::chain::Chain;
 use crate::pool::DEPTH;
-
-/// One deposit, by leaf index.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Deposit {
-    /// The leaf.
-    pub commitment: Fr,
-    /// Time of the deposit transaction.
-    pub utime: u64,
-    /// Sender of the deposit message (public on chain).
-    pub depositor: Option<TonAddress>,
-}
-
-/// The pool's lists, not yet checked against the contract.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct History {
-    /// Deposits in leaf order (leaf `i` at index `i`).
-    pub deposits: Vec<Deposit>,
-    /// Nullifier hashes the pool has paid out for.
-    pub spent: Vec<Fr>,
-}
 
 /// Where the lists came from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,10 +61,6 @@ impl PoolState {
     }
 }
 
-fn root_of(leaves: &[Fr]) -> Result<Fr, CliError> {
-    Ok(MerkleTree::from_leaves(DEPTH, leaves).map_err(|_| CliError::new("tree rebuild failed"))?.root())
-}
-
 fn single(
     chain: &dyn Chain,
     pool: &TonAddress,
@@ -99,78 +74,15 @@ fn single(
     }
 }
 
-/// Deposit logs and spent hashes from the pool's transactions.
-pub fn collect(pool: &TonAddress, txs: &[Tx]) -> Result<History, CliError> {
-    let code = nullifier_code();
-    let mut logs: Vec<(u64, Deposit)> = Vec::new();
-    let mut spent: Vec<Fr> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for tx in txs {
-        // Deposit logs: external-out messages of the pool. Only an accepted deposit emits one
-        // (a failed transaction sends nothing but its bounce).
-        for out in &tx.out_msgs {
-            if out.destination.is_some() {
-                continue;
-            }
-            let body = out
-                .body
-                .as_ref()
-                .ok_or_else(|| CliError::new("an external message of the pool has no readable body"))?;
-            let (commitment, leaf) = parse_deposit_log(body)
-                .map_err(|_| CliError::new("an external message of the pool is not a deposit log"))?;
-            let depositor = tx.in_msg.as_ref().and_then(|m| m.source);
-            logs.push((leaf, Deposit { commitment, utime: tx.utime, depositor }));
-        }
-        // Spent notes: SpentOk from the nullifier contract of the hash it names.
-        if let Some(m) = &tx.in_msg
-            && let (Some(src), Some(body)) = (m.source, m.body.as_ref())
-            && let Ok(h) = parse_spent_ok(body)
-            && nullifier_address(&code, pool, &to_be_bytes(&h)) == src
-            && seen.insert(to_be_bytes(&h))
-        {
-            spent.push(h);
-        }
-    }
-    logs.sort_by_key(|(leaf, _)| *leaf);
-    for (i, (leaf, _)) in logs.iter().enumerate() {
-        if *leaf != i as u64 {
-            return Err(CliError::new(format!(
-                "deposit logs are not contiguous: expected leaf {i}, found {leaf} (missing or duplicated history)"
-            )));
-        }
-    }
-    Ok(History { deposits: logs.into_iter().map(|(_, d)| d).collect(), spent })
-}
-
 /// Checks `history` against the contract's getters (through `chain`).
 pub fn verify(chain: &dyn Chain, pool: &TonAddress, history: History, source: Source) -> Result<PoolState, CliError> {
-    let History { deposits, spent } = history;
-    let leaves: Vec<Fr> = deposits.iter().map(|d| d.commitment).collect();
     let next = single(chain, pool, "getNextIndex", &[])?.as_u128()? as usize;
     let pool_root = from_be_bytes(&single(chain, pool, "getRoot", &[])?.magnitude)
         .map_err(|_| CliError::new("getRoot returned a value >= r"))?;
-    let n = leaves.len();
-    let completed = if next == n {
-        n
-    } else if next + 1 == n {
-        next // the last deposit's insertion is still running
-    } else if next > n {
-        // Deposits arrived after the lists were fetched (or the source is behind): ours must
-        // still be a known root. Fine for display; never used for a proof (`current` false).
-        let root = root_of(&leaves)?;
-        let known = single(chain, pool, "isKnownRoot", &[to_be_bytes(&root)])?.as_bool()?;
-        if !known {
-            return Err(CliError::new("rebuilt root is not known to the pool: the deposit list is wrong"));
-        }
-        return Ok(PoolState { root, completed: n, current: false, deposits, spent, source });
-    } else {
-        return Err(CliError::new(format!("the pool has {next} leaves but {n} deposits were listed")));
-    };
-    let root = root_of(&leaves[..completed])?;
-    if root != pool_root {
-        return Err(CliError::new("rebuilt root differs from the pool's getRoot: the deposit list is wrong"));
-    }
-    Ok(PoolState { deposits, completed, root, current: true, spent, source })
+    let mut is_known = |root: &Fr| single(chain, pool, "isKnownRoot", &[to_be_bytes(root)])?.as_bool();
+    let c = poolsync::check::check(&history, next, pool_root, &mut is_known)?;
+    let History { deposits, spent } = history;
+    Ok(PoolState { deposits, completed: c.completed, root: c.root, current: c.current, spent, source })
 }
 
 /// The pool from its full history through the public API, ignoring any indexer.

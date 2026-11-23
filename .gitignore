@@ -42,3 +42,5 @@ global.wallets.toml
 
 # Built benchmark page (npm run build:web)
 web/dist/
+test-results/
+playwright-report/

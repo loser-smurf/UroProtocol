@@ -11,8 +11,17 @@
 #![allow(non_snake_case)]
 
 use ark_bls12_381::Fr;
-use common::field::{from_hex, to_hex};
-use common::ton_address::base64_encode;
+use common::field::{from_be_bytes, from_hex, to_hex};
+use common::messages::deposit_body;
+use common::note::{NoteEnvelope, TonAddress};
+use common::ton_address::{base64_encode, parse_address, to_friendly, to_raw};
+use common::ton_cell::serialize_boc;
+use poolsync::check::{Checked, check};
+use poolsync::client::{NoteView, history_from_transactions, note_view, withdraw_warnings};
+use poolsync::history::History;
+use poolsync::pool::{canonical_address, transfer_link};
+use poolsync::snapshot;
+use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
 fn err(e: crate::ProverError) -> JsError {
@@ -89,4 +98,216 @@ pub fn prove(
         to_hex(&out.nullifier_hash),
         out.leaf
     ))
+}
+
+// ------------------------------------------------------------ web client (step 12)
+
+fn serr(e: poolsync::Error) -> JsError {
+    JsError::new(&e.0)
+}
+
+fn addr(s: &str, what: &str) -> Result<TonAddress, JsError> {
+    parse_address(s).map(|p| p.address).map_err(|e| JsError::new(&format!("{what}: {e}")))
+}
+
+fn testnet_note(note: &str) -> Result<NoteEnvelope, JsError> {
+    NoteEnvelope::parse_for(note, crate::NETWORK).map_err(|e| JsError::new(&format!("note: {e}")))
+}
+
+fn root_arg(hex: &str) -> Result<Fr, JsError> {
+    // getRoot as toncenter prints it: 0x + up to 64 hex digits.
+    let digits = hex.strip_prefix("0x").ok_or_else(|| JsError::new("root must be 0x-hex"))?;
+    if digits.is_empty() || digits.len() > 64 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(JsError::new("root must be 0x-hex"));
+    }
+    let padded = format!("{digits:0>64}");
+    let mut bytes = [0u8; 32];
+    for (i, b) in bytes.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&padded[2 * i..2 * i + 2], 16).map_err(|_| JsError::new("root must be 0x-hex"))?;
+    }
+    from_be_bytes(&bytes).map_err(|_| JsError::new("getRoot returned a value >= r"))
+}
+
+/// Checks a history against the pool's getters. A list behind the pool is an error here (the
+/// web client fetches again): its root may not be used for a proof (IX2).
+fn checked(history: &History, next_index: &str, root_hex: &str) -> Result<Checked, JsError> {
+    let next: usize = next_index.parse().map_err(|_| JsError::new("nextIndex must be a decimal number"))?;
+    let mut behind = |_: &Fr| Err(poolsync::Error::new("the deposit list is behind the pool; fetch it again"));
+    check(history, next, root_arg(root_hex)?, &mut behind).map_err(serr)
+}
+
+fn history_arg(snapshot_json: &str, pool: &TonAddress) -> Result<History, JsError> {
+    snapshot::from_json(snapshot_json, pool).map_err(serr)
+}
+
+/// `{ raw, friendly }` of the canonical pool with these amounts (testnet, bounceable).
+#[wasm_bindgen]
+pub fn canonicalPool(denomination: &str, depositFee: &str) -> Result<String, JsError> {
+    let a = canonical_address(amount(denomination, "denomination")?, amount(depositFee, "depositFee")?);
+    Ok(json!({ "raw": to_raw(&a), "friendly": to_friendly(&a, true, true) }).to_string())
+}
+
+/// `{ raw, bounceable, nonBounceable }` (testnet forms) of a raw or user-friendly address.
+#[wasm_bindgen]
+pub fn addressInfo(address: &str) -> Result<String, JsError> {
+    let a = addr(address, "address")?;
+    Ok(json!({
+        "raw": to_raw(&a),
+        "bounceable": to_friendly(&a, true, true),
+        "nonBounceable": to_friendly(&a, false, true),
+    })
+    .to_string())
+}
+
+/// The pool's lists (snapshot JSON) from its full history: a JSON array of toncenter
+/// `ext.transaction` objects, each listed once.
+#[wasm_bindgen]
+pub fn historyFromTransactions(transactionsJson: &str, pool: &str) -> Result<String, JsError> {
+    let pool = addr(pool, "pool")?;
+    let h = history_from_transactions(transactionsJson, &pool).map_err(serr)?;
+    Ok(snapshot::to_json(&pool, &h))
+}
+
+/// An indexer snapshot, parsed strictly and written back canonically.
+#[wasm_bindgen]
+pub fn historyFromSnapshot(snapshotJson: &str, pool: &str) -> Result<String, JsError> {
+    let pool = addr(pool, "pool")?;
+    Ok(snapshot::to_json(&pool, &history_arg(snapshotJson, &pool)?))
+}
+
+/// `{ completed, deposits, current, root }` of a history checked against `getNextIndex` and
+/// `getRoot`. `complete` is true when every listed deposit is confirmed by the root (IX13).
+#[wasm_bindgen]
+pub fn checkHistory(snapshotJson: &str, pool: &str, nextIndex: &str, rootHex: &str) -> Result<String, JsError> {
+    let pool = addr(pool, "pool")?;
+    let h = history_arg(snapshotJson, &pool)?;
+    let c = checked(&h, nextIndex, rootHex)?;
+    Ok(json!({
+        "completed": c.completed,
+        "deposits": h.deposits.len(),
+        "withdrawn": h.spent.len(),
+        "current": c.current,
+        "complete": c.completed == h.deposits.len(),
+        "root": to_hex(&c.root),
+    })
+    .to_string())
+}
+
+fn view_json(v: &NoteView) -> Value {
+    json!({
+        "deposited": v.leaf.is_some(),
+        "leaf": v.leaf,
+        "copies": v.copies,
+        "pending": v.pending,
+        "depositUtime": v.deposit_utime,
+        "depositor": v.depositor.as_ref().map(to_raw),
+        "spent": v.spent,
+        "anonymitySet": v.anonymity_set,
+        "withdrawn": v.withdrawn,
+    })
+}
+
+/// `{ pool, denomination }` of a testnet note, after its checksum. Nothing secret.
+#[wasm_bindgen]
+pub fn noteInfo(note: &str) -> Result<String, JsError> {
+    let env = testnet_note(note)?;
+    Ok(json!({ "pool": to_raw(&env.pool), "denomination": env.denomination.to_string() }).to_string())
+}
+
+/// Where a note stands in a checked history (12.5): deposited, pending, spent, anonymity set.
+#[wasm_bindgen]
+pub fn noteStatus(
+    note: &str,
+    snapshotJson: &str,
+    pool: &str,
+    nextIndex: &str,
+    rootHex: &str,
+) -> Result<String, JsError> {
+    let pool = addr(pool, "pool")?;
+    let env = testnet_note(note)?;
+    let h = history_arg(snapshotJson, &pool)?;
+    let c = checked(&h, nextIndex, rootHex)?;
+    Ok(view_json(&note_view(&env, &pool, &h, &c).map_err(serr)?).to_string())
+}
+
+/// Warnings before withdrawing to `recipient` (12.6): `[{ code, text }]`.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)] // flat arguments are the simplest JS API
+pub fn withdrawWarnings(
+    note: &str,
+    snapshotJson: &str,
+    pool: &str,
+    nextIndex: &str,
+    rootHex: &str,
+    recipient: &str,
+    ownWallet: bool,
+    nowSecs: f64,
+) -> Result<String, JsError> {
+    let pool = addr(pool, "pool")?;
+    let env = testnet_note(note)?;
+    let h = history_arg(snapshotJson, &pool)?;
+    let c = checked(&h, nextIndex, rootHex)?;
+    let v = note_view(&env, &pool, &h, &c).map_err(serr)?;
+    let w = withdraw_warnings(&v, &addr(recipient, "recipient")?, ownWallet, nowSecs.max(0.0) as u64);
+    Ok(Value::Array(w.iter().map(|w| json!({ "code": w.code, "text": w.text })).collect()).to_string())
+}
+
+/// The deposit body for a note (base64 BOC): the commitment only.
+#[wasm_bindgen]
+pub fn depositBody(note: &str) -> Result<String, JsError> {
+    let env = testnet_note(note)?;
+    Ok(base64_encode(&serialize_boc(&deposit_body(&env.note.commitment())), false))
+}
+
+/// `ton://transfer` link (no bridge involved).
+#[wasm_bindgen]
+pub fn transferLink(to: &str, amountNanoton: &str, bodyBase64: &str) -> Result<String, JsError> {
+    let body = common::ton_address::base64_decode(bodyBase64).ok_or_else(|| JsError::new("body is not base64"))?;
+    Ok(transfer_link(&addr(to, "to")?, amount(amountNanoton, "amount")?, &body))
+}
+
+/// Self-withdrawal proof (12.4) from a checked history: only against the pool's current
+/// root, only for a deposit whose insertion is complete, relayer = recipient, fee 0. Returns
+/// `{ body, root, nullifierHash, leaf }`.
+#[wasm_bindgen]
+pub fn proveWithdraw(
+    key: &ProvingKey,
+    note: &str,
+    snapshotJson: &str,
+    pool: &str,
+    nextIndex: &str,
+    rootHex: &str,
+    recipient: &str,
+) -> Result<String, JsError> {
+    let pool_addr = addr(pool, "pool")?;
+    let env = testnet_note(note)?;
+    let h = history_arg(snapshotJson, &pool_addr)?;
+    let c = checked(&h, nextIndex, rootHex)?;
+    if !c.current {
+        return Err(JsError::new("the deposit list is behind the pool; fetch it again"));
+    }
+    let v = note_view(&env, &pool_addr, &h, &c).map_err(serr)?;
+    if v.spent {
+        return Err(JsError::new("this note is already withdrawn"));
+    }
+    match v.leaf {
+        None => return Err(JsError::new("this note is not deposited (or not on chain yet)")),
+        Some(_) if v.pending => {
+            return Err(JsError::new("the deposit's insertion is still running; try again in a minute"));
+        }
+        Some(_) => {}
+    }
+    let leaves: Vec<Fr> = h.deposits[..c.completed].iter().map(|d| d.commitment).collect();
+    let rcp = to_raw(&addr(recipient, "recipient")?);
+    let out = crate::prove(&key.0, note, &leaves, &rcp, &rcp, 0).map_err(err)?;
+    if out.root != c.root {
+        return Err(JsError::new("internal: the proof is not for the checked root"));
+    }
+    Ok(json!({
+        "body": base64_encode(&out.body_boc, false),
+        "root": to_hex(&out.root),
+        "nullifierHash": to_hex(&out.nullifier_hash),
+        "leaf": out.leaf,
+    })
+    .to_string())
 }

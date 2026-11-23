@@ -13,10 +13,23 @@
         "build:prover-web": "wasm-pack build crates/prover --release --target web --out-dir pkg-web --no-pack",
         "gen:wasm-proof": "npm run build:prover-node && node web/node/wasm_e2e.mjs",
         "build:web": "npm run build:prover-web && node web/build.mjs",
-        "serve:web": "python3 -m http.server 8000 --bind 0.0.0.0 --directory web/dist"
+        "serve:web": "python3 -m http.server 8000 --bind 0.0.0.0 --directory web/dist",
+        "build:app": "node app/scripts/build.mjs",
+        "serve:app": "node app/scripts/serve.mjs 4173",
+        "check:app": "svelte-check --tsconfig ./tsconfig.json --workspace app --threshold warning",
+        "test:app": "playwright test -c app/playwright.config.ts",
+        "test:app-testnet": "E2E_TESTNET=1 playwright test -c app/playwright.config.ts app/e2e/testnet.spec.ts",
+        "check:app-repro": "node app/scripts/repro.mjs"
     },
     "devDependencies": {
+        "@playwright/test": "1.65.0",
+        "@sveltejs/vite-plugin-svelte": "7.3.1",
+        "@tonconnect/sdk": "5.0.0",
         "export-ton-verifier": "3.0.3",
-        "prettier": "3.10.1"
+        "prettier": "3.10.1",
+        "svelte": "5.57.3",
+        "svelte-check": "4.7.8",
+        "typescript": "5.9.3",
+        "vite": "8.3.6"
     }
 }

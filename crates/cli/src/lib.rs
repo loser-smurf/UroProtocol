@@ -17,20 +17,4 @@ pub mod snapshot;
 pub mod sync;
 
 /// CLI error: a message for the user. Never contains note contents.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CliError(pub String);
-
-impl CliError {
-    /// New error with a message.
-    pub fn new(msg: impl Into<String>) -> Self {
-        CliError(msg.into())
-    }
-}
-
-impl core::fmt::Display for CliError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for CliError {}
+pub use poolsync::Error as CliError;

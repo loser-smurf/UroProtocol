@@ -1,0 +1,14 @@
+[package]
+name = "poolsync"
+version = "0.1.0"
+description = "Pool history, snapshots and root checks without network access: shared by the CLI, the indexer and the WASM client (TESTNET ONLY)."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ark-bls12-381.workspace = true
+common = { path = "../common" }
+serde.workspace = true
+serde_json.workspace = true

@@ -43,9 +43,11 @@ fun main() {
     );
     val trace = res.waitForTrace(false, 40, 3000);
     expect(trace != null).toBeTrue();
-    // The trace from TON Center does not carry the deploy flag: check success and the state.
-    expect(trace!).toHaveSuccessfulTx({ to: pool.address });
+    // The trace from TON Center carries neither the deploy flag nor, reliably, the success
+    // flags (seen on 2026-11-23): check the result on chain instead. A failed Init leaves the
+    // account without a tree, so the getters below would fail (spec §9).
     expect(scripts.isContractDeployed(pool.address)).toBeTrue();
+    expect(pool.getNextIndex()).toEqual(0);
     printState(pool);
 }
 

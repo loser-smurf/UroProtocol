@@ -108,6 +108,28 @@ jobs:
             - run: acton build
             - run: acton test tests/e2e.test.tolk
 
+    app:
+        name: Web client (types, build, privacy tests)
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: '26'
+            - name: Toolchain from rust-toolchain.toml
+              run: rustup show active-toolchain || rustup toolchain install
+            - run: cargo install wasm-pack --version 0.15.1 --locked
+            - run: npm ci
+            - run: npm run check:app
+            # Reproducible build (12.7): prints the build hash of this commit.
+            - run: npm run build:app
+            - run: npx playwright install --with-deps chromium
+            # Local tests only (mocked chain): CSP, allowed hosts, no note in requests or storage.
+            # The testnet cycle (npm run test:app-testnet) needs the Acton wallet and runs by hand.
+            - run: npm run test:app
+
     docs:
         name: Prettier
         runs-on: ubuntu-latest

@@ -439,6 +439,7 @@ dependencies = [
  "ark-bls12-381",
  "common",
  "getrandom 0.4.3",
+ "poolsync",
  "prover",
  "serde",
  "serde_json",
@@ -1034,6 +1035,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
+name = "poolsync"
+version = "0.1.0"
+dependencies = [
+ "ark-bls12-381",
+ "common",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "powerfmt"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1087,6 +1098,8 @@ dependencies = [
  "ark-std",
  "common",
  "getrandom 0.4.3",
+ "poolsync",
+ "serde_json",
  "sha2",
  "wasm-bindgen",
  "withdraw",

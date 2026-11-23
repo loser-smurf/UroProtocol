@@ -1,0 +1,109 @@
+:root {
+    --bg: #f7f7f5;
+    --fg: #1d1d1b;
+    --muted: #6b6b66;
+    --card: #ffffff;
+    --line: #dcdcd6;
+    --accent: #2d5bd7;
+    --warn-bg: #fff4d6;
+    --warn-fg: #6b4a00;
+    --bad: #b42318;
+    --ok: #1f7a3a;
+    color-scheme: light dark;
+    font-family:
+        system-ui,
+        -apple-system,
+        'Segoe UI',
+        sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #161615;
+        --fg: #ececea;
+        --muted: #a3a39d;
+        --card: #222220;
+        --line: #3a3a37;
+        --accent: #7c9cff;
+        --warn-bg: #3a2f12;
+        --warn-fg: #f2d27a;
+        --bad: #ff8a80;
+        --ok: #7bd88f;
+    }
+}
+* {
+    box-sizing: border-box;
+}
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    line-height: 1.5;
+}
+button {
+    font: inherit;
+    padding: 0.55rem 1rem;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--fg);
+    cursor: pointer;
+}
+button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+input[type='text'] {
+    font: inherit;
+    width: 100%;
+    padding: 0.5rem;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--fg);
+}
+code,
+.mono {
+    font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+    font-size: 0.9em;
+    word-break: break-all;
+}
+.card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 1rem 1.25rem;
+    margin: 1rem 0;
+}
+.warn {
+    background: var(--warn-bg);
+    color: var(--warn-fg);
+    border-radius: 8px;
+    padding: 0.6rem 0.8rem;
+    margin: 0.5rem 0;
+}
+.error {
+    color: var(--bad);
+}
+.ok {
+    color: var(--ok);
+}
+.muted {
+    color: var(--muted);
+}
+label.check {
+    display: flex;
+    gap: 0.5rem;
+    align-items: flex-start;
+    margin: 0.4rem 0;
+}
+.row {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    align-items: center;
+}

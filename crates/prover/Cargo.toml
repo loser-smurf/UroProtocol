@@ -28,6 +28,9 @@ parallel = ["withdraw/parallel"]
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 getrandom = { workspace = true, features = ["wasm_js"] }
+# Web client API (step 12): the same history checks as the CLI.
+poolsync = { path = "../poolsync" }
+serde_json.workspace = true
 wasm-bindgen.workspace = true
 
 [package.metadata.wasm-pack.profile.release]
