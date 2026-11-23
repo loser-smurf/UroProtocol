@@ -210,3 +210,22 @@ The worst case is the **first** leaf, not the last: a left child also writes its
 - The reserve has no owner and no withdrawal path (invariant 6): surplus fees stay locked in the pool forever.
 - If gas prices rise above about 2× the emulator's, a deposit's continuation stops; the next depositor is blocked until anyone pays a `ContinueInsert` (S7). The deposit itself is never lost.
 - The initial balance sent with `Init` pays storage until the first deposits; 1 TON covers about 100 years at current prices.
+
+## 11. Duplicate commitments are not checked on chain (step 6.8, 2026-11-23)
+
+**Decision** (project owner's recommendation): the pool does not check commitments for uniqueness. A second deposit with an already used commitment is accepted as a new leaf. The client guarantees uniqueness.
+
+**Why.**
+
+- A uniqueness check needs a set of all commitments: either storage that grows with every deposit (breaks the fixed-size state and the gas bound, invariant 14) or a separate contract per commitment with its own async messages and bounce paths. Both add attack surface for no gain to honest users.
+- An honest client draws `nullifier` and `secret` (31 bytes each) from a CSPRNG and rejects all-zero values (spec 1a). Two independent notes collide with probability about 2^-248 per pair (commitment space), which is negligible.
+- A duplicate harms only whoever pays for it. Both leaves share one note, hence one `nullifierHash`: the note can be withdrawn **once**; the second denomination stays locked in the pool forever. Conservation (invariant 1) still holds: the pool pays out at most one denomination per accepted deposit.
+
+**Front-running a deposit** (an attacker copies a pending commitment and deposits it first or after): the attacker pays a full denomination for a leaf they cannot spend; the victim's deposit is still accepted and withdrawable. No gain, no loss for the victim.
+
+**Client rules** (for the prover/client crate):
+
+- Never reuse a note; generate a fresh one per deposit from the OS CSPRNG.
+- Before depositing, the client may check its own downloaded deposit list for the commitment (it already downloads the full list for anonymity reasons; no query reveals the commitment).
+
+**Tested now:** the second deposit is accepted, gets the next index and its own log, and the root equals the tree with the commitment at both leaves (`tests/pool_duplicate.test.tolk`). **To test in step 7:** the note withdraws once; the second withdrawal fails on the spent nullifier, whichever leaf the proof uses.
