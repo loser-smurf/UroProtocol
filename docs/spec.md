@@ -1,15 +1,15 @@
 # Specification
 
-Status of the six design decisions from `TASK_PROMPT.md`. A decision is final only when marked **Approved**.
+Status of the six design decisions from `TASK_PROMPT.md`. A decision is final only when marked **Approved**. #4–#6 were approved on 2026-11-23 under the owner's instruction to decide every open question (§29).
 
-| #   | Decision                                   | Status                                                            |
-| --- | ------------------------------------------ | ----------------------------------------------------------------- |
-| 1   | Hash function                              | **Approved**                                                      |
-| 2   | Where the Merkle tree is updated           | **Approved**                                                      |
-| 3   | Verifier: separate contract or inside pool | **Approved** (inside the pool, §14)                               |
-| 4   | Nullifier storage and reservation          | Partly fixed: one contract per nullifier (§12); pool flow pending |
-| 5   | Deposit matching, storage and gas reserves | Partly fixed: exact value (§9), `depositFee` for depth 20 (§10)   |
-| 6   | Tree depth and roots-history size          | Pending                                                           |
+| #   | Decision                                   | Status                                                       |
+| --- | ------------------------------------------ | ------------------------------------------------------------ |
+| 1   | Hash function                              | **Approved**                                                 |
+| 2   | Where the Merkle tree is updated           | **Approved**                                                 |
+| 3   | Verifier: separate contract or inside pool | **Approved** (inside the pool, §14)                          |
+| 4   | Nullifier storage and reservation          | **Approved** (one contract per nullifier, pool flow §12–§17) |
+| 5   | Deposit matching, storage and gas reserves | **Approved** (exact value §9, `depositFee` §10, refund §26)  |
+| 6   | Tree depth and roots-history size          | **Approved** (depth 20, history 30, 4 levels per step; §29)  |
 
 ## 1. Hash function — Poseidon (Approved 2026-11-22)
 
@@ -144,7 +144,7 @@ Profile of one hash: the modular multiplications themselves are 828 × 26 gas �
 
 ## 9. Pool skeleton: storage, deploy and dispatch (step 6.1, 2026-11-23)
 
-**Status:** implemented as a skeleton. It does not approve #3–#6: the parameter values below are working assumptions for tests.
+**Status:** implemented as a skeleton. The parameter values below were working assumptions; #3–#6 are now approved (§14, §29).
 
 **Storage** (`contracts/pool.tolk`, `PoolStorage`), written only in the StateInit; no admin, setter or upgrade path:
 

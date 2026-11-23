@@ -15,62 +15,62 @@ Pass of 2026-11-23: every question was decided (owner's instruction: security an
 - **64.** **Scaling: deposits are serialised, and every client downloads the whole deposit list.** (1) The pool runs one insertion at a time (5 transactions at depth 20); a deposit sent during another's insertion is refused and bounced (tested). At a few seconds per transaction that is on the order of a few hundred deposits per hour per pool, and a stalled insertion blocks all deposits until someone resumes it. (2) A sync downloads and hashes every leaf: about 150 bytes of JSON per deposit in `tonpool-snapshot-v1`, so a full depth-20 pool would be ~150 MB and ~1 M Poseidon hashes in WASM. Neither matters at testnet size. _Decision for later (before mainnet, no code yet): (a) keep the fail-closed refusal over an on-chain queue (a queue adds state and unbounded-looking paths); spread load over several pools of the same denomination only if one pool saturates, since that splits the anonymity set; (b) a binary snapshot v2 (32 bytes per leaf plus the spent list) and a client cache of the public deposit list, so a sync downloads only new deposits; never a request for one leaf or one chunk that contains the user's leaf._
 - **65.** **Pool v3 (queued, spec §29).** On-chain refusal of commitment 0 (question 32) and `depositFee = 0.5 TON` (questions 34, 35) change the pool code or parameters, so the canonical address changes: they ship together in one new pool. _Status: waiting for the owner's go-ahead to deploy (about 1 TON from `deployer-v5`)._
 
-## Resolved (see `resolved-questions.md`)
+## Resolved (crossed out; details in `resolved-questions.md`)
 
-- **1.** create-ton is deprecated in favour of Acton. _Resolved, see `resolved-questions.md`._
-- **2.** `npm audit` reports 21 vulnerabilities (18 moderate, 3 high). _Resolved, see `resolved-questions.md`._
-- **3.** TypeScript 7. _Resolved, see `resolved-questions.md`._
-- **4.** ESLint, cargo-audit, cargo-deny, wasm-pack are not installed yet. _Resolved, see `resolved-questions.md`._
-- **5.** Blueprint no longer compiles Tolk. _Resolved, see `resolved-questions.md`._
-- **6.** export-ton-verifier is GPL-3.0-or-later. _Resolved, see `resolved-questions.md`._
-- **7.** arkworks → export-ton-verifier format, checked in practice. _Resolved, see `resolved-questions.md`._
-- **8.** Verifier gas. _Resolved, see `resolved-questions.md`._
-- **9.** Poseidon on-chain cost. _Resolved, see `resolved-questions.md`._
-- **10.** Poseidon parameters. _Resolved, see `resolved-questions.md`._
-- **11.** Acton tests cannot read JSON. _Resolved, see `resolved-questions.md`._
-- **12.** Acton is installed outside the repo. _Resolved, see `resolved-questions.md`._
-- **13.** `npm audit` after the move to Acton:. _Resolved, see `resolved-questions.md`._
-- **15.** Secret copies in memory. _Resolved, see `resolved-questions.md`._
-- **16.** Tree depth and root history in vectors. _Resolved, see `resolved-questions.md`._
-- **17.** Note string format. _Resolved, see `resolved-questions.md`._
-- **18.** Relayer field when there is no relayer. _Resolved, see `resolved-questions.md`._
-- **19.** Proof blinding randomness. _Resolved, see `resolved-questions.md`._
-- **20.** Verifier with 3 public inputs. _Resolved, see `resolved-questions.md`._
-- **22.** `sha2` is now a direct dependency of `common`. _Resolved, see `resolved-questions.md`._
-- **23.** On-chain tree does not fit one transaction at depth ≥ 11. _Resolved, see `resolved-questions.md`._
-- **24.** Poseidon gas can be reduced further. _Resolved, see `resolved-questions.md`._
-- **25.** `acton check` E004 false positive. _Resolved, see `resolved-questions.md`._
-- **26.** Gas and storage prices. _Resolved, see `resolved-questions.md`._
-- **27.** Depth and history. _Resolved, see `resolved-questions.md`._
-- **28.** Deposit cost with depth 20. _Resolved, see `resolved-questions.md`._
-- **29.** A failed deploy still activates the account. _Resolved, see `resolved-questions.md`._
-- **30.** `depositFee` has only a lower bound. _Resolved, see `resolved-questions.md`._
-- **31.** Client must verify the pool address. _Resolved, see `resolved-questions.md`._
-- **32.** Commitment 0 is accepted. _Resolved, see `resolved-questions.md`._
-- **33.** Reserve arithmetic relies on `getOriginalBalance() − in.valueCoins`. _Resolved, see `resolved-questions.md`._
-- **34.** `depositFee` must cover the whole insertion. _Resolved, see `resolved-questions.md`._
-- **35.** Gas price changes after deployment. _Resolved, see `resolved-questions.md`._
-- **36.** Surplus fees are locked forever. _Resolved, see `resolved-questions.md`._
-- **37.** Duplicate commitment withdrawal is not tested yet. _Resolved, see `resolved-questions.md`._
-- **38.** Nullifier deletion horizon. _Resolved, see `resolved-questions.md`._
-- **39.** Pool side of the nullifier flow. _Resolved, see `resolved-questions.md`._
-- **40.** Spent-status check in the client. _Resolved, see `resolved-questions.md`._
-- **41.** `WITHDRAW_MIN_VALUE = 0.2 TON` is provisional. _Resolved, see `resolved-questions.md`._
-- **42.** Emulator global id is −239 (mainnet). _Resolved, see `resolved-questions.md`._
-- **43.** Withdraw test artifacts depend on the pool code. _Resolved, see `resolved-questions.md`._
-- **44.** Intermediate version. _Resolved, see `resolved-questions.md`._
-- **45.** Payouts reveal amounts but not links. _Resolved, see `resolved-questions.md`._
-- **46.** Can a contract send a message with the `bounced` flag set?. _Resolved, see `resolved-questions.md`._
-- **47.** Out-of-gas in the nullifier burns the relayer's value. _Resolved, see `resolved-questions.md`._
-- **48.** Gas bounds depend on the TVM gas schedule. _Resolved, see `resolved-questions.md`._
-- **50.** `ton://transfer` link format has no current official spec. _Resolved, see `resolved-questions.md`._
-- **52.** Deployer secrets. _Resolved, see `resolved-questions.md`._
-- **54.** The CLI's proving key was rebuilt from the INSECURE seed at every run. _Resolved, see `resolved-questions.md`._
-- **55.** toncenter's testnet archival mode is often unavailable. _Resolved, see `resolved-questions.md`._
-- **56.** Benchmark page over plain HTTP on the LAN. _Resolved, see `resolved-questions.md`._
-- **57.** wasm-pack downloads `wasm-bindgen-cli` on first use. _Resolved, see `resolved-questions.md`._
-- **58.** A pool continuation can be delayed on the live network. _Resolved, see `resolved-questions.md`._
-- **59.** Deposit time and depositor in the indexer snapshot are not verifiable. _Resolved, see `resolved-questions.md`._
-- **60.** Sync timing. _Resolved, see `resolved-questions.md`._
-- **61.** The TON Connect bridge sees the user's IP, wallet address and every transaction they sign. _Resolved, see `resolved-questions.md`._
-- **62.** A relayer sees the IP and time of each withdrawal it relays. _Resolved, see `resolved-questions.md`._
+- ~~**1.** create-ton is deprecated in favour of Acton~~ — moved to Acton 1.2.1.
+- ~~**2.** `npm audit` reports 21 vulnerabilities (18 moderate, 3 high)~~ — `npm audit` 0 (see 13).
+- ~~**3.** TypeScript 7~~ — TypeScript removed with Blueprint.
+- ~~**4.** ESLint, cargo-audit, cargo-deny, wasm-pack are not installed yet~~ — cargo-audit 0.23.0 and cargo-deny 0.22.0 in CI, clean; wasm-pack in use; no ESLint.
+- ~~**5.** Blueprint no longer compiles Tolk~~ — moved to Acton.
+- ~~**6.** export-ton-verifier is GPL-3.0-or-later~~ — split licence, `LICENSING.md`.
+- ~~**7.** arkworks → export-ton-verifier format, checked in practice~~ — 3 public inputs verified in step 7.3.
+- ~~**8.** Verifier gas~~ — ≈ 129 000 gas for all withdraw checks.
+- ~~**9.** Poseidon on-chain cost~~ — multi-transaction insertion (spec #2).
+- ~~**10.** Poseidon parameters~~ — gcd and round inequalities tested in `poseidon.rs`.
+- ~~**11.** Acton tests cannot read JSON~~ — binary companions, layout tested, CI regenerates.
+- ~~**12.** Acton is installed outside the repo~~ — CI uses `setup-acton`; PATH in AGENTS.md.
+- ~~**13.** `npm audit` after the move to Acton:~~ — `npm audit fix`: bfj 7.0.2 drops underscore, 0 vulnerabilities.
+- ~~**15.** Secret copies in memory~~ — accepted: notes zeroized, `Fr` copies not; the worker is terminated.
+- ~~**16.** Tree depth and root history in vectors~~ — depth 20, history 30 approved (spec §29).
+- ~~**17.** Note string format~~ — note format, spec §1a.
+- ~~**18.** Relayer field when there is no relayer~~ — `relayer = recipient`, `fee = 0`, set by the clients.
+- ~~**19.** Proof blinding randomness~~ — OS-seeded blinding, tested.
+- ~~**20.** Verifier with 3 public inputs~~ — done in step 7.3.
+- ~~**22.** `sha2` is now a direct dependency of `common`~~ — accepted, pinned by a known-answer test.
+- ~~**23.** On-chain tree does not fit one transaction at depth ≥ 11~~ — multi-transaction insertion.
+- ~~**24.** Poseidon gas can be reduced further~~ — not doing it: reviewable Tolk code over ~2× gas.
+- ~~**25.** `acton check` E004 false positive~~ — accepted: 11 warnings, all in tests.
+- ~~**26.** Gas and storage prices~~ — testnet prices equal the emulator's (`scripts/testnet_config.tolk`).
+- ~~**27.** Depth and history~~ — 20 / 30 / 4 approved.
+- ~~**28.** Deposit cost with depth 20~~ — the depositor now pays the real cost (§26).
+- ~~**29.** A failed deploy still activates the account~~ — `Init` in the deploy message, result checked.
+- ~~**30.** `depositFee` has only a lower bound~~ — moot: the surplus is refunded.
+- ~~**31.** Client must verify the pool address~~ — CLI and app check the canonical address.
+- ~~**32.** Commitment 0 is accepted~~ — clients refuse it; contract check in pool v3 (65).
+- ~~**33.** Reserve arithmetic relies on `getOriginalBalance() − in.valueCoins`~~ — same prices on testnet, the cycles behaved as in the emulator.
+- ~~**34.** `depositFee` must cover the whole insertion~~ — 0.5 TON in pool v3 (65).
+- ~~**35.** Gas price changes after deployment~~ — 3.5× margin in pool v3 (65).
+- ~~**36.** Surplus fees are locked forever~~ — surplus refunded (spec §26).
+- ~~**37.** Duplicate commitment withdrawal is not tested yet~~ — covered by `pool_race`.
+- ~~**38.** Nullifier deletion horizon~~ — testnet config 21 equals the emulator's: horizon stands.
+- ~~**39.** Pool side of the nullifier flow~~ — implemented in steps 7.5 and 7.6.
+- ~~**40.** Spent-status check in the client~~ — full spent list from the history or a snapshot.
+- ~~**41.** `WITHDRAW_MIN_VALUE = 0.2 TON` is provisional~~ — `withdrawMinValue` (spec §18).
+- ~~**42.** Emulator global id is −239 (mainnet)~~ — testnet id −3 checked by the scripts.
+- ~~**43.** Withdraw test artifacts depend on the pool code~~ — accepted; CI checks staleness.
+- ~~**44.** Intermediate version~~ — done in step 7.6.
+- ~~**45.** Payouts reveal amounts but not links~~ — no change.
+- ~~**46.** Can a contract send a message with the `bounced` flag set?~~ — no: the validator clears `bounced` (`transaction.cpp`).
+- ~~**47.** Out-of-gas in the nullifier burns the relayer's value~~ — accepted, with a re-check procedure.
+- ~~**48.** Gas bounds depend on the TVM gas schedule~~ — accepted, with a re-check procedure.
+- ~~**50.** `ton://transfer` link format has no current official spec~~ — TON Connect is the supported way; the link is a fallback.
+- ~~**52.** Deployer secrets~~ — gitleaks clean over the history; CI job and pre-commit hook.
+- ~~**54.** The CLI's proving key was rebuilt from the INSECURE seed at every run~~ — pinned proving key.
+- ~~**55.** toncenter's testnet archival mode is often unavailable~~ — indexer first, fast fallback.
+- ~~**56.** Benchmark page over plain HTTP on the LAN~~ — accepted, measurement only.
+- ~~**57.** wasm-pack downloads `wasm-bindgen-cli` on first use~~ — built from source in CI.
+- ~~**58.** A pool continuation can be delayed on the live network~~ — tested: withdrawals work and the insertion stays intact; app refuses to deposit meanwhile.
+- ~~**59.** Deposit time and depositor in the indexer snapshot are not verifiable~~ — accepted, warnings are advisory.
+- ~~**60.** Sync timing~~ — accepted; use Tor/VPN.
+- ~~**61.** The TON Connect bridge sees the user's IP, wallet address and every transaction they sign~~ — accepted, warned on screen.
+- ~~**62.** A relayer sees the IP and time of each withdrawal it relays~~ — accepted; use Tor, several relayers.
