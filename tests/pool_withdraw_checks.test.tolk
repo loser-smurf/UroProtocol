@@ -43,7 +43,7 @@ fun expectPassesWith(pool: Pool, c: ProofCase, value: int): int {
 }
 
 fun expectPasses(pool: Pool, c: ProofCase): int {
-    return expectPassesWith(pool, c, WITHDRAW_MIN_VALUE);
+    return expectPassesWith(pool, c, WITHDRAW_VALUE);
 }
 
 // ------------------------------------------------------------------ fixtures are current
@@ -53,7 +53,7 @@ get fun `test proofs are bound to the current pool code`() {
     // If this fails, the pool code changed: run `npm run gen:withdraw`.
     expect(build("Pool").hash()).toEqual(fx.codeHash);
     expect(Pool.fromStorage(poolParams(DENOMINATION)).address == fx.pool).toBeTrue();
-    expect(fx.cases.size()).toEqual(5);
+    expect(fx.cases.size()).toEqual(6);
 }
 
 // ------------------------------------------------------------------ all checks pass
@@ -75,14 +75,14 @@ get fun `test valid proofs pass every check`() {
 
 get fun `test unknown opcode and the verifier's own opcode are rejected`() {
     val (pool, _) = livePool();
-    expectExit(pool, beginCell().storeUint(0x55524f58, 32).endCell(), WITHDRAW_MIN_VALUE, 63);
+    expectExit(pool, beginCell().storeUint(0x55524f58, 32).endCell(), WITHDRAW_VALUE, 63);
     // The imported verifier's message (`Verify`) is not part of the pool's dispatcher.
     val verifyBody = beginCell()
         .storeUint(0x3b3cca17, 32)
         .storeRef(beginCell().endCell())
         .storeRef(beginCell().endCell())
         .endCell();
-    expectExit(pool, verifyBody, WITHDRAW_MIN_VALUE, 63);
+    expectExit(pool, verifyBody, WITHDRAW_VALUE, 63);
 }
 
 fun isNonZero(code: int32): bool {
@@ -132,7 +132,7 @@ get fun `test malformed withdraw bodies are rejected`() {
         val res = pool.sendAny(
             sender.address,
             bodies.get(i),
-            { value: WITHDRAW_MIN_VALUE, bounce: true },
+            { value: WITHDRAW_VALUE, bounce: true },
         );
         expect(res).toHaveFailedTx({ to: pool.address, exitCode: isNonZero });
         expect(res).toNotHaveTx({ from: pool.address, opcode: MARK_SPENT_OP });
@@ -146,20 +146,16 @@ get fun `test malformed withdraw bodies are rejected`() {
 get fun `test value below the minimum is rejected before anything else`() {
     val (pool, fx) = livePool();
     val c = fx.cases.get(0);
-    val gas = expectExit(
-        pool,
-        body(c),
-        WITHDRAW_MIN_VALUE - 1,
-        PoolErrors.WithdrawValueTooLow as int,
-    );
+    val min = pool.getWithdrawMinValue();
+    val gas = expectExit(pool, body(c), min - 1, PoolErrors.WithdrawValueTooLow as int);
     // Rejected cheaply: the proof was not verified.
     expect(gas < 20000).toBeTrue();
-    // Exactly the minimum is enough.
-    expectPassesWith(pool, c, WITHDRAW_MIN_VALUE);
+    // Exactly the minimum is enough (the whole chain at the minimum: pool_gas_budget).
+    expectPassesWith(pool, c, min);
     // Value check runs before the canonical check.
     var bad = c;
     bad.root = c.root + BLS_R;
-    expectExit(pool, body(bad), WITHDRAW_MIN_VALUE - 1, PoolErrors.WithdrawValueTooLow as int);
+    expectExit(pool, body(bad), min - 1, PoolErrors.WithdrawValueTooLow as int);
 }
 
 // ------------------------------------------------------------------ 3. canonical inputs
@@ -168,24 +164,24 @@ get fun `test root + r is rejected`() {
     val (pool, fx) = livePool();
     var c = fx.cases.get(0);
     c.root = c.root + BLS_R;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.InputNotCanonical as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.InputNotCanonical as int);
 }
 
 get fun `test nullifierHash + r is rejected`() {
     val (pool, fx) = livePool();
     var c = fx.cases.get(0);
     c.nullifierHash = c.nullifierHash + BLS_R;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.InputNotCanonical as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.InputNotCanonical as int);
 }
 
 get fun `test inputs equal to r are rejected`() {
     val (pool, fx) = livePool();
     var c = fx.cases.get(0);
     c.root = BLS_R;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.InputNotCanonical as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.InputNotCanonical as int);
     c = fx.cases.get(0);
     c.nullifierHash = BLS_R;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.InputNotCanonical as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.InputNotCanonical as int);
 }
 
 get fun `test canonical check runs before the domain and fee checks`() {
@@ -194,23 +190,23 @@ get fun `test canonical check runs before the domain and fee checks`() {
     c.nullifierHash = c.nullifierHash + BLS_R;
     c.recipient = address.fromWorkchainAndHash(1, 0xaa);
     c.fee = DENOMINATION + 1;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.InputNotCanonical as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.InputNotCanonical as int);
 }
 
 // ------------------------------------------------------------------ 4. domain
 
 get fun `test proof bound to another pool fails`() {
     val (pool, fx) = livePool();
-    val c = fx.cases.get(3);
+    val c = fx.cases.get(4);
     expect(c.kind).toEqual(KIND_OTHER_POOL);
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.WrongProof as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.WrongProof as int);
 }
 
 get fun `test proof bound to another network fails`() {
     val (pool, fx) = livePool();
-    val c = fx.cases.get(4);
+    val c = fx.cases.get(5);
     expect(c.kind).toEqual(KIND_OTHER_NETWORK);
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.WrongProof as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.WrongProof as int);
 }
 
 get fun `test valid proof fails on mainnet config (network is read from config)`() {
@@ -218,17 +214,17 @@ get fun `test valid proof fails on mainnet config (network is read from config)`
     var config = testing.getConfig();
     config.set(19, beginCell().storeInt(-239, 32).endCell());
     expect(testing.setConfig(config)).toBeTrue();
-    expectExit(pool, body(fx.cases.get(0)), WITHDRAW_MIN_VALUE, PoolErrors.WrongProof as int);
+    expectExit(pool, body(fx.cases.get(0)), WITHDRAW_VALUE, PoolErrors.WrongProof as int);
 }
 
 get fun `test recipient or relayer outside workchains 0 and -1 is rejected`() {
     val (pool, fx) = livePool();
     var c = fx.cases.get(0);
     c.recipient = address.fromWorkchainAndHash(1, 0xaa);
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.BadAddress as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.BadAddress as int);
     c = fx.cases.get(0);
     c.relayer = address.fromWorkchainAndHash(7, 0xbb);
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.BadAddress as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.BadAddress as int);
 }
 
 get fun `test withdraw on a pool that was never initialised is rejected`() {
@@ -243,7 +239,7 @@ get fun `test withdraw on a pool that was never initialised is rejected`() {
         body: ContinueInsert {},
     });
     net.send(testing.treasury("deployer").address, deployMessage);
-    expectExit(pool, body(fx.cases.get(0)), WITHDRAW_MIN_VALUE, PoolErrors.NotInitialized as int);
+    expectExit(pool, body(fx.cases.get(0)), WITHDRAW_VALUE, PoolErrors.NotInitialized as int);
 }
 
 get fun `test domain check runs before the fee check`() {
@@ -251,7 +247,7 @@ get fun `test domain check runs before the fee check`() {
     var c = fx.cases.get(0);
     c.recipient = address.fromWorkchainAndHash(1, 0xaa);
     c.fee = DENOMINATION + 1;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.BadAddress as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.BadAddress as int);
 }
 
 // ------------------------------------------------------------------ 5. fee
@@ -260,9 +256,9 @@ get fun `test fee above the denomination is rejected`() {
     val (pool, fx) = livePool();
     var c = fx.cases.get(0);
     c.fee = DENOMINATION + 1;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.FeeTooHigh as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.FeeTooHigh as int);
     c.fee = (1 << 128) - 1;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.FeeTooHigh as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.FeeTooHigh as int);
 }
 
 get fun `test fee equal to the denomination is allowed`() {
@@ -277,7 +273,7 @@ get fun `test fee check runs before the root check`() {
     var c = fx.cases.get(0);
     c.fee = DENOMINATION + 1;
     c.root = c.root + 1;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.FeeTooHigh as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.FeeTooHigh as int);
 }
 
 // ------------------------------------------------------------------ 6. known root
@@ -286,9 +282,9 @@ get fun `test unknown root is rejected`() {
     val (pool, fx) = livePool();
     var c = fx.cases.get(0);
     c.root = c.root + 1;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.UnknownRoot as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.UnknownRoot as int);
     c.root = 0;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.UnknownRoot as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.UnknownRoot as int);
 }
 
 get fun `test older root still in the history is accepted`() {
@@ -301,7 +297,7 @@ get fun `test root check runs before the proof check`() {
     var c = fx.cases.get(0);
     c.root = c.root + 1;
     c.piA = fx.cases.get(1).piA; // also a wrong proof
-    val gas = expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.UnknownRoot as int);
+    val gas = expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.UnknownRoot as int);
     println("rejected at the root check: {} gas", gas);
 }
 
@@ -312,23 +308,23 @@ get fun `test changing any bound field breaks the proof`() {
     val c0 = fx.cases.get(0);
     var c = c0;
     c.recipient = address.fromWorkchainAndHash(0, 0xab);
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.WrongProof as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.WrongProof as int);
     c = c0;
     c.relayer = address.fromWorkchainAndHash(0, 0xbc);
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.WrongProof as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.WrongProof as int);
     c = c0;
     c.relayer = c0.recipient;      // swap recipient and relayer
     c.recipient = c0.relayer;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.WrongProof as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.WrongProof as int);
     c = c0;
     c.fee = c0.fee - 1;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.WrongProof as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.WrongProof as int);
     c = c0;
     c.nullifierHash = c0.nullifierHash + 1;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.WrongProof as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.WrongProof as int);
     c = c0;
     c.root = fx.cases.get(1).root; // another known root
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.WrongProof as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.WrongProof as int);
 }
 
 get fun `test proof of another note or swapped points fails`() {
@@ -338,11 +334,11 @@ get fun `test proof of another note or swapped points fails`() {
     c.piA = fx.cases.get(2).piA;
     c.piB = fx.cases.get(2).piB;
     c.piC = fx.cases.get(2).piC;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.WrongProof as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.WrongProof as int);
     c = c0;
     c.piA = c0.piC;
     c.piC = c0.piA;
-    expectExit(pool, body(c), WITHDRAW_MIN_VALUE, PoolErrors.WrongProof as int);
+    expectExit(pool, body(c), WITHDRAW_VALUE, PoolErrors.WrongProof as int);
 }
 
 get fun `test malformed proof points are rejected by the verifier`() {
@@ -371,7 +367,7 @@ get fun `test malformed proof points are rejected by the verifier`() {
             nullifierHash: nh,
             ext,
         }.toCell(),
-        WITHDRAW_MIN_VALUE,
+        WITHDRAW_VALUE,
         invalid,
     );
     // four refs
@@ -389,7 +385,7 @@ get fun `test malformed proof points are rejected by the verifier`() {
             nullifierHash: nh,
             ext,
         }.toCell(),
-        WITHDRAW_MIN_VALUE,
+        WITHDRAW_VALUE,
         invalid,
     );
     // pi_a of the right length but not a valid point (48 bytes of 0x9f)
@@ -411,7 +407,7 @@ get fun `test malformed proof points are rejected by the verifier`() {
             nullifierHash: nh,
             ext,
         }.toCell(),
-        WITHDRAW_MIN_VALUE,
+        WITHDRAW_VALUE,
         invalid,
     );
 }

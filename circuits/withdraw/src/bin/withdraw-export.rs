@@ -152,6 +152,16 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
             fee: POOL.denomination,
         },
         Case {
+            kind: Kind::Valid, // most expensive payouts: both destinations in the masterchain
+            note: 5,
+            root_after: 8,
+            network: Network::Testnet,
+            pool,
+            recipient: addr(-1, 0xdd),
+            relayer: addr(-1, 0xee),
+            fee: 1_000_000_000,
+        },
+        Case {
             kind: Kind::OtherPool,
             note: 2,
             root_after: 8,

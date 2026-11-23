@@ -88,7 +88,7 @@ get fun `test MarkSpent goes to the computed nullifier with the canonical StateI
 
     val poolData = dataHash(pool.address);
     val poolBalance = testing.getAccountBalance(pool.address);
-    val res = withdrawFrom(pool, relayerWallet, c, WITHDRAW_MIN_VALUE);
+    val res = withdrawFrom(pool, relayerWallet, c, WITHDRAW_VALUE);
 
     expect(res).toHaveSuccessfulTx({ from: relayerWallet, to: pool.address });
     // Exactly one message from the pool: MarkSpent, bounceable, deploying the nullifier.
@@ -100,7 +100,7 @@ get fun `test MarkSpent goes to the computed nullifier with the canonical StateI
         bounce: true,
         deploy: true,
         value: fun(v: coins) {
-            return v > WITHDRAW_MIN_VALUE - grams("0.03") && v < WITHDRAW_MIN_VALUE;
+            return v > WITHDRAW_VALUE - grams("0.03") && v < WITHDRAW_VALUE;
         },
     });
     // The withdraw transaction itself sends exactly this one message (the payouts come later,
@@ -119,7 +119,7 @@ get fun `test origin is the sender of the withdraw message`() {
     val (pool, fx) = livePool();
     val c = fx.cases.get(1);
     val someoneElse = testing.treasury("self-withdrawer").address;
-    val res = withdrawFrom(pool, someoneElse, c, WITHDRAW_MIN_VALUE);
+    val res = withdrawFrom(pool, someoneElse, c, WITHDRAW_VALUE);
     expect(res).toHaveTx({
         from: pool.address,
         to: nullifierAddressFor(pool.address, c.nullifierHash),
@@ -132,7 +132,7 @@ get fun `test nullifier reply carries the payout back to the pool`() {
     val c = fx.cases.get(2); // fee == denomination
     val relayerWallet = testing.treasury("relayer-wallet").address;
     val nullifier = nullifierAddressFor(pool.address, c.nullifierHash);
-    val res = withdrawFrom(pool, relayerWallet, c, WITHDRAW_MIN_VALUE);
+    val res = withdrawFrom(pool, relayerWallet, c, WITHDRAW_VALUE);
     expect(res).toHaveTx({
         from: nullifier,
         to: pool.address,
@@ -148,11 +148,11 @@ get fun `test second withdraw of the same note sends MarkSpent again and gets Al
     val c = fx.cases.get(0);
     val relayerWallet = testing.treasury("relayer-wallet").address;
     val nullifier = nullifierAddressFor(pool.address, c.nullifierHash);
-    withdrawFrom(pool, relayerWallet, c, WITHDRAW_MIN_VALUE);
+    withdrawFrom(pool, relayerWallet, c, WITHDRAW_VALUE);
     // The pool keeps no spent set: it asks the nullifier again (proofs are re-randomisable, so
     // the pool never relies on proof bytes; uniqueness comes from the nullifier contract).
     val poolBalance = testing.getAccountBalance(pool.address);
-    val res = withdrawFrom(pool, relayerWallet, c, WITHDRAW_MIN_VALUE);
+    val res = withdrawFrom(pool, relayerWallet, c, WITHDRAW_VALUE);
     expect(res).toHaveTx({
         from: pool.address,
         to: nullifier,
@@ -174,8 +174,8 @@ get fun `test different notes go to different nullifiers`() {
     val b = fx.cases.get(1);
     expect(a.nullifierHash == b.nullifierHash).toBeFalse();
     val relayerWallet = testing.treasury("relayer-wallet").address;
-    val resA = withdrawFrom(pool, relayerWallet, a, WITHDRAW_MIN_VALUE);
-    val resB = withdrawFrom(pool, relayerWallet, b, WITHDRAW_MIN_VALUE);
+    val resA = withdrawFrom(pool, relayerWallet, a, WITHDRAW_VALUE);
+    val resB = withdrawFrom(pool, relayerWallet, b, WITHDRAW_VALUE);
     val na = nullifierAddressFor(pool.address, a.nullifierHash);
     val nb = nullifierAddressFor(pool.address, b.nullifierHash);
     expect(na == nb).toBeFalse();
@@ -188,7 +188,7 @@ get fun `test rejected withdraw sends no MarkSpent`() {
     var c = fx.cases.get(0);
     c.fee = c.fee - 1; // breaks the proof
     val relayerWallet = testing.treasury("relayer-wallet").address;
-    val res = withdrawFrom(pool, relayerWallet, c, WITHDRAW_MIN_VALUE);
+    val res = withdrawFrom(pool, relayerWallet, c, WITHDRAW_VALUE);
     expect(res).toHaveFailedTx({ to: pool.address, exitCode: PoolErrors.WrongProof as int });
     expect(res).toNotHaveTx({ from: pool.address, opcode: MARK_SPENT_OP });
     expect(

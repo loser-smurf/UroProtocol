@@ -19,6 +19,9 @@ const TESTNET_GLOBAL_ID = -3
 const DENOMINATION = 10000000000 // 10 TON
 const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10
 const MARK_SPENT_OP = 0x55524f4d
+/// Value the tests attach to a withdraw: comfortably above `getWithdrawMinValue()` (0.0431
+/// TON for this pool, spec §18). The minimum itself is tested in pool_gas_budget.
+const WITHDRAW_VALUE = 200000000 // 0.2 TON
 
 const KIND_VALID = 0
 const KIND_OTHER_POOL = 1

@@ -22,6 +22,7 @@
 // Spec decisions #3-#6 are still pending: the parameter values used in tests are working
 // assumptions, not approved choices.
 
+import "@stdlib/gas-payments"
 import "@contracts/merkle_tree"
 import "@contracts/nullifier_types"
 import "@contracts/poseidon_constants"
@@ -43,7 +44,7 @@ enum PoolErrors {
     WrongDepositValue = 406
     /// Extra currencies attached; the pool takes native TON only.
     ExtraCurrenciesNotAccepted = 407
-    /// Withdraw message carries less than WITHDRAW_MIN_VALUE.
+    /// Withdraw message carries less than `withdrawMinValue` (spec §18).
     WithdrawValueTooLow = 408
     /// `root` or `nullifierHash` is not a canonical field element (>= r).
     InputNotCanonical = 409
@@ -61,9 +62,25 @@ enum PoolErrors {
     NotNullifier = 415
 }
 
-/// Smallest value a withdraw message must carry (gas for the checks and the proof
-/// verification; provisional until the payout flow is measured, spec §14).
-const WITHDRAW_MIN_VALUE = 200000000 // 0.2 TON
+// Gas budget of a whole withdrawal (spec §18): upper bounds in gas units and message sizes,
+// measured in tests/pool_gas_budget.test.tolk. The minimum withdraw value is computed from
+// these with the network's current prices, so a price change moves it automatically.
+
+/// Withdraw transaction (checks, verification, MarkSpent), without the roots scan.
+const WITHDRAW_GAS_BASE = 150000
+/// Roots history scan, per slot of `historySize` (unpack + compare; measured <= 680).
+const WITHDRAW_GAS_PER_ROOT = 700
+/// Nullifier transaction: deploy + MarkSpent + reply (measured 3 740).
+const NULLIFIER_GAS = 6000
+/// Pool transaction handling SpentOk: payouts and leftover (measured 9 631).
+const SPENT_OK_GAS = 12000
+/// MarkSpent message without its root cell: StateInit (nullifier code + data) and body ref
+/// (measured 2 947 bits, 11 cells).
+const MARK_SPENT_FWD_BITS = 3500
+const MARK_SPENT_FWD_CELLS = 14
+/// SpentOk / AlreadySpent without its root cell: the payout ref (measured 929 bits, 1 cell).
+const REPLY_FWD_BITS = 1100
+const REPLY_FWD_CELLS = 2
 
 /// Domain tag of the extDataHash encoding: "uwd1" (spec §7).
 const EXT_DATA_TAG = 0x75776431
@@ -392,7 +409,7 @@ fun extDataHash(globalId: int, pool: address, recipient: address, relayer: addre
 /// value -> canonical inputs -> domain (live pool, encodable addresses, extDataHash for this
 /// pool and network) -> fee <= denomination -> known root -> proof. Returns the ext fields.
 fun checkWithdraw(st: PoolStorage, msg: Withdraw, valueCoins: coins): WithdrawExt {
-    assert (valueCoins >= WITHDRAW_MIN_VALUE) throw PoolErrors.WithdrawValueTooLow;
+    assert (valueCoins >= withdrawMinValue(st.historySize)) throw PoolErrors.WithdrawValueTooLow;
     assert (msg.root < BLS_R) throw PoolErrors.InputNotCanonical;
     assert (msg.nullifierHash < BLS_R) throw PoolErrors.InputNotCanonical;
     assert (st.tree != null) throw PoolErrors.NotInitialized;
@@ -413,6 +430,22 @@ fun checkWithdraw(st: PoolStorage, msg: Withdraw, valueCoins: coins): WithdrawEx
     val ok = groth16VerifyArray(piA, piB, piC, [msg.root, msg.nullifierHash, extHash]);
     assert (ok) throw PoolErrors.WrongProof;
     return ext;
+}
+
+/// Smallest value a withdraw message must carry: the whole chain down the most expensive
+/// branch (spec §18), at the network's current prices.
+/// withdraw tx gas + MarkSpent forward fee + nullifier gas + nullifier reserve + reply forward
+/// fee + SpentOk gas + two payouts priced as masterchain messages (the most expensive
+/// destination). The leftover to `origin` is not budgeted: it is sent only if something is left.
+fun withdrawMinValue(historySize: int): coins {
+    val wc = contract.getAddress().getWorkchain();
+    return calculateGasFee(wc, WITHDRAW_GAS_BASE + WITHDRAW_GAS_PER_ROOT * historySize) +
+        calculateForwardFee(wc, MARK_SPENT_FWD_BITS, MARK_SPENT_FWD_CELLS) +
+        calculateGasFee(wc, NULLIFIER_GAS) +
+        NULLIFIER_RESERVE +
+        calculateForwardFee(wc, REPLY_FWD_BITS, REPLY_FWD_CELLS) +
+        calculateGasFee(wc, SPENT_OK_GAS) +
+        2 * calculateForwardFee(MASTERCHAIN, 0, 0);
 }
 
 /// The canonical StateInit of the nullifier contract for `nullifierHash` under `pool`:
@@ -475,6 +508,12 @@ get fun getNextIndex(): int {
 }
 
 /// Whether `root` is one of the last `historySize` roots. 0 is never a known root.
+/// Smallest value a withdraw message must carry right now (spec §18).
+get fun getWithdrawMinValue(): coins {
+    val st = PoolStorage.fromCell(contract.getData());
+    return withdrawMinValue(st.historySize);
+}
+
 get fun isKnownRoot(root: int): bool {
     val (st, tree) = loadInitialized();
     return tree.isKnownRoot(root, st.historySize);

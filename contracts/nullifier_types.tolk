@@ -3,6 +3,11 @@
 // nullifier address; regenerate crates/common/vectors/nullifier_code.boc and the vectors
 // (npm run gen:nullifier-code).
 
+/// Balance the contract keeps for storage (spec §12); also part of the pool's withdraw
+/// budget (spec §18). Measured storage fee is far below
+/// this per year; see tests/nullifier.test.tolk.
+const NULLIFIER_RESERVE = 10000000 // 0.01 TON
+
 struct NullifierStorage {
     /// The only address allowed to send `MarkSpent`.
     pool: address

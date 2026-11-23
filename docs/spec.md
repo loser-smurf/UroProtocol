@@ -286,7 +286,7 @@ The worst case is the **first** leaf, not the last: a left child also writes its
 | #   | check                                                                                                                    | error                                                           |
 | --- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
 | 1   | opcode and strict parse                                                                                                  | 63 / parse errors                                               |
-| 2   | `value ≥ WITHDRAW_MIN_VALUE` (0.2 TON, provisional)                                                                      | 408                                                             |
+| 2   | `value ≥ withdrawMinValue(historySize)` (gas budget of the whole chain at current prices, §18)                           | 408                                                             |
 | 3   | `root < r`, `nullifierHash < r`                                                                                          | 409                                                             |
 | 4   | domain: pool initialised; recipient and relayer in workchain 0 or −1; `extDataHash` from this pool's address and network | 403 / 410 (a foreign pool or network shows up as 413 in step 7) |
 | 5   | `fee ≤ denomination`                                                                                                     | 411                                                             |
@@ -327,7 +327,7 @@ There is no explicit "domain field" to compare: the domain is bound by computing
 3. **Payouts, non-bounceable, empty body, fees paid separately:** `denomination − fee` to `recipient` (skipped if 0), `fee` to `relayer` (skipped if 0). Recipients need not exist: a non-bounceable message to an unused address creates it uninitialised with the value.
 4. **Leftover** of the reply's value to `origin` (`CARRY_ALL_BALANCE | IGNORE_ERRORS`): if nothing is left, the payouts still go through.
 
-`fee ≤ denomination` was checked at withdraw time, so `denomination − fee ≥ 0`. `WITHDRAW_MIN_VALUE` (0.2 TON) leaves about 0.18 TON in the reply, far more than the payouts' forward fees (tested with a masterchain recipient, the most expensive case).
+`fee ≤ denomination` was checked at withdraw time, so `denomination − fee ≥ 0`. The minimum withdraw value budgets the payouts as two masterchain messages, the most expensive destination (§18).
 
 **Measured:** withdraw 133 200 gas, nullifier 3 740, `SpentOk` handler 9 276; a full withdrawal is 6 transactions (withdraw, MarkSpent, SpentOk, recipient, relayer, origin). The pool balance drops by exactly one denomination per spent note.
 
@@ -340,9 +340,45 @@ Both paths pay nothing and send the rest of the incoming value to `origin`, keep
 
 **TON behaviour found in testing (emulator).**
 
-- **Real out-of-gas in the nullifier burns the whole value:** gas consumes everything up to the message value, so no bounce can be paid and nothing reaches `origin`. Nothing is marked and nothing paid; the note stays withdrawable. With `WITHDRAW_MIN_VALUE` this cannot happen at current prices (the nullifier needs 3 740 gas, about 0.00025 TON, and receives about 0.19 TON); it needs a gas price rise of roughly 750×.
+- **Real out-of-gas in the nullifier burns the whole value:** gas consumes everything up to the message value, so no bounce can be paid and nothing reaches `origin`. Nothing is marked and nothing paid; the note stays withdrawable. With `WITHDRAW_MIN_VALUE` this cannot happen at current prices (the nullifier needs 3 740 gas, about 0.00025 TON, and receives about 0.19 TON); it needs a gas price rise of roughly 750×. (Since step 7.7 the minimum is computed at current prices, §18: only a price change between the pool's and the nullifier's transactions could cause it.)
 - **A bounce with value happens when the nullifier's computation succeeds but its action phase fails** (e.g. it cannot fund its 0.01 TON reserve). Then the pool refunds `origin` with what is left.
 
 Both are tested for real by running the trace step by step and scaling the basechain gas price only for the nullifier's transaction (×1000 for out-of-gas; ×745 so that 0.005 TON remains, below the reserve).
 
 **Emulator config:** `freeze_due_limit = 0.1 TON`, `delete_due_limit = 1 TON` (matches the docs, §12).
+
+## 18. Gas budget of the withdraw chain (step 7.7, 2026-11-23)
+
+**Rule.** The first check of a withdraw (after the strict parse) is `value ≥ withdrawMinValue(historySize)`. The minimum covers the most expensive branch of the whole chain (withdraw → `MarkSpent` → `SpentOk` → payouts), so a withdraw that passes it never fails later for lack of value. Below the minimum the pool rejects with 408 before the proof is verified (< 20 k gas), sends nothing to the nullifier, and the value bounces.
+
+**Formula** (pool workchain `wc`, prices read from the config by `GETGASFEE` / `GETFORWARDFEE` at execution time; getter `getWithdrawMinValue()`):
+
+```
+gasFee(wc, WITHDRAW_GAS_BASE + WITHDRAW_GAS_PER_ROOT × historySize)    withdraw tx
++ fwdFee(wc, MARK_SPENT_FWD_BITS, MARK_SPENT_FWD_CELLS)                MarkSpent (StateInit + body)
++ gasFee(wc, NULLIFIER_GAS) + NULLIFIER_RESERVE                         nullifier tx
++ fwdFee(wc, REPLY_FWD_BITS, REPLY_FWD_CELLS)                          SpentOk / AlreadySpent
++ gasFee(wc, SPENT_OK_GAS)                                              SpentOk handler
++ 2 × fwdFee(masterchain, 0, 0)                                         two payouts, empty body
+```
+
+The leftover to `origin` is not budgeted: it is sent with `IGNORE_ERRORS` only if something is left. `AlreadySpent` and a bounced `MarkSpent` cost less than this branch in every transaction (tested).
+
+**Bounds and measurements** (emulator, after this step):
+
+| bound                       | value      | measured                                           |
+| --------------------------- | ---------- | -------------------------------------------------- |
+| `WITHDRAW_GAS_BASE`         | 150 000    | valid withdraw minus its roots scan                |
+| `WITHDRAW_GAS_PER_ROOT`     | 700        | scan grows ≈ 550–760 gas per slot                  |
+| withdraw tx, history 30     | 171 000    | 133 096 – 134 224                                  |
+| withdraw tx, history 255    | 328 500    | ≤ 307 474 (bound, see below)                       |
+| `NULLIFIER_GAS`             | 6 000      | 3 740 (deploy + `SpentOk`); 3 153 (`AlreadySpent`) |
+| `SPENT_OK_GAS`              | 12 000     | 9 631 (two payouts); `AlreadySpent` handler 6 660  |
+| `MARK_SPENT_FWD_BITS/CELLS` | 3 500 / 14 | 2 947 / 11 (without the root cell)                 |
+| `REPLY_FWD_BITS/CELLS`      | 1 100 / 2  | 929 / 1                                            |
+
+The withdraw gas depends on `historySize` (all roots are unpacked and scanned) and not on the tree depth (tested for depth 1 and 32). For each `h` in 1..=255 the test bounds a valid withdraw by `reject(h) + valid(30) − reject(30) + 30 × WITHDRAW_GAS_PER_ROOT`, where `reject(h)` is a rejection at the root check on a pool with history `h` (a full scan); the smallest margin to the budget is 11 293 gas.
+
+**Result:** the minimum for the test pool (history 30) is **0.0431 TON** at emulator prices (it was a fixed 0.2 TON). At 3× gas prices it is 0.0683 TON. A withdraw with exactly the minimum pays out every valid case, including both payouts to the masterchain; one nanoton less is rejected first and the nullifier account is never created.
+
+**Fixed shape.** The minimum depends only on the pool's parameters and the network config, so it is the same for every user at a given time. Clients and relayers should attach a value derived from it the same way (question 45).

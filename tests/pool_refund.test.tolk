@@ -45,14 +45,14 @@ fun isNullifierSpent(pool: Pool, nullifierHash: int): bool {
 get fun `test AlreadySpent refunds the rest of the value to origin and pays nothing`() {
     val (pool, fx) = livePool();
     val c = fx.cases.get(0);
-    withdrawFrom(pool, testing.treasury("first-relayer").address, c, WITHDRAW_MIN_VALUE);
+    withdrawFrom(pool, testing.treasury("first-relayer").address, c, WITHDRAW_VALUE);
     val recipientBefore = balanceOf(c.recipient);
     val relayerBefore = balanceOf(c.relayer);
     val poolBefore = balanceOf(pool.address);
     val poolData = dataHash(pool.address);
 
     val second = testing.treasury("second-relayer").address;
-    val res = withdrawFrom(pool, second, c, WITHDRAW_MIN_VALUE);
+    val res = withdrawFrom(pool, second, c, WITHDRAW_VALUE);
     val nullifier = nullifierAddressFor(pool.address, c.nullifierHash);
     expect(res).toHaveSuccessfulTx({ from: nullifier, to: pool.address, opcode: ALREADY_SPENT_OP });
     // The refund goes to the sender of the second withdraw, carrying less than it sent.
@@ -61,7 +61,7 @@ get fun `test AlreadySpent refunds the rest of the value to origin and pays noth
         to: second,
         bounce: false,
         value: fun(v: coins) {
-            return v > 0 && v < WITHDRAW_MIN_VALUE;
+            return v > 0 && v < WITHDRAW_VALUE;
         },
     });
     expect(res).toNotHaveTx({ from: pool.address, to: c.recipient });
@@ -106,10 +106,10 @@ get fun `test many repeated withdrawals of a spent note never cost the pool`() {
     val (pool, fx) = livePool();
     val c = fx.cases.get(1);
     val relayerWallet = testing.treasury("relayer-wallet").address;
-    withdrawFrom(pool, relayerWallet, c, WITHDRAW_MIN_VALUE);
+    withdrawFrom(pool, relayerWallet, c, WITHDRAW_VALUE);
     val poolBefore = balanceOf(pool.address);
     repeat (5) {
-        val res = withdrawFrom(pool, relayerWallet, c, WITHDRAW_MIN_VALUE);
+        val res = withdrawFrom(pool, relayerWallet, c, WITHDRAW_VALUE);
         expect(res).toNotHaveTx({ from: pool.address, to: c.recipient });
     }
     expect(balanceOf(pool.address)).toEqual(poolBefore);
@@ -149,7 +149,7 @@ fun withdrawWithScaledNullifierGas(
 ): (SendResultList, SendResultList, SendResultList) {
     val cursor = testing.createTraceIterationCursor(
         sender,
-        withdrawMessage(pool, c, WITHDRAW_MIN_VALUE),
+        withdrawMessage(pool, c, WITHDRAW_VALUE),
     );
     val first = cursor.executeN(1);
     val original = scaleGasPrice(factor);
@@ -165,7 +165,7 @@ fun nullifierGas(pool: Pool, reference: ProofCase): int {
         pool,
         testing.treasury("reference").address,
         reference,
-        WITHDRAW_MIN_VALUE,
+        WITHDRAW_VALUE,
     );
     expect(res).toHaveSuccessfulTx({ from: pool.address, opcode: MARK_SPENT_OP });
     return res.at(1).gasUsed; // [0] pool, [1] nullifier
@@ -191,7 +191,7 @@ get fun `test nullifier out of gas: nothing marked, nothing paid, note still wit
     expect(balanceOf(pool.address)).toEqual(poolBefore);
     expect(dataHash(pool.address)).toEqual(poolData);
 
-    val retry = withdrawFrom(pool, relayerWallet, c, WITHDRAW_MIN_VALUE);
+    val retry = withdrawFrom(pool, relayerWallet, c, WITHDRAW_VALUE);
     expect(retry).toHaveTx({ from: pool.address, to: c.recipient, value: DENOMINATION - c.fee });
     expect(isNullifierSpent(pool, c.nullifierHash)).toBeTrue();
 }
@@ -212,7 +212,7 @@ get fun `test bounced MarkSpent refunds origin, pays nothing, and the note stays
     // price so the nullifier keeps only 0.005 TON (< NULLIFIER_RESERVE = 0.01 TON) after gas.
     val cursor = testing.createTraceIterationCursor(
         relayerWallet,
-        withdrawMessage(pool, c, WITHDRAW_MIN_VALUE),
+        withdrawMessage(pool, c, WITHDRAW_VALUE),
     );
     val first = cursor.executeN(1);
     expect(first).toHaveSuccessfulTx({ from: relayerWallet, to: pool.address });
@@ -245,7 +245,7 @@ get fun `test bounced MarkSpent refunds origin, pays nothing, and the note stays
     println("nullifier gas {}, price factor {}, bounce handled", gas, factor);
 
     // The note is not burnt: a normal withdraw now pays out.
-    val retry = withdrawFrom(pool, relayerWallet, c, WITHDRAW_MIN_VALUE);
+    val retry = withdrawFrom(pool, relayerWallet, c, WITHDRAW_VALUE);
     expect(retry).toHaveTx({ from: pool.address, to: c.recipient, value: DENOMINATION - c.fee });
     expect(isNullifierSpent(pool, c.nullifierHash)).toBeTrue();
     expect(balanceOf(pool.address)).toEqual(poolBefore - DENOMINATION);

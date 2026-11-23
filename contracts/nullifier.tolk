@@ -27,10 +27,6 @@ enum NullifierErrors {
     WrongNullifierHash = 503
 }
 
-/// Balance the contract keeps for storage (spec §12). Measured storage fee is far below
-/// this per year; see tests/nullifier.test.tolk.
-const NULLIFIER_RESERVE = 10000000 // 0.01 TON
-
 contract Nullifier {
     description: "UroProtocol nullifier record (one per nullifier hash)"
     storage: NullifierStorage

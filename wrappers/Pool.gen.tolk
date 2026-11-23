@@ -175,6 +175,10 @@ fun Pool.getNextIndex(self): int {
     return net.runGetMethod(self.address, "getNextIndex");
 }
 
+fun Pool.getWithdrawMinValue(self): coins {
+    return net.runGetMethod(self.address, "getWithdrawMinValue");
+}
+
 fun Pool.isKnownRoot(self, root: int): bool {
     return net.runGetMethod(self.address, "isKnownRoot", [root]);
 }
