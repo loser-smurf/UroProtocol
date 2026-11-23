@@ -1,4 +1,5 @@
 <script lang="ts">
+    import type { SessionNote } from './lib/session.svelte';
     import WalletBar from './lib/WalletBar.svelte';
     import Deposit from './screens/Deposit.svelte';
     import Withdraw from './screens/Withdraw.svelte';
@@ -9,7 +10,12 @@
         { id: 'withdraw', label: 'Withdraw' },
         { id: 'check', label: 'Check a note' },
     ] as const;
+    let selectedNote: SessionNote | null = $state(null);
     let tab: (typeof tabs)[number]['id'] = $state('deposit');
+    function withdrawDeposit(note: SessionNote) {
+        selectedNote = note;
+        tab = 'withdraw';
+    }
 </script>
 
 <main>
@@ -23,13 +29,13 @@
     </p>
     <nav>
         {#each tabs as t (t.id)}
-            <button class:active={tab === t.id} onclick={() => (tab = t.id)} data-testid={`tab-${t.id}`}>{t.label}</button>
+            <button class:active={tab === t.id} onclick={() => { selectedNote = null; tab = t.id; }} data-testid={`tab-${t.id}`}>{t.label}</button>
         {/each}
     </nav>
     {#if tab === 'deposit'}
-        <Deposit />
+        <Deposit onWithdraw={withdrawDeposit} />
     {:else if tab === 'withdraw'}
-        <Withdraw />
+        <Withdraw initialNote={selectedNote} />
     {:else}
         <Check />
     {/if}

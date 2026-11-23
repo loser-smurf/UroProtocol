@@ -1,59 +1,90 @@
 <script lang="ts">
-    // 12.4: note file -> sync -> warnings -> proof in the Worker with progress -> send from the
-    // user's own wallet (with a warning) or a ton:// link. Relayers come with step 13.
-    import { getter, decimal } from '../lib/chain';
-    import type { PoolChoice } from '../lib/config';
+    // 12.4: the note (from this page's session or a file) -> recipient address -> the warnings,
+    // acknowledged -> one button: fresh sync, proof in the Worker with progress, the wallet sends
+    // it, and the page follows it until the payout. A ton:// link is the alternative.
+    // Relayers come with step 13.
+    import { onDestroy, onMount } from 'svelte';
+    import { decimal, getter } from '../lib/chain';
+    import { EXPLORER, type PoolChoice } from '../lib/config';
+    import PoolInfo from '../lib/PoolInfo.svelte';
     import { tonAmount } from '../lib/notefile';
     import { pickNote } from '../lib/pickNote';
     import { prover } from '../lib/prover';
+    import { forget, session, type SessionNote } from '../lib/session.svelte';
     import { noteStatus, syncPool, type NoteStatus, type Synced } from '../lib/sync';
+    import { ago, track } from '../lib/track';
     import type { Progress } from '../lib/worker';
     import { connector, send } from '../lib/wallet';
+
+    let { initialNote = null }: { initialNote?: SessionNote | null } = $props();
 
     interface Warning {
         code: string;
         text: string;
     }
 
-    // In memory only (FE4).
     let note: string | null = $state(null);
     let choice: PoolChoice | null = $state(null);
     let synced: Synced | null = $state(null);
+    let syncedAt = $state(0);
     let status: NoteStatus | null = $state(null);
     let recipient = $state('');
-    let recipientRaw: string | null = $state(null);
+    let recipientCheck = 0;
+    let recipientInfo: { raw: string; nonBounceable: string } | null = $state(null);
     let warnings: Warning[] = $state([]);
-    let ticked: Record<string, boolean> = $state({});
+    let acknowledged = $state(false);
     let progress: Progress | null = $state(null);
-    let proof: { body: string; root: string } | null = $state(null);
+    let proof: { body: string } | null = $state(null);
     let minValue = $state('');
     let link = $state('');
     let busy = $state(false);
     let sent = $state(false);
+    let paid = $state(false);
+    let trackError = $state('');
     let error = $state('');
     let connected = $state(connector.connected);
-    connector.onStatusChange((w) => (connected = w !== null));
+    let walletAddress: string | null = $state(connector.wallet?.account.address ?? null);
+    const abort = new AbortController();
 
-    const allTicked = $derived(warnings.every((w) => ticked[w.code]));
+    const sessionNotes = $derived(session.notes.filter((n) => n.sent));
+
+    onMount(() => {
+        const off = connector.onStatusChange((w) => {
+            connected = w !== null;
+            walletAddress = w?.account.address ?? null;
+        });
+        const last = initialNote ?? sessionNotes[sessionNotes.length - 1];
+        if (last) load(last.note, last.choice);
+        return off;
+    });
+    onDestroy(() => abort.abort());
 
     function fail(e: unknown) {
         error = e instanceof Error ? e.message : String(e);
+    }
+
+    async function load(n: string, c: PoolChoice) {
+        error = '';
+        note = n;
+        choice = c;
+        status = null;
+        synced = null;
+        proof = null;
+        link = '';
+        sent = false;
+        paid = false;
+        await refresh();
     }
 
     async function onFile(e: Event) {
         const input = e.currentTarget as HTMLInputElement;
         const file = input.files?.[0];
         input.value = '';
-        if (!file) return;
-        reset();
+        if (!file || busy) return;
         busy = true;
         try {
             const picked = await pickNote(file);
-            note = picked.note;
-            choice = picked.choice;
-            const r = await noteStatus(picked.note, picked.choice, await syncPool(picked.choice));
-            synced = r.synced;
-            status = r.status;
+            await load(picked.note, picked.choice);
         } catch (err) {
             fail(err);
         } finally {
@@ -61,57 +92,96 @@
         }
     }
 
-    function reset() {
-        error = '';
-        note = null;
-        synced = null;
+    async function reload() {
+        if (!note || !choice) return;
         status = null;
-        warnings = [];
-        ticked = {};
-        proof = null;
-        progress = null;
-        link = '';
-        sent = false;
+        const r = await noteStatus(note, choice, await syncPool(choice));
+        synced = r.synced;
+        syncedAt = Date.now();
+        status = r.status;
+    }
+
+    async function refresh() {
+        busy = true;
+        error = '';
+        try {
+            await reload();
+            await checkRecipient();
+        } catch (err) {
+            fail(err);
+        } finally {
+            busy = false;
+        }
+    }
+
+    function useWallet() {
+        if (!walletAddress) return;
+        recipient = walletAddress;
+        checkRecipient();
     }
 
     async function checkRecipient() {
-        error = '';
+        const check = ++recipientCheck;
+        link = '';
         warnings = [];
-        ticked = {};
+        acknowledged = false;
         proof = null;
-        recipientRaw = null;
+        recipientInfo = null;
         if (!note || !synced || !recipient.trim()) return;
         try {
-            recipientRaw = (await prover.json<{ raw: string }>('addressInfo', [recipient.trim()])).raw;
-            warnings = await prover.json<Warning[]>('withdrawWarnings', [
+            error = '';
+            const address = await prover.json<{ raw: string; nonBounceable: string }>('addressInfo', [recipient.trim()]);
+            const w = await prover.json<Warning[]>('withdrawWarnings', [
                 note,
                 synced.snapshot,
                 synced.pool,
                 synced.nextIndex,
                 synced.root,
-                recipientRaw,
+                address.raw,
                 true,
                 Math.floor(Date.now() / 1000),
             ]);
+            if (walletAddress) {
+                const own = await prover.json<{ raw: string }>('addressInfo', [walletAddress]);
+                if (own.raw === address.raw) {
+                    w.push({
+                        code: 'recipient-is-sender',
+                        text: 'The recipient is the wallet that sends the withdrawal: anyone can see the payout land where the withdrawal came from. Fine for a test, never for privacy.',
+                    });
+                }
+            }
+            if (check !== recipientCheck) return;
+            warnings = w;
+            recipientInfo = address;
         } catch (err) {
-            fail(err);
+            if (check === recipientCheck) fail(err);
         }
     }
 
-    async function makeProof() {
-        if (!note || !choice || !recipientRaw || !allTicked) return;
+    /** Proof for the current recipient, against a fresh sync (current root only). */
+    async function prove(): Promise<{ body: string }> {
+        if (!note || !choice || !recipientInfo) throw new Error('pick a note and a recipient');
+        progress = { phase: 'sync' };
+        synced = await syncPool(choice);
+        syncedAt = Date.now();
+        const p = await prover.json<{ body: string }>(
+            'proveWithdraw',
+            [note, synced.snapshot, synced.pool, synced.nextIndex, synced.root, recipientInfo.raw],
+            (x) => (progress = x),
+        );
+        minValue = decimal(await getter(synced.pool, 'getWithdrawMinValue'));
+        return p;
+    }
+
+    async function withdraw() {
+        if (busy || sent || !acknowledged || !synced || !recipientInfo) return;
         busy = true;
         error = '';
         try {
-            // Fresh lists right before proving: the proof must use the pool's current root.
-            progress = { phase: 'sync' };
-            synced = await syncPool(choice);
-            proof = await prover.json<{ body: string; root: string }>(
-                'proveWithdraw',
-                [note, synced.snapshot, synced.pool, synced.nextIndex, synced.root, recipientRaw],
-                (p) => (progress = p),
-            );
-            minValue = decimal(await getter(synced.pool, 'getWithdrawMinValue'));
+            proof = await prove();
+            progress = null;
+            await send(synced.poolFriendly, minValue, proof.body);
+            follow();
         } catch (err) {
             fail(err);
         } finally {
@@ -120,85 +190,185 @@
         }
     }
 
-    async function sendFromWallet() {
-        if (!proof || !synced) return;
+    async function useLink() {
+        if (busy || sent || !acknowledged || !synced || !recipientInfo) return;
+        busy = true;
         error = '';
         try {
-            await send(synced.poolFriendly, minValue, proof.body);
-            sent = true;
-            note = null;
+            proof = await prove();
+            link = await prover.call('transferLink', [synced.poolFriendly, minValue, proof.body]);
         } catch (err) {
             fail(err);
+        } finally {
+            busy = false;
+            progress = null;
         }
     }
 
-    async function showLink() {
-        if (!proof || !synced) return;
-        link = await prover.call('transferLink', [synced.poolFriendly, minValue, proof.body]);
+    async function follow() {
+        if (!note || !choice || sent) return;
+        sent = true;
+        const n = note;
+        const t = await track(
+            n,
+            choice,
+            (s) => s.spent,
+            (t, e) => {
+                trackError = e ?? '';
+                if (t) {
+                    status = t.status;
+                    synced = t.synced;
+                    syncedAt = Date.now();
+                }
+            },
+            abort.signal,
+        );
+        if (t) {
+            paid = true;
+            forget(n);
+            note = null;
+        }
     }
 
     function progressText(p: Progress): string {
         if (p.phase === 'key') {
             const mb = (n: number) => (n / 1e6).toFixed(1);
-            return p.total ? `Downloading the proving key: ${mb(p.loaded ?? 0)} / ${mb(p.total)} MB` : 'Downloading the proving key…';
+            return p.total
+                ? `Downloading the proving key: ${mb(p.loaded ?? 0)} / ${mb(p.total)} MB`
+                : 'Downloading the proving key…';
         }
         if (p.phase === 'sync') return 'Syncing the pool (the whole deposit list)…';
-        return p.phase === 'check' ? 'Checking the proving key against the pinned hash…' : 'Making the proof…';
+        return p.phase === 'check' ? 'Checking the proving key against the pinned hash…' : 'Making the proof (a few seconds)…';
     }
 </script>
 
 <section class="card">
     <h2>Withdraw</h2>
-    <input type="file" accept=".note,text/plain" onchange={onFile} data-testid="withdraw-file" />
-    {#if busy && !progress}<p class="muted">Working…</p>{/if}
-    {#if status && synced}
+    {#if sessionNotes.length > 0}
+        <p class="muted">Deposit from this page:</p>
+        <div class="row">
+            {#each sessionNotes as n, i (n.createdAt)}
+                <button onclick={() => load(n.note, n.choice)} disabled={busy || (sent && !paid)} class:active={n.note === note} data-testid={`session-note-${i}`}
+                    >{n.choice.label} · {new Date(n.createdAt).toLocaleTimeString()}</button
+                >
+            {/each}
+        </div>
+    {/if}
+    <p class="muted">
+        {sessionNotes.length > 0 ? 'Or pick a saved note file:' : 'Pick the note file you saved when depositing:'}
+    </p>
+    <input type="file" accept=".note,text/plain" onchange={onFile} disabled={busy || (sent && !paid)} data-testid="withdraw-file" />
+    {#if busy && !status && !sent}
+        <p class="muted" role="status" data-testid="withdraw-sync">
+            {note ? 'Checking pool history and deposit status…' : 'Reading the note file…'}
+        </p>
+    {/if}
+    {#if synced}<PoolInfo {synced} {syncedAt} {busy} onRefresh={refresh} />{/if}
+
+    {#if status && synced && !sent}
         {#if !status.deposited}
             <p class="error" data-testid="withdraw-status">This note is not deposited (or not on chain yet).</p>
         {:else if status.spent}
             <p class="error" data-testid="withdraw-status">This note is already withdrawn.</p>
         {:else if status.pending}
-            <p class="warn" data-testid="withdraw-status">The deposit is still being inserted; try again in a minute.</p>
-        {:else if !sent}
+            <p class="warn" data-testid="withdraw-status">The deposit is still being inserted; press Refresh in a minute.</p>
+        {:else}
             <p data-testid="withdraw-status">
-                Deposited as leaf {status.leaf}; {tonAmount(synced.denomination)} TON can be withdrawn.
+                Deposited as leaf {status.leaf} {ago(status.depositUtime)}; {tonAmount(synced.denomination)} TON can be
+                withdrawn.
             </p>
-            <fieldset>
-                <legend>Send the withdrawal</legend>
-                <label class="check"
-                    ><input type="radio" disabled /> Through a relayer (a fresh address with no balance can receive): not
-                    available yet (step 13).</label
-                >
-                <label class="check"><input type="radio" checked /> From my own wallet</label>
-            </fieldset>
-            <label for="recipient">Recipient address (a new address with no link to your deposit)</label>
-            <input id="recipient" type="text" bind:value={recipient} onchange={checkRecipient} data-testid="recipient" />
-            {#each warnings as w (w.code)}
-                <label class="check warn" data-testid={`warning-${w.code}`}>
-                    <input type="checkbox" bind:checked={ticked[w.code]} />
-                    {w.text}
-                </label>
-            {/each}
-            {#if recipientRaw}
-                <button class="primary" onclick={makeProof} disabled={busy || !allTicked} data-testid="prove"
-                    >Make the proof</button
-                >
-            {/if}
-            {#if progress}<p data-testid="progress">{progressText(progress)}</p>{/if}
-            {#if proof}
-                <p class="ok" data-testid="proof-ready">Proof made and checked in this browser.</p>
-                <p>Send exactly <strong>{tonAmount(minValue)} TON</strong> to the pool; the rest of it comes back.</p>
-                <div class="row">
-                    <button class="primary" onclick={sendFromWallet} disabled={!connected} data-testid="send-withdraw"
-                        >Send from my wallet</button
+            <label for="recipient">Recipient wallet address</label>
+            <div class="row">
+                <input
+                    id="recipient"
+                    type="text"
+                    placeholder="0Q… / kQ… / 0:…"
+                    bind:value={recipient}
+                    disabled={busy}
+                    oninput={checkRecipient}
+                    data-testid="recipient"
+                />
+                {#if walletAddress}
+                    <button onclick={useWallet} disabled={busy} data-testid="use-wallet">My connected wallet</button>
+                {/if}
+            </div>
+            {#if recipient.trim() && !recipientInfo && !error}<p class="muted">Checking the address…</p>{/if}
+            {#if recipientInfo}
+                <p>
+                    <strong>{tonAmount(synced.denomination)} TON</strong> goes to
+                    <span class="mono">{recipientInfo.nonBounceable}</span>. Your wallet pays about
+                    {minValue ? tonAmount(minValue) : '0.043'} TON for the withdrawal; what it does not use comes back.
+                </p>
+                {#if warnings.length > 0}
+                    <div class="warn">
+                        <ul>
+                            {#each warnings as w (w.code)}
+                                <li data-testid={`warning-${w.code}`}>{w.text}</li>
+                            {/each}
+                        </ul>
+                        <label class="check">
+                            <input type="checkbox" bind:checked={acknowledged} data-testid="acknowledge" />
+                            I read these warnings and want to withdraw anyway.
+                        </label>
+                    </div>
+                {/if}
+                <fieldset>
+                    <legend>Sent by</legend>
+                    <label class="check"><input type="radio" checked /> My connected wallet</label>
+                    <label class="check"
+                        ><input type="radio" disabled /> A relayer (lets a fresh, empty address receive): not available yet
+                        (step 13)</label
                     >
-                    <button onclick={showLink} data-testid="withdraw-link">Or use a ton:// link</button>
+                </fieldset>
+                <div class="row">
+                    <button
+                        class="primary big"
+                        onclick={withdraw}
+                        disabled={busy || !acknowledged || !connected}
+                        data-testid="withdraw">{busy ? 'Working…' : `Withdraw ${tonAmount(synced.denomination)} TON`}</button
+                    >
+                    <button onclick={useLink} disabled={busy || !acknowledged} data-testid="withdraw-link"
+                        >Without a wallet: ton:// link</button
+                    >
                 </div>
-                {#if link}<p class="mono">{link}</p>{/if}
+                {#if !connected}<p class="muted">Connect a testnet wallet (top right) to withdraw with one button.</p>{/if}
+                {#if progress}<p data-testid="progress">{progressText(progress)}</p>{/if}
+                {#if proof && !progress}<p class="ok" data-testid="proof-ready">Proof made and checked in this browser.</p>{/if}
+                {#if link}
+                    <p class="mono">{link}</p>
+                    <button onclick={follow} disabled={busy}>I sent it with the link: follow the withdrawal</button>
+                {/if}
             {/if}
         {/if}
     {/if}
-    {#if sent}<p class="ok" data-testid="withdraw-sent">Sent. Check the note on the “Check a note” tab.</p>{/if}
-    {#if error}<p class="error" data-testid="withdraw-error">{error}</p>{/if}
+    {#if sent}
+        <div class="track" data-testid="withdraw-track">
+            <p class="ok" data-testid="withdraw-sent">Sent to the pool.</p>
+            {#if paid}
+                <p class="ok" data-testid="withdraw-paid">
+                    Paid: the pool marked the note spent and sent {tonAmount(synced?.denomination ?? '0')} TON to
+                    <span class="mono">{recipientInfo?.nonBounceable}</span>.
+                </p>
+                {#if recipientInfo}
+                    <a href={`${EXPLORER}/${recipientInfo.nonBounceable}`} target="_blank" rel="noreferrer noopener"
+                        >Recipient in the explorer</a
+                    >
+                    <span class="muted">(the explorer learns your IP and this address)</span>
+                {/if}
+            {:else}
+                <p data-testid="withdraw-waiting">
+                    Waiting for the pool: proof check, nullifier, payout (usually under a minute)…
+                </p>
+            {/if}
+            {#if trackError}<p class="muted">toncenter: {trackError} (retrying)</p>{/if}
+        </div>
+    {/if}
+    {#if error}
+        <p class="error" role="alert" data-testid="withdraw-error">{error}</p>
+        {#if note && !synced}
+            <button onclick={refresh} disabled={busy} data-testid="retry-withdraw-sync">Retry sync</button>
+        {/if}
+    {/if}
 </section>
 
 <style>
@@ -206,5 +376,21 @@
         border: 1px solid var(--line);
         border-radius: 8px;
         margin: 0.75rem 0;
+    }
+    .track {
+        border-left: 3px solid var(--accent);
+        padding-left: 0.75rem;
+        margin-top: 1rem;
+    }
+    button.big {
+        font-size: 1.1rem;
+        padding: 0.7rem 1.4rem;
+    }
+    button.active {
+        border-color: var(--accent);
+        color: var(--accent);
+    }
+    .row input {
+        flex: 1 1 260px;
     }
 </style>

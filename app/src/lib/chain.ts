@@ -13,6 +13,7 @@ async function throttle() {
     lastCall = Date.now();
 }
 
+const REQUEST_TIMEOUT_MS = 12_000;
 const FETCH: RequestInit = { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error' };
 
 async function call(method: string, query: Record<string, string> | null, body?: unknown): Promise<unknown> {
@@ -22,15 +23,19 @@ async function call(method: string, query: Record<string, string> | null, body?:
         if (attempt > 0) await sleep(1500 * attempt);
         const url = new URL(`${TONCENTER_API}/${method}`);
         for (const [k, v] of Object.entries(query ?? {})) url.searchParams.set(k, v);
+        const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+        const timeout = `toncenter ${method} timed out`;
         let resp: Response;
         try {
             resp = await fetch(url, {
                 ...FETCH,
+                signal,
                 method: body === undefined ? 'GET' : 'POST',
                 headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
                 body: body === undefined ? undefined : JSON.stringify(body),
             });
         } catch (e) {
+            if (signal.aborted) throw new Error(timeout);
             last = `toncenter ${method}: ${e instanceof Error ? e.message : e}`;
             continue;
         }
@@ -40,9 +45,11 @@ async function call(method: string, query: Record<string, string> | null, body?:
             error?: string;
             code?: number;
         } | null;
+        if (signal.aborted) throw new Error(timeout);
         if (json?.ok) return json.result;
         const code = json?.code ?? resp.status;
         last = `toncenter ${method}: ${json?.error ?? 'error'} (code ${code})`;
+        if (code === 542 && query?.archival === 'true') break;
         if (code !== 429 && code < 500) break;
     }
     throw new Error(last);
@@ -86,7 +93,7 @@ export async function poolTransactions(pool: string): Promise<string> {
     } catch (e) {
         // Archival nodes are often busy on testnet (code 5xx); a regular node keeps only
         // recent history, and the leaf-order and root checks then fail instead of guessing.
-        if (e instanceof Error && /code 5\d\d/.test(e.message))
+        if (e instanceof Error && /code 5\d\d|getTransactions timed out/.test(e.message))
             return JSON.stringify(await transactionsFrom(pool, false));
         throw e;
     }
@@ -115,7 +122,7 @@ export const hasIndexer = INDEXER_URL !== '';
 
 /** The indexer's whole snapshot (step 11). */
 export async function indexerSnapshot(): Promise<string> {
-    const resp = await fetch(`${INDEXER_URL.replace(/\/$/, '')}/v1/snapshot`, FETCH);
+    const resp = await fetch(`${INDEXER_URL.replace(/\/$/, '')}/v1/snapshot`, { ...FETCH, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     if (!resp.ok) throw new Error(`indexer answered HTTP ${resp.status}`);
     const text = await resp.text();
     if (text.length > 256 * 1024 * 1024) throw new Error('indexer snapshot too large');

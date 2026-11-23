@@ -87,11 +87,11 @@ test('deposit, check and withdraw screens talk only to allowed hosts and never l
     await expect(page.getByTestId('anonymity-set')).toContainText('0');
     await expect(page.getByTestId('small-set')).toBeVisible();
     await expect(page.getByTestId('deposit-amount')).toHaveText('1.3 TON');
-    await page.getByTestId('generate').click();
+    await expect(page.getByTestId('deposit')).toBeDisabled();
     await expect(page.getByTestId('confirm-saved')).toBeDisabled();
     await expect(page.getByTestId('deposit')).toBeDisabled();
     await expect(page.getByTestId('show-link')).toBeDisabled();
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download').click()]);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('generate').click()]);
     expect(download.suggestedFilename()).toBe('uroprotocol-testnet-1TON.note');
     const file = await download.path();
     const note = (await readFile(file, 'utf8')).trim();
@@ -120,6 +120,8 @@ test('deposit, check and withdraw screens talk only to allowed hosts and never l
     await page.getByTestId('tab-withdraw').click();
     await page.getByTestId('withdraw-file').setInputFiles(file);
     await expect(page.getByTestId('withdraw-status')).toContainText('not deposited');
+    await expect(page.getByTestId('recipient')).toHaveCount(0);
+    await expect(page.getByTestId('withdraw')).toHaveCount(0);
 
     // A damaged note file is refused without echoing it.
     await page.getByTestId('tab-check').click();
@@ -139,4 +141,49 @@ test('deposit, check and withdraw screens talk only to allowed hosts and never l
     expect(hosts).not.toContain('config.ton.org');
     expect(await storageDump(page)).not.toContain(noteSecret(note).slice(0, 16));
     expect(await cspViolations(page)).toEqual([]);
+});
+
+test('an unavailable archive falls back immediately and a stalled response can be retried', async ({ page }) => {
+    await setup(page);
+    await page.addInitScript(() => {
+        const timeout = AbortSignal.timeout.bind(AbortSignal);
+        AbortSignal.timeout = () => timeout(750);
+    });
+
+    let archiveCalls = 0;
+    let stall = true;
+    await page.route('https://testnet.toncenter.com/api/v2/getTransactions?**', async (route) => {
+        if (new URL(route.request().url()).searchParams.get('archival') === 'true') {
+            archiveCalls++;
+            await route.fulfill({
+                status: 542,
+                json: { ok: false, code: 542, error: 'no workers available' },
+                headers: { 'access-control-allow-origin': '*' },
+            });
+        } else if (!stall) {
+            await mockToncenter(route);
+        }
+    });
+
+    await page.goto('/');
+    await expect(page.getByTestId('deposit-error')).toContainText('getTransactions timed out');
+    expect(archiveCalls).toBe(1);
+    await expect(page.getByTestId('deposit')).toHaveCount(0);
+
+    stall = false;
+    await page.getByTestId('retry-sync').click();
+    await expect(page.getByTestId('anonymity-set')).toBeVisible();
+    expect(archiveCalls).toBe(2);
+
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('generate').click()]);
+    stall = true;
+    await page.getByTestId('tab-withdraw').click();
+    await page.getByTestId('withdraw-file').setInputFiles(await download.path());
+    await expect(page.getByTestId('withdraw-sync')).toContainText('Checking pool history');
+    await expect(page.getByTestId('withdraw-error')).toContainText('getTransactions timed out');
+    await expect(page.getByTestId('recipient')).toHaveCount(0);
+
+    stall = false;
+    await page.getByTestId('retry-withdraw-sync').click();
+    await expect(page.getByTestId('withdraw-status')).toContainText('not deposited');
 });

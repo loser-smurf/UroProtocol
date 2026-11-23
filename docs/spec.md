@@ -601,9 +601,11 @@ Checked on testnet (2026-11-23): the indexer built a snapshot of the real pool (
 
 **Screens.**
 
-1. **Deposit** (12.3): the pool (one: 1 TON) and its anonymity set → a fresh note (WASM, `crypto.getRandomValues`) → the note is downloaded as a file; the deposit stays disabled until the download and the "I saved it" box; the note is never shown and is dropped from memory after sending → exactly `denomination + depositFee` with the WASM-built body.
-2. **Withdraw** (12.4): the note file → sync → status → recipient → the warnings, each ticked → fresh sync, then the proof in the Worker with progress (sync, key download, pinned-hash check, proving) → send from the user's own wallet (warned) or a `ton://` link. The relayer option is shown disabled until step 13.
+1. **Deposit** (12.3): the pool (one: 1 TON) and its anonymity set → a fresh note (WASM, `crypto.getRandomValues`) → the note is downloaded as a file; the deposit stays disabled until the download and the "I saved it" box; the note is never shown and stays in page memory for withdrawal → exactly `denomination + depositFee` with the WASM-built body.
+2. **Withdraw** (12.4): the note of a confirmed deposit or a saved note file → sync → status → recipient → the warnings, acknowledged together → fresh sync, then the proof in the Worker with progress (sync, key download, pinned-hash check, proving) → send from the user's own wallet (warned) or a `ton://` link. The relayer option is shown disabled until step 13.
 3. **Check a note** (12.5): deposited, still inserting, spent; from the whole pool lists only.
+
+**Live status and details** (2026-11-23): a pool panel (address, denomination, fee, deposits, withdrawals, inserted leaves, data source, root check, explorer link, refresh); after sending, the page follows the deposit (on chain → inserting → ready) and the withdrawal (until the payout) by re-syncing the whole pool every 15 s, nothing per note. The confirmed deposit offers a shortcut to Withdraw with its note selected. The in-memory session copy is cleared when the withdrawal is recorded or the page closes. Withdraw offers "use my connected wallet" for tests, with an extra warning (recipient = sending wallet). The wallet panel explains the desktop QR flow and wrong-network errors and links the testnet faucet bot. The page never asks toncenter about the user's wallet (no balance query: it would tie the IP to the wallet address).
 
 **Warnings** (12.6, `poolsync::client::withdraw_warnings`, the same as the CLI): own wallet sends the withdrawal (and its bridge sees the IP); recipient = depositor; less than 24 h since the deposit; anonymity set below 20.
 

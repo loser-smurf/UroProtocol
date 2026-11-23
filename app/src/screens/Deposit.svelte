@@ -1,80 +1,142 @@
 <script lang="ts">
-    // 12.3: pool choice and anonymity set -> fresh note -> mandatory save (download + confirm)
-    // -> exactly denomination + depositFee from the wallet (or a ton:// link without a bridge).
-    import { onMount } from 'svelte';
-    import { POOLS, SMALL_SET } from '../lib/config';
+    import { onDestroy, onMount } from 'svelte';
+    import { EXPLORER, POOLS, SMALL_SET } from '../lib/config';
+    import PoolInfo from '../lib/PoolInfo.svelte';
     import { downloadNote, tonAmount } from '../lib/notefile';
     import { prover } from '../lib/prover';
-    import { syncPool, type Synced } from '../lib/sync';
+    import { session, type SessionNote } from '../lib/session.svelte';
+    import { syncPool, type NoteStatus, type Synced } from '../lib/sync';
+    import { ago, track } from '../lib/track';
     import { connector, send } from '../lib/wallet';
+
+    let { onWithdraw }: { onWithdraw: (note: SessionNote) => void } = $props();
 
     let choiceIndex = $state(0);
     const choice = $derived(POOLS[choiceIndex]!);
     let synced: Synced | null = $state(null);
+    let syncedAt = $state(0);
     let syncing = $state(false);
     let error = $state('');
-    // The note lives only in this component's memory until the deposit is sent (FE4).
-    let note: string | null = $state(null);
-    let downloaded = $state(false);
-    let confirmed = $state(false);
+    let understood = $state(false);
+    let current: SessionNote | null = $state(null);
     let link = $state('');
+    let preparing = $state(false);
+    let sending = $state(false);
     let sent = $state(false);
+    let tracked: NoteStatus | null = $state(null);
+    let trackError = $state('');
+    let ready = $state(false);
+    let sentAt = $state(0);
+    let now = $state(Date.now());
     let connected = $state(connector.connected);
+    const abort = new AbortController();
 
     const amount = $derived((BigInt(choice.denomination) + BigInt(choice.depositFee)).toString());
+    const waitedMin = $derived(sent ? Math.floor((now - sentAt) / 60000) : 0);
 
     onMount(() => {
         const off = connector.onStatusChange((w) => (connected = w !== null));
+        const tick = setInterval(() => (now = Date.now()), 10_000);
         refresh();
-        return off;
+        return () => {
+            off();
+            clearInterval(tick);
+        };
     });
+    onDestroy(() => abort.abort());
 
     async function refresh() {
         syncing = true;
         error = '';
         try {
             synced = await syncPool(choice);
+            syncedAt = Date.now();
         } catch (e) {
-            synced = null;
             error = e instanceof Error ? e.message : String(e);
         } finally {
             syncing = false;
         }
     }
 
-    async function generate() {
-        if (!synced) return;
-        error = '';
-        note = await prover.call('generateNote', [synced.pool, choice.denomination]);
-        downloaded = false;
-        confirmed = false;
-        sent = false;
-        link = '';
-    }
-
-    function save() {
-        if (!note) return;
+    /** A fresh note for this deposit, saved as a file right away. */
+    async function newNote(): Promise<SessionNote> {
+        if (!synced) throw new Error('the pool is not synced yet');
+        const note = await prover.call('generateNote', [synced.pool, choice.denomination]);
         downloadNote(note, choice.label);
-        downloaded = true;
+        const n: SessionNote = { note, choice, createdAt: Date.now(), sent: false };
+        session.notes = [...session.notes, n];
+        return n;
     }
 
-    async function showLink() {
-        if (!note || !synced) return;
-        const body = await prover.call('depositBody', [note]);
-        link = await prover.call('transferLink', [synced.poolFriendly, amount, body]);
+    async function prepareNote() {
+        if (!synced || preparing || current) return;
+        preparing = true;
+        error = '';
+        try {
+            current = await newNote();
+        } catch (e) {
+            error = e instanceof Error ? e.message : String(e);
+        } finally {
+            preparing = false;
+        }
     }
 
     async function deposit() {
-        if (!note || !synced || !confirmed) return;
+        if (!synced || !current || !understood || sending || sent) return;
+        error = '';
+        sending = true;
+        try {
+            const body = await prover.call('depositBody', [current.note]);
+            await send(synced.poolFriendly, amount, body);
+            follow();
+        } catch (e) {
+            error = e instanceof Error ? e.message : String(e);
+        } finally {
+            sending = false;
+        }
+    }
+
+    async function useLink() {
+        if (!synced || !current || !understood || sending || sent) return;
         error = '';
         try {
-            const body = await prover.call('depositBody', [note]);
-            await send(synced.poolFriendly, amount, body);
-            sent = true;
-            note = null; // the saved file is the only copy from now on
+            const body = await prover.call('depositBody', [current.note]);
+            link = await prover.call('transferLink', [synced.poolFriendly, amount, body]);
         } catch (e) {
             error = e instanceof Error ? e.message : String(e);
         }
+    }
+
+    async function follow() {
+        if (!current || sent) return;
+        current.sent = true;
+        session.notes = [...session.notes];
+        sent = true;
+        sentAt = Date.now();
+        const t = await track(
+            current.note,
+            choice,
+            (s) => s.deposited && !s.pending,
+            (t, e) => {
+                trackError = e ?? '';
+                if (t) {
+                    tracked = t.status;
+                    synced = t.synced;
+                    syncedAt = Date.now();
+                }
+            },
+            abort.signal,
+        );
+        if (t) ready = true;
+    }
+
+    function again() {
+        current = null;
+        sent = false;
+        ready = false;
+        tracked = null;
+        link = '';
+        understood = false;
     }
 </script>
 
@@ -84,14 +146,16 @@
         <span>Pool:</span>
         {#each POOLS as p, i (p.label)}
             <label class="check"
-                ><input type="radio" name="pool" value={i} bind:group={choiceIndex} onchange={refresh} />
+                ><input type="radio" name="pool" value={i} disabled={syncing || preparing || current !== null} bind:group={choiceIndex} onchange={refresh} />
                 {p.label}</label
             >
         {/each}
     </div>
-    {#if syncing}
-        <p class="muted">Syncing the pool…</p>
-    {:else if synced}
+    {#if syncing && !synced}
+        <p class="muted">Syncing pool history…</p>
+    {/if}
+    {#if synced}
+        <PoolInfo {synced} {syncedAt} busy={syncing} onRefresh={refresh} />
         <p data-testid="anonymity-set">
             Anonymity set: <strong>{synced.checked.deposits}</strong> deposits, {synced.checked.withdrawn} withdrawn.
         </p>
@@ -101,47 +165,96 @@
                 deposit.
             </p>
         {/if}
-        <p>
-            You send exactly <strong data-testid="deposit-amount">{tonAmount(amount)} TON</strong>: {choice.label} plus
-            {tonAmount(choice.depositFee)} TON for the tree insertion. What the insertion does not use comes back to you.
-        </p>
     {/if}
-    {#if error}<p class="error" data-testid="deposit-error">{error}</p>{/if}
+    {#if error}
+        <p class="error" role="alert" data-testid="deposit-error">{error}</p>
+        {#if !synced}
+            <button onclick={refresh} disabled={syncing} data-testid="retry-sync">Retry sync</button>
+        {/if}
+    {/if}
 
     {#if synced && !sent}
-        <ol>
-            <li>
-                <button onclick={generate} data-testid="generate">{note ? 'Generate a new note' : 'Generate a note'}</button>
-            </li>
-            <li>
-                <button onclick={save} disabled={!note} data-testid="download">Download the note</button>
-                <p class="muted">
-                    Whoever has this file can withdraw the deposit; without it the deposit is lost. It is not shown or
-                    kept anywhere else.
-                </p>
-            </li>
-            <li>
-                <label class="check">
-                    <input type="checkbox" bind:checked={confirmed} disabled={!downloaded} data-testid="confirm-saved" />
-                    I saved the note file somewhere safe and can open it.
-                </label>
-            </li>
-            <li>
-                <div class="row">
-                    <button class="primary" onclick={deposit} disabled={!confirmed || !connected} data-testid="deposit">
-                        Deposit {tonAmount(amount)} TON
-                    </button>
-                    <button onclick={showLink} disabled={!confirmed} data-testid="show-link">Or use a ton:// link</button>
-                </div>
-                {#if !connected}<p class="muted">Connect a testnet wallet to deposit from the page.</p>{/if}
-                {#if link}<p class="mono" data-testid="ton-link">{link}</p>{/if}
-            </li>
-        </ol>
+        <p>
+            The wallet sends exactly <strong data-testid="deposit-amount">{tonAmount(amount)} TON</strong>: {choice.label}
+            plus {tonAmount(choice.depositFee)} TON for the tree insertion. About 0.15 TON of it comes back a few seconds
+            later.
+        </p>
+        {#if !current}
+            <button onclick={prepareNote} disabled={preparing || syncing} data-testid="generate">Download deposit note</button>
+        {/if}
+        <label class="check">
+            <input type="checkbox" disabled={!current || sending} bind:checked={understood} data-testid="confirm-saved" />
+            I saved the note file. Without it I cannot recover the deposit after closing this page.
+        </label>
+        <div class="row">
+            <button
+                class="primary big"
+                onclick={deposit}
+                disabled={!current || !understood || !connected || sending || syncing}
+                data-testid="deposit"
+            >
+                {sending ? 'Confirm in your wallet…' : `Deposit ${choice.label}`}
+            </button>
+            <button onclick={useLink} disabled={!current || !understood || sending || syncing} data-testid="show-link">Without a wallet: ton:// link</button>
+        </div>
+        {#if !connected}<p class="muted">Connect a testnet wallet (top right) to deposit with one button.</p>{/if}
+        {#if current}
+            <p class="muted" data-testid="note-saved">
+                Note file downloaded. <button onclick={() => current && downloadNote(current.note, choice.label)}
+                    >Download it again</button
+                >
+            </p>
+        {/if}
+        {#if link}
+            <p class="mono" data-testid="ton-link">{link}</p>
+            <button onclick={follow} disabled={sending} data-testid="follow">I sent it with the link: follow the deposit</button>
+        {/if}
     {/if}
     {#if sent}
-        <p class="ok" data-testid="deposit-sent">
-            Sent. The pool inserts the note over a few transactions; check it on the “Check a note” tab. Withdraw later
-            (at least a day), to a new address.
-        </p>
+        <div class="track" data-testid="deposit-track">
+            <p class="ok" data-testid="deposit-sent">Sent to the pool.</p>
+            {#if ready && tracked}
+                <p class="ok" data-testid="deposit-ready">
+                    Deposited as leaf {tracked.leaf} ({ago(tracked.depositUtime)}) and inserted into the tree.
+                </p>
+                <p class="muted">For real privacy you would wait at least a day and withdraw to a new address.</p>
+                {#if current}
+                    <button class="primary" onclick={() => current && onWithdraw(current)} data-testid="withdraw-deposit">
+                        Withdraw this deposit
+                    </button>
+                {/if}
+                <button onclick={again}>Make another deposit</button>
+            {:else if tracked?.deposited}
+                <p data-testid="deposit-inserting">
+                    On chain as leaf {tracked.leaf}; the pool is inserting it into the tree (5 steps, usually seconds)…
+                </p>
+            {:else}
+                <p data-testid="deposit-waiting">Waiting for the deposit to appear on chain… ({waitedMin} min)</p>
+            {/if}
+            {#if !ready && waitedMin >= 5}
+                <p class="warn">
+                    Taking longer than usual. Testnet sometimes delays the pool's messages (once by 34 minutes); the funds
+                    are safe and the page keeps checking.
+                </p>
+            {/if}
+            {#if trackError}<p class="muted">toncenter: {trackError} (retrying)</p>{/if}
+            {#if synced}
+                <a href={`${EXPLORER}/${synced.poolFriendly}`} target="_blank" rel="noreferrer noopener"
+                    >Pool transactions in the explorer</a
+                >
+            {/if}
+        </div>
     {/if}
 </section>
+
+<style>
+    .track {
+        border-left: 3px solid var(--accent);
+        padding-left: 0.75rem;
+        margin-top: 1rem;
+    }
+    button.big {
+        font-size: 1.1rem;
+        padding: 0.7rem 1.4rem;
+    }
+</style>

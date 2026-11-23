@@ -14,8 +14,7 @@ import { cspViolations, expectClean, noteSecret, record, storageDump, watchCsp }
 const run = promisify(execFile);
 const REPO = new URL('../..', import.meta.url).pathname;
 /** deployer-v5 (spec §22): sends both messages; it is also the recipient, to exercise FE13. */
-const DEPLOYER = 'kQAn6hashDlFNWD3rgnSx0WS8VSwgbmyVhyvObze2F1Nqh9z';
-const DEPLOYER_RAW = '0:27ea16ac843950d460f7ae04c6c745a64ad5b2564b21cae4dcde76c17635aa1f';
+const DEPLOYER_RAW = '0:27ea16ac8439453560f7ae09d2c74592f154b081b9b2561caf39bcded85d4daa';
 
 test.skip(!process.env.E2E_TESTNET, 'set E2E_TESTNET=1 to run on testnet (spends about 0.17 TON)');
 
@@ -154,8 +153,7 @@ test('deposit and withdraw through the page on testnet', async ({ page }) => {
 
     // Deposit.
     await expect(page.getByTestId('anonymity-set')).toBeVisible({ timeout: 120_000 });
-    await page.getByTestId('generate').click();
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download').click()]);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('generate').click()]);
     // Keep the note outside the repository (mode 0600): if the run stops half-way, the deposit can
     // still be withdrawn with the CLI. Playwright deletes its own download folder.
     const dir = process.env.E2E_NOTE_DIR ?? join(tmpdir(), 'uroprotocol-e2e');
@@ -168,30 +166,25 @@ test('deposit and withdraw through the page on testnet', async ({ page }) => {
     await page.getByTestId('confirm-saved').check();
     await page.getByTestId('deposit').click();
     await expect(page.getByTestId('deposit-sent')).toBeVisible({ timeout: 600_000 });
-
-    // Wait for the insertion (question 58: it once took 34 minutes on testnet).
-    await waitForStatus(page, file, (t) => t.includes('Deposited as leaf') && !t.includes('still running'), 45);
+    // The page follows the deposit itself (question 58: an insertion once took 34 minutes).
+    await expect(page.getByTestId('deposit-ready')).toBeVisible({ timeout: 45 * 60_000 });
+    console.log((await page.getByTestId('deposit-ready').textContent())?.trim());
+    await expect(page.getByTestId('pool-info')).toBeVisible();
 
     // Withdraw to the depositor itself: every warning must show and be ticked (FE13).
-    await page.getByTestId('tab-withdraw').click();
-    await page.getByTestId('withdraw-file').setInputFiles(file);
+    await page.getByTestId('withdraw-deposit').click();
     await expect(page.getByTestId('withdraw-status')).toContainText('can be withdrawn', { timeout: 120_000 });
-    await page.getByTestId('recipient').fill(DEPLOYER);
-    await page.getByTestId('recipient').dispatchEvent('change');
-    for (const code of ['own-wallet', 'recipient-is-depositor', 'recent-deposit', 'small-set']) {
-        await expect(page.getByTestId(`warning-${code}`)).toBeVisible();
-    }
-    await expect(page.getByTestId('prove')).toBeDisabled();
-    for (const code of ['own-wallet', 'recipient-is-depositor', 'recent-deposit', 'small-set']) {
-        await page.getByTestId(`warning-${code}`).locator('input').check();
-    }
-    const started = Date.now();
-    await page.getByTestId('prove').click();
-    await expect(page.getByTestId('progress')).toBeVisible();
-    await expect(page.getByTestId('proof-ready')).toBeVisible({ timeout: 300_000 });
-    console.log(`proof in the browser (with key download and sync): ${((Date.now() - started) / 1000).toFixed(1)} s`);
-    await page.getByTestId('send-withdraw').click();
+    // The connected wallet as recipient (the test's only wallet): the page adds a fifth warning.
+    await page.getByTestId('recipient').fill(DEPLOYER_RAW);
+    await expect(page.getByTestId('recipient')).toHaveValue(DEPLOYER_RAW);
+    const codes = ['own-wallet', 'recipient-is-depositor', 'recent-deposit', 'small-set', 'recipient-is-sender'];
+    for (const code of codes) await expect(page.getByTestId(`warning-${code}`)).toBeVisible();
+    await expect(page.getByTestId('withdraw')).toBeDisabled();
+    await page.getByTestId('acknowledge').check();
+    await page.getByTestId('withdraw').click();
     await expect(page.getByTestId('withdraw-sent')).toBeVisible({ timeout: 600_000 });
+    await expect(page.getByTestId('withdraw-paid')).toBeVisible({ timeout: 20 * 60_000 });
+    console.log((await page.getByTestId('withdraw-paid').textContent())?.trim());
 
     await waitForStatus(page, file, (t) => t.includes('Spent: already withdrawn'), 20);
 

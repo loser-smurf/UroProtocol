@@ -18,3 +18,10 @@ export const INDEXER_URL: string = __INDEXER__;
 export const TESTNET_CHAIN = '-3';
 /** Anonymity rules shared with the CLI (poolsync::client). */
 export const SMALL_SET = 20;
+
+/** Explorer for links the user may open (navigation, not fetched by the page). */
+export const EXPLORER = 'https://testnet.tonviewer.com';
+/** Testnet faucet bot. */
+export const FAUCET = 'https://t.me/testgiver_ton_bot';
+/** How often the trackers re-sync the pool while waiting (toncenter allows ~1 request/s). */
+export const TRACK_INTERVAL_MS = 15_000;
