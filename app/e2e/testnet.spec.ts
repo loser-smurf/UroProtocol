@@ -46,7 +46,8 @@ async function sendWithActon(message: { address: string; amount: string; payload
         // The script waits for the trace from TON Center, which is sometimes not indexed in
         // time; the page then sees the result on chain anyway.
         const out = String((e as { stdout?: string }).stdout ?? '');
-        if (!out.includes('sending')) throw e;
+        // "sending" is printed before the send; only this line proves the network took it.
+        if (!out.split('\n').some((l) => l.trim() === 'message accepted by the network')) throw e;
         console.log('sent; the trace was not confirmed by the script');
     }
 }

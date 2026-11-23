@@ -57,6 +57,32 @@ impl ChainView for Live {
     }
 }
 
+/// Printed by `scripts/send_to_pool.tolk` only after the network took the message.
+const SENT_MARKER: &str = "message accepted by the network";
+
+/// The script waits for TON Center's trace, which is sometimes not indexed in time: a failed
+/// exit still means "sent" if the network had already taken the message. "sending" is printed
+/// before the send and proves nothing (a send that then fails must not count, or the note is
+/// locked for an hour and the user told it was sent).
+fn sent_by_script(success: bool, stdout: &str) -> Result<(), String> {
+    if success || stdout.lines().any(|l| l.trim() == SENT_MARKER) { Ok(()) } else { Err("acton script failed".into()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_marker_after_the_send_counts() {
+        assert!(sent_by_script(true, "").is_ok());
+        assert!(sent_by_script(false, "sending 1 nanoton from a to b\nmessage accepted by the network\n").is_ok());
+        // Got as far as "sending", then failed: not sent.
+        assert!(sent_by_script(false, "wallet balance 1\nsending 1 nanoton from a to b\nerror\n").is_err());
+        // The marker inside another line does not count.
+        assert!(sent_by_script(false, "x message accepted by the network x").is_err());
+    }
+}
+
 /// Sends through Acton from the repository root (the script accepts only a canonical pool and
 /// at most its denomination plus 0.5 TON).
 struct ActonSender {
@@ -82,9 +108,7 @@ impl Sender for ActonSender {
             .output()
             .map_err(|_| "acton did not start".to_string())?;
         let stdout = String::from_utf8_lossy(&out.stdout);
-        // The script waits for TON Center's trace, which is sometimes not indexed in time; the
-        // message was still sent if the script got as far as "sending".
-        if out.status.success() || stdout.contains("sending") { Ok(()) } else { Err("acton script failed".into()) }
+        sent_by_script(out.status.success(), &stdout)
     }
 }
 

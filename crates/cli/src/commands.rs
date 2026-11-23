@@ -128,7 +128,8 @@ pub fn deposit(chain: &dyn Chain, note: &Path) -> Result<String, CliError> {
     let boc = serialize_boc(&deposit_body(&commitment));
     Ok(format!(
         "{INSECURE}\n\nDeposit exactly {} TON ({} denomination + {} gas at the current prices; what is not spent comes back) to the pool {}.\n\
-         Any other amount is rejected and returned minus gas.\n\n\
+         Any other amount is rejected and returned minus gas. The amount follows the network's gas\n\
+         prices: send it now, or run `deposit` again right before sending.\n\n\
          Open in your wallet:\n{}\n\nOr send this body (base64 BOC) with exactly {amount} nanoton:\n{}\n\n\
          Current anonymity set: {} deposits. Withdraw later, to a new address, not the one you deposit from.\n",
         ton(amount),

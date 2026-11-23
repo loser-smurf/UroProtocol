@@ -206,7 +206,7 @@ Profile of one hash: the modular multiplications themselves are 828 × 26 gas �
 - Each step hashes `levelsPerStep` levels. If levels remain, the pool sends itself a non-bounceable `ContinueInsert` (opcode `0x55524f43`, no payload) with `SEND_MODE_CARRY_ALL_BALANCE`. `ContinueInsert` is also accepted from anyone (spec #2).
 - **Gas is paid by the message, never by the pool.** Every step reserves the balance before the message (+ `denomination` for the deposit step) with `RESERVE_MODE_BOUNCE_ON_ACTION_FAIL`. If the incoming value does not cover the step, the reserve fails, the transaction is reverted and a bounceable message gets its value back. The continuation carries only what is above the reserve, so later steps run on the depositor's fee, not on pooled funds.
 - After the last step the leftover of the fee stays in the pool (storage reserve; #5).
-- Measured (emulator): depth 4 in one step: up to 409 717 gas per deposit; depth 20 with 4 levels per step: 5 transactions, up to 447 339 gas per step (29.8 M nanoton). A failed underfunded deposit changes the pool balance by 0.
+- Measured (emulator): depth 4 in one step: up to 409 717 gas per deposit; depth 20 with 4 levels per step: 5 transactions, up to 449 414 gas per step (29.8 M nanoton). A failed underfunded deposit changes the pool balance by 0.
 
 **Deposit log** (step 6.6). Every accepted deposit emits one external out message in its `Deposit` transaction: destination `ExtOutLogBucket { topic: 0x55524f44 }` (`addr_extern`, 256 bits: `0x00` + 248-bit topic), body `commitment:uint256 | leafIndex:uint64`, exactly 320 bits, no refs, no opcode. Nothing else: no sender, amount, time or query id. A rejected or reverted deposit emits no log. Indexers rebuild the tree from these logs in `leafIndex` order.
 
@@ -224,14 +224,14 @@ Profile of one hash: the modular multiplications themselves are 828 × 26 gas �
 
 | leaf index            | max step gas | total gas | total cost (gas + forward fees) |
 | --------------------- | ------------ | --------- | ------------------------------- |
-| 0 (all left children) | 447 339      | 2 141 972 | **0.1431 TON** (worst)          |
-| 1                     | 447 339      | 2 134 151 | 0.1426 TON                      |
+| 0 (all left children) | 449 414      | 2 141 972 | **0.1431 TON** (worst)          |
+| 1                     | 449 414      | 2 134 151 | 0.1426 TON                      |
 | 2^19                  | 439 518      | 2 134 151 | 0.1426 TON                      |
 | 0x55555 / 0xAAAAA     | 431 322      | 2 061 887 | 0.1378 TON                      |
 | 2^20 − 2              | 414 480      | 1 986 323 | 0.1328 TON                      |
 | 2^20 − 1 (last leaf)  | 414 480      | 1 977 677 | 0.1322 TON                      |
 
-The worst case is the **first** leaf, not the last: a left child also writes its `filledSubtrees` entry. Every deposit takes 5 transactions; the costliest step uses 447 339 gas (< 50 % of the limit).
+The worst case is the **first** leaf, not the last: a left child also writes its `filledSubtrees` entry. Every deposit takes 5 transactions; the costliest step uses 449 414 gas (< 50 % of the limit).
 
 **Storage.** The pool's state has a fixed size (139 cells, 91 791 bits at depth 20 / history 30; it does not grow with deposits) and costs about **0.009 TON per year**.
 
@@ -716,7 +716,7 @@ depositValue = denomination
 **Price changes.**
 
 - _Before a deposit:_ the value follows the prices automatically, so no admin and no stalls are needed (questions 34, 35).
-- _During an insertion:_ the steps already carry the bound of 500 000 gas each, while the measured worst step is 447 339 (11 % headroom). A larger rise in the middle of one insertion stalls it. Anyone can finish it with `ContinueInsert` (§9), and the refund still goes to whoever pays.
+- _During an insertion:_ the steps already carry the bound of 500 000 gas each, while the measured worst step is 449 414 (10 % headroom). A larger rise in the middle of one insertion stalls it. Anyone can finish it with `ContinueInsert` (§9), and the refund still goes to whoever pays.
 
 **Who can take the storage reserve.** Nobody. Only the network takes storage rent from the balance. No message moves the reserve (invariant 6).
 

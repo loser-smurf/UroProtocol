@@ -50,14 +50,17 @@
         return s ? s.depositValue : '0';
     }
 
-    async function refresh() {
+    /** Re-syncs the pool; false (and the error shown) if that failed. */
+    async function refresh(): Promise<boolean> {
         syncing = true;
         error = '';
         try {
             synced = await syncPool(choice);
             syncedAt = Date.now();
+            return true;
         } catch (e) {
             error = e instanceof Error ? e.message : String(e);
+            return false;
         } finally {
             syncing = false;
         }
@@ -93,7 +96,11 @@
         try {
             // The pool inserts one deposit at a time and refuses (bounces) a deposit sent while
             // another insertion runs (open question 58). Check a fresh state before signing.
-            if (!synced.checked.complete || Date.now() - syncedAt > 60_000) await refresh();
+            // A failed re-sync must not fall back to the old state: its deposit value may be
+            // stale (spec §30) and the pool may be inserting another deposit.
+            if (!synced.checked.complete || Date.now() - syncedAt > 60_000) {
+                if (!(await refresh())) throw new Error(`could not re-check the pool before sending: ${error}`);
+            }
             if (!synced?.checked.complete) {
                 throw new Error(
                     'The pool is still inserting the previous deposit. A deposit sent now would be refused and ' +

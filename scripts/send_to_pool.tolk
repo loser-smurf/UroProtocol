@@ -19,6 +19,8 @@ import "testnet_pool"
 
 /// Most a message may carry above the denomination (the CLI's bound on the deposit gas).
 const MAX_ABOVE_DENOMINATION = 500000000 // 0.5 TON
+/// Printed after the message was handed to the network (see `main`).
+const SENT_MARKER = "message accepted by the network"
 /// Left for the wallet's own fees.
 const WALLET_FEE_RESERVE = 50000000 // 0.05 TON
 
@@ -44,6 +46,9 @@ fun main(denomination: coins, amount: coins, body: cell) {
         sender.address,
         createMessage({ bounce: true, value: amount, dest: pool.address, body }),
     );
+    // Printed only once the network took the message: callers (the relayer, the E2E test)
+    // treat this line, not "sending", as proof that it left the wallet.
+    println("{}", SENT_MARKER);
     val trace = res.waitForTrace(false, 60, 3000);
     expect(trace != null).toBeTrue();
     println("trace: {} transactions", trace!.size());

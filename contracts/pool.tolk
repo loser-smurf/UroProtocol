@@ -138,7 +138,7 @@ const STORAGE_SHARE_DEPOSITS = 100
 // Deposit value (spec §30): upper bounds of the insertion, priced at the network's current
 // config. Measured in tests/pool_gas.test.tolk.
 
-/// One insertion step (hash `levelsPerStep` levels, save, send on); worst measured 447 339
+/// One insertion step (hash `levelsPerStep` levels, save, send on); worst measured 449 414
 /// at 4 levels.
 const INSERT_STEP_GAS = 500000
 /// Most levels per step whose gas stays under `INSERT_STEP_GAS` (5 levels exceed it).
