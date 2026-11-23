@@ -3,6 +3,7 @@
 // to the Rust root, then withdrawals with the Rust proofs for deposit k: the money reaches the
 // recipient, and every end-to-end attack fails. INSECURE setup, FAKE notes.
 
+import "@acton/boc"
 import "@acton/build"
 import "@acton/fs"
 import "@acton/io"
@@ -36,6 +37,30 @@ struct E2e {
     root: int
     /// Proofs for deposit k, by kind (index == kind).
     proofs: array<ProofCase>
+    /// Bodies built by the Rust client (`common::messages`): Deposit of deposit k, Withdraw
+    /// with proof kind 0.
+    clientDeposit: cell
+    clientWithdraw: cell
+}
+
+/// Reads a u16-length-prefixed BOC from the snake and decodes it. `boc.decode` takes the
+/// bytes as a snake (127 bytes per cell, continued in the first ref).
+fun loadBoc(mutate s: slice): cell {
+    val len = loadSnakeUint(mutate s, 16);
+    var chunks: array<slice> = [];
+    var left = len;
+    while (left > 0) {
+        val take = min(left, 127);
+        chunks.push(loadSnakeBits(mutate s, take * 8));
+        left -= take;
+    }
+    var i = chunks.size() - 1;
+    var tail = beginCell().storeSlice(chunks.get(i)).endCell();
+    while (i > 0) {
+        i -= 1;
+        tail = beginCell().storeSlice(chunks.get(i)).storeRef(tail).endCell();
+    }
+    return boc.decode(tail.beginParse())!;
 }
 
 fun loadE2e(): E2e {
@@ -67,6 +92,8 @@ fun loadE2e(): E2e {
         proofs.push({ kind, piA, piB, piC, root, nullifierHash, recipient, relayer, fee });
         i += 1;
     }
+    val clientDeposit = loadBoc(mutate s);
+    val clientWithdraw = loadBoc(mutate s);
     expect(snakeIsEmpty(s)).toBeTrue();
     return {
         codeHash,
@@ -76,6 +103,8 @@ fun loadE2e(): E2e {
         commitments,
         root,
         proofs,
+        clientDeposit,
+        clientWithdraw,
     };
 }
 
@@ -194,6 +223,27 @@ get fun `test deposits, Rust proof, withdraw: the money reaches the recipient`()
         v.k,
         res.size(),
     );
+}
+
+get fun `test the Rust client's message bodies are the contract's encoding`() {
+    val v = loadE2e();
+    // Deposit: bit for bit the contract's struct.
+    expect(v.clientDeposit.hash()).toEqual(
+        Deposit { commitment: v.commitments.get(v.k) }.toCell().hash(),
+    );
+    // Withdraw: bit for bit the test fixture's body for the same proof and fields.
+    expect(v.clientWithdraw.hash()).toEqual(body(v.proofs.get(E2E_VALID)).hash());
+}
+
+get fun `test the Rust client's withdraw body pays out as it is`() {
+    val (pool, v) = e2ePool(DENOMINATION);
+    val c = v.proofs.get(E2E_VALID);
+    val res = pool.sendAny(
+        testing.treasury("relayer-wallet").address,
+        v.clientWithdraw,
+        { value: pool.getWithdrawMinValue(), bounce: true },
+    );
+    expect(res).toHaveTx({ from: pool.address, to: c.recipient, value: DENOMINATION - c.fee });
 }
 
 // ------------------------------------------------------------------ 8.3 attacks end to end

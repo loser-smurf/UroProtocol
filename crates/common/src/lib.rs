@@ -11,7 +11,9 @@
 pub mod ext_data;
 pub mod field;
 pub mod merkle;
+pub mod messages;
 pub mod note;
 pub mod poseidon;
+pub mod ton_address;
 pub mod ton_cell;
 pub mod vectors;

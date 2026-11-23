@@ -4,18 +4,23 @@
 //! 31 bytes (248 bits) are always `< r`, so `bytes -> Fr` (big-endian) is injective and
 //! needs no reduction or rejection sampling.
 //!
-//! Text form (proposal, pending approval in spec.md):
+//! Text form (spec §1a, step 9.1):
 //!
 //! ```text
-//! uro:v1:<network>:<workchain>:<pool hash, 64 hex>:<denomination, nanoton>:<nullifier ‖ secret, 124 hex>
+//! tonpool-v1-<network>-<workchain>:<pool hash, 64 hex>-<denomination, nanoton>-<hex>
+//! hex = nullifier (31 B) ‖ secret (31 B) ‖ checksum (4 B), 132 lowercase hex
+//! checksum = SHA-256(everything before <hex> ‖ nullifier ‖ secret)[0..4]
 //! ```
 //!
 //! It contains only what a withdrawal needs: version, network, pool, denomination and the
 //! secret material. No deposit tx hash, depositor address or timestamp. All hex is
-//! lowercase and numbers have no leading zeros, so each note has one canonical string.
+//! lowercase and numbers have no leading zeros, so each note has one canonical string. The
+//! checksum catches a damaged note (typo, truncation) before it is used: without it, most
+//! damaged notes would parse as a different, valid note.
 
 use ark_bls12_381::Fr;
 use ark_ff::PrimeField;
+use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::field::{decode_hex, push_hex};
@@ -24,8 +29,10 @@ use crate::poseidon;
 /// Length of `nullifier` and of `secret` in bytes.
 pub const SECRET_LEN: usize = 31;
 
-const PREFIX: &str = "uro";
+const PREFIX: &str = "tonpool";
 const VERSION: &str = "v1";
+/// Bytes of the checksum at the end of the hex part.
+const CHECKSUM_LEN: usize = 4;
 
 /// Largest TON coin amount (`VarUInteger 16` holds up to `2^120 - 1`).
 pub const MAX_COINS: u128 = (1u128 << 120) - 1;
@@ -45,6 +52,10 @@ pub enum NoteError {
     UnsupportedWorkchain,
     /// Denomination is 0, has leading zeros, or exceeds [`MAX_COINS`].
     InvalidDenomination,
+    /// The checksum does not match: the note is damaged.
+    BadChecksum,
+    /// The note is for another network than the one in use.
+    WrongNetwork,
 }
 
 impl core::fmt::Display for NoteError {
@@ -56,6 +67,8 @@ impl core::fmt::Display for NoteError {
             Self::UnknownNetwork => "unknown network in note",
             Self::UnsupportedWorkchain => "unsupported workchain in note",
             Self::InvalidDenomination => "invalid denomination in note",
+            Self::BadChecksum => "note checksum mismatch: the note is damaged",
+            Self::WrongNetwork => "note is for another network",
         })
     }
 }
@@ -197,58 +210,99 @@ pub struct NoteEnvelope {
 }
 
 impl NoteEnvelope {
-    /// Canonical text form. The returned buffer is zeroized on drop.
-    pub fn to_note_string(&self) -> Zeroizing<String> {
-        let mut s = Zeroizing::new(String::with_capacity(256));
+    /// Everything before the hex part, ending with `-`.
+    fn header(&self) -> String {
+        let mut s = String::with_capacity(128);
         s.push_str(PREFIX);
-        s.push(':');
+        s.push('-');
         s.push_str(VERSION);
-        s.push(':');
+        s.push('-');
         s.push_str(self.network.as_str());
-        s.push(':');
+        s.push('-');
         s.push_str(&self.pool.workchain.to_string());
         s.push(':');
         push_hex(&mut s, &self.pool.hash);
-        s.push(':');
+        s.push('-');
         s.push_str(&self.denomination.to_string());
-        s.push(':');
-        push_hex(&mut s, &self.note.nullifier);
-        push_hex(&mut s, &self.note.secret);
+        s.push('-');
         s
     }
 
+    /// Canonical text form. The returned buffer is zeroized on drop. Only basechain pools are
+    /// encodable: `-1` would contain the field separator (pools live in the basechain).
+    pub fn to_note_string(&self) -> Result<Zeroizing<String>, NoteError> {
+        if self.pool.workchain != 0 {
+            return Err(NoteError::UnsupportedWorkchain);
+        }
+        let header = self.header();
+        let mut s = Zeroizing::new(String::with_capacity(header.len() + 2 * (2 * SECRET_LEN + CHECKSUM_LEN)));
+        s.push_str(&header);
+        push_hex(&mut s, &self.note.nullifier);
+        push_hex(&mut s, &self.note.secret);
+        push_hex(&mut s, &checksum(&header, &self.note.nullifier, &self.note.secret));
+        Ok(s)
+    }
+
     /// Strict parser: accepts exactly the strings produced by [`Self::to_note_string`].
+    /// Checks the format and version, then the checksum.
     pub fn parse(input: &str) -> Result<Self, NoteError> {
-        let mut parts = input.split(':');
+        let mut parts = input.split('-');
         let mut next = || parts.next().ok_or(NoteError::Malformed);
-        let (prefix, version, network, workchain, pool, denomination, secrets) =
-            (next()?, next()?, next()?, next()?, next()?, next()?, next()?);
+        let (prefix, version, network, pool, denomination, secrets) =
+            (next()?, next()?, next()?, next()?, next()?, next()?);
         if parts.next().is_some() || prefix != PREFIX || version != VERSION {
             return Err(NoteError::Malformed);
         }
 
         let network = Network::parse(network)?;
-        let workchain = match workchain {
-            "0" => 0,
-            "-1" => -1,
-            _ => return Err(NoteError::UnsupportedWorkchain),
-        };
+        let (workchain, pool_hash) = pool.split_once(':').ok_or(NoteError::Malformed)?;
+        if workchain != "0" {
+            return Err(NoteError::UnsupportedWorkchain);
+        }
+        let workchain = 0;
         let mut hash = [0u8; 32];
-        decode_hex(pool, &mut hash).map_err(|()| NoteError::Malformed)?;
+        decode_hex(pool_hash, &mut hash).map_err(|()| NoteError::Malformed)?;
         let denomination = parse_coins(denomination)?;
 
-        let mut raw = Zeroizing::new([0u8; 2 * SECRET_LEN]);
+        let mut raw = Zeroizing::new([0u8; 2 * SECRET_LEN + CHECKSUM_LEN]);
         decode_hex(secrets, raw.as_mut()).map_err(|()| NoteError::Malformed)?;
-        let mut nullifier = [0u8; SECRET_LEN];
-        let mut secret = [0u8; SECRET_LEN];
+        let mut nullifier = Zeroizing::new([0u8; SECRET_LEN]);
+        let mut secret = Zeroizing::new([0u8; SECRET_LEN]);
         nullifier.copy_from_slice(&raw[..SECRET_LEN]);
-        secret.copy_from_slice(&raw[SECRET_LEN..]);
-        let note = Note::from_bytes(nullifier, secret);
-        nullifier.zeroize();
-        secret.zeroize();
-
-        Ok(NoteEnvelope { network, pool: TonAddress { workchain, hash }, denomination, note: note? })
+        secret.copy_from_slice(&raw[SECRET_LEN..2 * SECRET_LEN]);
+        let header_len = input.len() - secrets.len();
+        let expected = checksum(&input[..header_len], &nullifier, &secret);
+        let mut diff = 0u8;
+        for (a, b) in expected.iter().zip(&raw[2 * SECRET_LEN..]) {
+            diff |= a ^ b;
+        }
+        if diff != 0 {
+            return Err(NoteError::BadChecksum);
+        }
+        let note = Note::from_bytes(*nullifier, *secret)?;
+        Ok(NoteEnvelope { network, pool: TonAddress { workchain, hash }, denomination, note })
     }
+
+    /// [`Self::parse`], then rejects a note for another network than `expected`.
+    pub fn parse_for(input: &str, expected: Network) -> Result<Self, NoteError> {
+        let env = Self::parse(input)?;
+        if env.network != expected {
+            return Err(NoteError::WrongNetwork);
+        }
+        Ok(env)
+    }
+}
+
+/// First [`CHECKSUM_LEN`] bytes of `SHA-256(header ‖ nullifier ‖ secret)`.
+fn checksum(header: &str, nullifier: &[u8; SECRET_LEN], secret: &[u8; SECRET_LEN]) -> [u8; CHECKSUM_LEN] {
+    let mut h = Sha256::new();
+    h.update(header.as_bytes());
+    h.update(nullifier);
+    h.update(secret);
+    let digest = h.finalize();
+    let mut out = [0u8; CHECKSUM_LEN];
+    out.copy_from_slice(&digest[..CHECKSUM_LEN]);
+    out
 }
 
 /// Decimal nanoton amount: digits only, no leading zeros, `1..=MAX_COINS`.
@@ -322,12 +376,35 @@ mod tests {
         assert!(!dbg.contains("250, 17"), "{dbg}");
     }
 
+    /// Recomputes the checksum of `s` after an edit to its header or secrets, so a test can
+    /// reach the checks behind it.
+    fn reseal(s: &str) -> String {
+        let (header, hex) = s.rsplit_once('-').unwrap();
+        let header = format!("{header}-");
+        let mut raw = [0u8; 2 * SECRET_LEN];
+        if hex.len() < 4 * SECRET_LEN || decode_hex(&hex[..4 * SECRET_LEN], &mut raw).is_err() {
+            return s.to_string();
+        }
+        let n: [u8; SECRET_LEN] = raw[..SECRET_LEN].try_into().unwrap();
+        let sec: [u8; SECRET_LEN] = raw[SECRET_LEN..].try_into().unwrap();
+        let mut out = format!("{header}{}", &hex[..4 * SECRET_LEN]);
+        push_hex(&mut out, &checksum(&header, &n, &sec));
+        out
+    }
+
     #[test]
     fn known_string() {
-        let s = fake_envelope().to_note_string();
-        let expected =
-            format!("uro:v1:testnet:0:{}:1000000000:fa{}fe{}", "ab".repeat(32), "11".repeat(30), "22".repeat(30));
+        let s = fake_envelope().to_note_string().unwrap();
+        let header = format!("tonpool-v1-testnet-0:{}-1000000000-", "ab".repeat(32));
+        let mut n = [0x11u8; SECRET_LEN];
+        n[0] = 0xfa;
+        let mut sec = [0x22u8; SECRET_LEN];
+        sec[0] = 0xfe;
+        let mut sum = String::new();
+        push_hex(&mut sum, &checksum(&header, &n, &sec));
+        let expected = format!("{header}fa{}fe{}{sum}", "11".repeat(30), "22".repeat(30));
         assert_eq!(s.as_str(), expected);
+        assert_eq!(s.len(), header.len() + 132);
         let back = NoteEnvelope::parse(&s).unwrap();
         assert!(back.note.ct_eq(&fake_note()));
         assert_eq!(back.network, Network::Testnet);
@@ -337,41 +414,107 @@ mod tests {
 
     #[test]
     fn rejects_malformed() {
-        let good = fake_envelope().to_note_string().to_string();
-        let parts: Vec<&str> = good.split(':').collect();
+        let good = fake_envelope().to_note_string().unwrap().to_string();
+        let parts: Vec<&str> = good.split('-').collect();
+        // Replace field `i` and recompute the checksum, so the field's own check is reached.
         let with = |i: usize, v: &str| {
             let mut p = parts.clone();
             p[i] = v;
-            p.join(":")
+            reseal(&p.join("-"))
         };
+        let pool_hash = &parts[3][2..];
         let cases: Vec<(String, NoteError)> = vec![
             (String::new(), NoteError::Malformed),
             (good[..good.len() - 1].to_string(), NoteError::Malformed),
             (format!("{good}0"), NoteError::Malformed),
-            (format!("{good}:"), NoteError::Malformed),
+            (format!("{good}-"), NoteError::Malformed),
             (good.to_uppercase(), NoteError::Malformed),
-            (with(0, "URO"), NoteError::Malformed),
+            (good.replacen('-', ":", 1), NoteError::Malformed),
+            (with(0, "uro"), NoteError::Malformed),
+            (with(0, "TONPOOL"), NoteError::Malformed),
             (with(1, "v2"), NoteError::Malformed),
+            (with(1, "v0"), NoteError::Malformed),
             (with(2, "Testnet"), NoteError::UnknownNetwork),
             (with(2, "devnet"), NoteError::UnknownNetwork),
-            (with(3, "1"), NoteError::UnsupportedWorkchain),
-            (with(3, "+0"), NoteError::UnsupportedWorkchain),
-            (with(3, "-0"), NoteError::UnsupportedWorkchain),
-            (with(4, &"AB".repeat(32)), NoteError::Malformed),
-            (with(5, "0"), NoteError::InvalidDenomination),
-            (with(5, "01"), NoteError::InvalidDenomination),
-            (with(5, "+1"), NoteError::InvalidDenomination),
-            (with(5, "1e9"), NoteError::InvalidDenomination),
-            (with(5, &(MAX_COINS + 1).to_string()), NoteError::InvalidDenomination),
-            (with(5, &u128::MAX.to_string()), NoteError::InvalidDenomination),
-            (with(6, &"00".repeat(62)), NoteError::DegenerateRandomness),
-            (with(6, &format!("{}{}", "00".repeat(31), "01".repeat(31))), NoteError::DegenerateRandomness),
+            (with(3, &format!("1:{pool_hash}")), NoteError::UnsupportedWorkchain),
+            (with(3, &format!("+0:{pool_hash}")), NoteError::UnsupportedWorkchain),
+            (with(3, &format!("-0:{pool_hash}")), NoteError::Malformed), // splits into more fields
+            (with(3, pool_hash), NoteError::Malformed),
+            (with(3, &format!("0:{}", "AB".repeat(32))), NoteError::Malformed),
+            (with(3, &format!("0:{}", "ab".repeat(31))), NoteError::Malformed),
+            (with(4, "0"), NoteError::InvalidDenomination),
+            (with(4, "01"), NoteError::InvalidDenomination),
+            (with(4, "+1"), NoteError::InvalidDenomination),
+            (with(4, "1e9"), NoteError::InvalidDenomination),
+            (with(4, &(MAX_COINS + 1).to_string()), NoteError::InvalidDenomination),
+            (with(4, &u128::MAX.to_string()), NoteError::InvalidDenomination),
+            (
+                reseal(&format!("{}-{}{}", parts[..5].join("-"), "00".repeat(62), "00".repeat(4))),
+                NoteError::DegenerateRandomness,
+            ),
+            (
+                reseal(&format!("{}-{}{}{}", parts[..5].join("-"), "00".repeat(31), "01".repeat(31), "00".repeat(4))),
+                NoteError::DegenerateRandomness,
+            ),
         ];
         for (input, err) in cases {
             assert_eq!(NoteEnvelope::parse(&input).unwrap_err(), err, "{input}");
         }
-        assert_eq!(NoteEnvelope::parse(&with(5, &MAX_COINS.to_string())).unwrap().denomination, MAX_COINS);
-        assert_eq!(NoteEnvelope::parse(&with(3, "-1")).unwrap().pool.workchain, -1);
+        assert_eq!(NoteEnvelope::parse(&with(4, &MAX_COINS.to_string())).unwrap().denomination, MAX_COINS);
+        assert_eq!(NoteEnvelope::parse(&with(3, &format!("-1:{pool_hash}"))).unwrap_err(), NoteError::Malformed);
+    }
+
+    #[test]
+    fn masterchain_pool_is_not_encodable() {
+        let mut env = fake_envelope();
+        env.pool.workchain = -1;
+        // `-1` would contain the separator: a masterchain pool is not encodable (spec §1a).
+        assert_eq!(env.to_note_string().unwrap_err(), NoteError::UnsupportedWorkchain);
+    }
+
+    #[test]
+    fn damaged_notes_are_rejected_by_the_checksum() {
+        let good = fake_envelope().to_note_string().unwrap().to_string();
+        let bytes = good.as_bytes();
+        let hex_start = good.rfind('-').unwrap() + 1;
+        let mut rejected = 0;
+        // Every single hex digit of the secrets and checksum changed to every other hex digit.
+        for pos in hex_start..good.len() {
+            for c in b"0123456789abcdef" {
+                if *c == bytes[pos] {
+                    continue;
+                }
+                let mut edited = bytes.to_vec();
+                edited[pos] = *c;
+                let edited = String::from_utf8(edited).unwrap();
+                assert_eq!(NoteEnvelope::parse(&edited).unwrap_err(), NoteError::BadChecksum, "{pos}");
+                rejected += 1;
+            }
+        }
+        assert_eq!(rejected, 132 * 15);
+        // Header edits that stay well-formed are caught too: the checksum covers the header.
+        for (from, to) in [("testnet", "mainnet"), ("1000000000", "2000000000"), ("abab", "abac")] {
+            let edited = good.replacen(from, to, 1);
+            assert_eq!(NoteEnvelope::parse(&edited).unwrap_err(), NoteError::BadChecksum, "{to}");
+        }
+        // Two swapped adjacent secret digits.
+        let mut swapped = bytes.to_vec();
+        swapped.swap(hex_start, hex_start + 1);
+        assert_eq!(NoteEnvelope::parse(&String::from_utf8(swapped).unwrap()).unwrap_err(), NoteError::BadChecksum);
+    }
+
+    #[test]
+    fn wrong_network_is_rejected() {
+        let testnet = fake_envelope().to_note_string().unwrap();
+        assert!(NoteEnvelope::parse_for(&testnet, Network::Testnet).is_ok());
+        assert_eq!(NoteEnvelope::parse_for(&testnet, Network::Mainnet).unwrap_err(), NoteError::WrongNetwork);
+        let mut env = fake_envelope();
+        env.network = Network::Mainnet;
+        let mainnet = env.to_note_string().unwrap();
+        assert_eq!(NoteEnvelope::parse_for(&mainnet, Network::Testnet).unwrap_err(), NoteError::WrongNetwork);
+        // A damaged note is reported as damaged, not as another network.
+        let damaged = testnet.replacen("testnet", "mainnet", 1);
+        assert_eq!(NoteEnvelope::parse_for(&damaged, Network::Testnet).unwrap_err(), NoteError::BadChecksum);
     }
 
     proptest! {
@@ -380,25 +523,24 @@ mod tests {
             n in any::<[u8; SECRET_LEN]>(),
             s in any::<[u8; SECRET_LEN]>(),
             mainnet in any::<bool>(),
-            master in any::<bool>(),
             hash in any::<[u8; 32]>(),
             denomination in 1..=MAX_COINS,
         ) {
             prop_assume!(n != [0; SECRET_LEN] && s != [0; SECRET_LEN]);
             let env = NoteEnvelope {
                 network: if mainnet { Network::Mainnet } else { Network::Testnet },
-                pool: TonAddress { workchain: if master { -1 } else { 0 }, hash },
+                pool: TonAddress { workchain: 0, hash },
                 denomination,
                 note: Note::from_bytes(n, s).unwrap(),
             };
-            let text = env.to_note_string();
+            let text = env.to_note_string().unwrap();
             let back = NoteEnvelope::parse(&text).unwrap();
             prop_assert!(back.note.ct_eq(&env.note));
             prop_assert_eq!(back.network, env.network);
             prop_assert_eq!(back.pool, env.pool);
             prop_assert_eq!(back.denomination, env.denomination);
             // Canonical: re-encoding gives the same string.
-            let again = back.to_note_string();
+            let again = back.to_note_string().unwrap();
             prop_assert_eq!(again.as_str(), text.as_str());
         }
 
@@ -406,7 +548,7 @@ mod tests {
         #[test]
         fn parse_arbitrary(input in ".{0,300}") {
             if let Ok(env) = NoteEnvelope::parse(&input) {
-                let again = env.to_note_string();
+                let again = env.to_note_string().unwrap();
                 prop_assert_eq!(again.as_str(), input.as_str());
             }
         }
@@ -415,14 +557,14 @@ mod tests {
         /// different note (never silently the same one under another spelling).
         #[test]
         fn single_edit_is_canonical(pos in 0usize..256, c in proptest::char::range(' ', '~')) {
-            let good = fake_envelope().to_note_string().to_string();
+            let good = fake_envelope().to_note_string().unwrap().to_string();
             let pos = pos % good.len();
             let mut edited: Vec<char> = good.chars().collect();
             prop_assume!(edited[pos] != c);
             edited[pos] = c;
             let edited: String = edited.into_iter().collect();
             if let Ok(env) = NoteEnvelope::parse(&edited) {
-                let again = env.to_note_string();
+                let again = env.to_note_string().unwrap();
                 prop_assert_eq!(again.as_str(), edited.as_str());
             }
         }

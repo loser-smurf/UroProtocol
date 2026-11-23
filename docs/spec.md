@@ -55,7 +55,7 @@ This stops, for example, an internal tree node from being presented as a leaf. T
 
 ### 1a. Implementation details (step 2)
 
-**Status:** hash layout, domain tags, field encoding and Merkle tree **Approved 2026-11-23**. Note string format: **Proposed** (open question 17).
+**Status:** hash layout, domain tags, field encoding and Merkle tree **Approved 2026-11-23**. Note string format: fixed in step 9.1 (see below).
 
 Implemented in `crates/common`. These choices are fixed by the shared vectors in `crates/common/vectors/`, so changing them later means regenerating every vector, the circuit and the contract tests.
 
@@ -67,7 +67,7 @@ Implemented in `crates/common`. These choices are fixed by the shared vectors in
 - **Field encoding.** Every field element at a boundary is 32 bytes big-endian (or `0x` + 64 lowercase hex) and must be `< r`. Decoders reject, never reduce.
 - **Merkle tree.** Leaves fill left to right. Empty leaf `ZERO_LEAF = 0`; `zeros[h + 1] = node(zeros[h], zeros[h])`. Insertion updates `filledSubtrees` with exactly `depth` hashes. The root history is a ring buffer; the empty root is its first entry; slots never written are not roots. A path's index must be `< 2^depth`.
 - **Note secrets.** `nullifier` and `secret` are 31 bytes each from `getrandom` (`crypto.getRandomValues` in the browser), mapped to `Fr` big-endian. 31 bytes are always `< r`, so the mapping is injective. All-zero values are rejected as a broken RNG.
-- **Note string.** `uro:v1:<mainnet|testnet>:<0|-1>:<pool account id, 64 hex>:<denomination, nanoton>:<nullifier ‖ secret, 124 hex>`. Lowercase hex, no leading zeros, denomination `1 ..= 2^120 − 1`. The parser accepts only canonical strings. The note holds no tx hash, depositor address or timestamp.
+- **Note string** (step 9.1, 2026-11-23). `tonpool-v1-<mainnet|testnet>-0:<pool account id, 64 hex>-<denomination, nanoton>-<hex>`, `hex = nullifier ‖ secret ‖ checksum` (31 + 31 + 4 bytes, 132 lowercase hex), `checksum = SHA-256(everything before <hex> ‖ nullifier ‖ secret)[0..4]`. Lowercase hex, no leading zeros, denomination `1 ..= 2^120 − 1`; only basechain pools (`-1` would contain the separator). The parser accepts only canonical strings and checks version, then checksum; `parse_for(network)` also rejects a note for another network (`WrongNetwork`). Every single-digit change and adjacent swap in the secret part, and any well-formed header edit, is rejected as `BadChecksum` (tested). The note holds no tx hash, depositor address or timestamp. Replaces the earlier `uro:v1:…` proposal; no note of the old form was ever issued.
 
 ## 7. Withdraw circuit and proof binding (step 3, Approved 2026-11-23)
 

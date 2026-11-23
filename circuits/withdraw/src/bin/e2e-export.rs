@@ -14,6 +14,10 @@
 //! | 2    | canonical pool, fee = denom + 1  | rejected (fee > denomination)           |
 //! | 3    | canonical pool, mainnet id       | rejected (proof)                        |
 //!
+//! After the proofs: the client-built bodies (`common::messages`) as BOCs, each with a u16
+//! length: `Deposit` of deposit k's commitment and `Withdraw` with proof kind 0. The Acton test
+//! compares them with the contract's own encoding and sends them as they are.
+//!
 //! Run through `npm run gen:withdraw`. INSECURE fixed-seed setup and FAKE notes: test data only.
 
 use std::{fs, path::Path};
@@ -23,8 +27,9 @@ use ark_groth16::Proof;
 use ark_std::rand::{SeedableRng, rngs::StdRng};
 use common::ext_data::ExtData;
 use common::merkle::MerkleTree;
+use common::messages::{ProofBytes, deposit_body, withdraw_body};
 use common::note::{Network, TonAddress};
-use common::ton_cell::{PoolParams, parse_boc, pool_address};
+use common::ton_cell::{PoolParams, parse_boc, pool_address, serialize_boc};
 use common::vectors::fake_note;
 use serde_json::json;
 use withdraw::{PrivateInputs, PublicInputs, insecure_setup, prove, verify};
@@ -107,6 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     bin.push(specs.len() as u8);
 
     let mut json_proofs = Vec::new();
+    let mut client_withdraw = None;
     for s in &specs {
         let ext = ExtData::new(s.network, s.pool, recipient, relayer, s.fee)?;
         let public =
@@ -117,6 +123,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("generated proof does not verify natively".into());
         }
         let (a, b, c) = (point_bytes(&proof.a)?, point_bytes(&proof.b)?, point_bytes(&proof.c)?);
+        if s.kind == 0 {
+            let points =
+                ProofBytes { a: a.as_slice().try_into()?, b: b.as_slice().try_into()?, c: c.as_slice().try_into()? };
+            let body = withdraw_body(&points, &public.root, &public.nullifier_hash, &recipient, &relayer, s.fee);
+            client_withdraw = Some(serialize_boc(&body));
+        }
         bin.push(s.kind);
         bin.extend_from_slice(&a);
         bin.extend_from_slice(&b);
@@ -138,6 +150,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }));
     }
 
+    let client_deposit = serialize_boc(&deposit_body(&leaves[k]));
+    let client_withdraw = client_withdraw.ok_or("no kind 0 proof")?;
+    for boc in [&client_deposit, &client_withdraw] {
+        bin.extend_from_slice(&u16::try_from(boc.len())?.to_be_bytes());
+        bin.extend_from_slice(boc);
+    }
+
     let doc = json!({
         "warning": "INSECURE fixed-seed setup and FAKE notes. Test data only.",
         "pool_code_hash": hex(&code.hash()),
@@ -149,6 +168,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "commitments": leaves.iter().map(|l| hex(&fr_bytes(l))).collect::<Vec<_>>(),
         "root": hex(&fr_bytes(&tree.root())),
         "proofs": json_proofs,
+        "client_deposit_body_boc": hex(&client_deposit),
+        "client_withdraw_body_boc": hex(&client_withdraw),
     });
     fs::write(out.join("e2e.json"), serde_json::to_string_pretty(&doc)? + "\n")?;
     fs::write(out.join("e2e.bin"), bin)?;

@@ -102,6 +102,79 @@ impl Cell {
     pub fn refs(&self) -> &[Cell] {
         &self.refs
     }
+
+    /// Data bytes (`ceil(bit_len / 8)`, unused low bits of the last byte zero).
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+
+    /// Reader over this cell's bits and refs.
+    pub fn parser(&self) -> CellParser<'_> {
+        CellParser { cell: self, bit: 0, next_ref: 0 }
+    }
+}
+
+/// Reads a cell's bits and refs in order. Every read is bounds-checked.
+pub struct CellParser<'a> {
+    cell: &'a Cell,
+    bit: usize,
+    next_ref: usize,
+}
+
+impl<'a> CellParser<'a> {
+    fn read_bit(&mut self) -> Result<bool, CellError> {
+        if self.bit >= self.cell.bit_len {
+            return Err(CellError::BadCell);
+        }
+        let b = self.cell.data[self.bit / 8] & (0x80 >> (self.bit % 8)) != 0;
+        self.bit += 1;
+        Ok(b)
+    }
+
+    /// Reads an unsigned integer of `n <= 128` bits.
+    pub fn uint(&mut self, n: usize) -> Result<u128, CellError> {
+        if n > 128 {
+            return Err(CellError::BadCell);
+        }
+        let mut v = 0u128;
+        for _ in 0..n {
+            v = (v << 1) | u128::from(self.read_bit()?);
+        }
+        Ok(v)
+    }
+
+    /// Reads `N` whole bytes.
+    pub fn bytes<const N: usize>(&mut self) -> Result<[u8; N], CellError> {
+        let mut out = [0u8; N];
+        for b in &mut out {
+            *b = self.uint(8)? as u8;
+        }
+        Ok(out)
+    }
+
+    /// Reads `addr_std$10 anycast:0 workchain:int8 hash:bits256`; rejects anything else.
+    pub fn address(&mut self) -> Result<TonAddress, CellError> {
+        if self.uint(3)? != 0b100 {
+            return Err(CellError::BadCell);
+        }
+        let workchain = self.uint(8)? as u8 as i8;
+        Ok(TonAddress { workchain, hash: self.bytes::<32>()? })
+    }
+
+    /// Next reference.
+    pub fn reference(&mut self) -> Result<&'a Cell, CellError> {
+        let r = self.cell.refs.get(self.next_ref).ok_or(CellError::BadCell)?;
+        self.next_ref += 1;
+        Ok(r)
+    }
+
+    /// Fails unless every bit and ref was read.
+    pub fn end(&self) -> Result<(), CellError> {
+        if self.bit != self.cell.bit_len || self.next_ref != self.cell.refs.len() {
+            return Err(CellError::BadCell);
+        }
+        Ok(())
+    }
 }
 
 /// Appends bits to a cell under construction.
@@ -185,6 +258,56 @@ pub fn state_init_address(workchain: i8, code: &Cell, data: &Cell) -> TonAddress
         .build()
         .expect("5 bits and 2 refs always fit");
     TonAddress { workchain, hash: state_init.hash() }
+}
+
+/// Serializes `root` as a BOC: one root, no index, no CRC, identical cells stored once, every
+/// reference pointing forward. [`parse_boc`] accepts exactly this layout.
+pub fn serialize_boc(root: &Cell) -> Vec<u8> {
+    // Order: depth-first from the root, then sorted so every cell comes before its children
+    // (a cell's depth is larger than any child's), keeping the first-seen order among equals.
+    let mut order: Vec<&Cell> = Vec::new();
+    let mut seen: Vec<[u8; 32]> = Vec::new();
+    let mut stack = vec![root];
+    while let Some(c) = stack.pop() {
+        if seen.contains(&c.hash) {
+            continue;
+        }
+        seen.push(c.hash);
+        order.push(c);
+        for r in c.refs.iter().rev() {
+            stack.push(r);
+        }
+    }
+    order.sort_by_key(|c| std::cmp::Reverse(c.depth));
+    let index = |h: &[u8; 32]| order.iter().position(|c| &c.hash == h).expect("every ref was visited");
+
+    let n = order.len();
+    let size = (usize::BITS - n.leading_zeros()).div_ceil(8).max(1) as usize;
+    let mut cells = Vec::new();
+    for c in &order {
+        let full = c.bit_len % 8 == 0;
+        cells.push(c.refs.len() as u8);
+        cells.push((c.bit_len / 8 + c.bit_len.div_ceil(8)) as u8);
+        let mut data = c.data.clone();
+        if !full {
+            let last = data.len() - 1;
+            data[last] |= 0x80 >> (c.bit_len % 8);
+        }
+        cells.extend_from_slice(&data);
+        for r in &c.refs {
+            cells.extend_from_slice(&index(&r.hash).to_be_bytes()[usize::BITS as usize / 8 - size..]);
+        }
+    }
+    let off = (usize::BITS - cells.len().leading_zeros()).div_ceil(8).max(1) as usize;
+    let mut out = vec![0xb5, 0xee, 0x9c, 0x72, size as u8, off as u8];
+    let be = |v: usize, w: usize| v.to_be_bytes()[usize::BITS as usize / 8 - w..].to_vec();
+    out.extend(be(n, size));
+    out.extend(be(1, size));
+    out.extend(be(0, size));
+    out.extend(be(cells.len(), off));
+    out.extend(be(0, size)); // root index
+    out.extend(cells);
+    out
 }
 
 /// Parses a BOC with exactly one root (see the module docs for what is rejected).
@@ -371,6 +494,38 @@ mod tests {
         let mut s = String::from("0x");
         push_hex(&mut s, &h);
         s
+    }
+
+    #[test]
+    fn boc_roundtrip_keeps_hashes() {
+        let leaf = CellBuilder::new().uint(5, 3).build().unwrap();
+        let mid = CellBuilder::new().bytes(&[1, 2, 3]).reference(leaf.clone()).build().unwrap();
+        // `leaf` is shared: stored once.
+        let root = CellBuilder::new().bit(true).reference(mid.clone()).reference(leaf.clone()).build().unwrap();
+        let boc = serialize_boc(&root);
+        let back = parse_boc(&boc).unwrap();
+        assert_eq!(back.hash(), root.hash());
+        assert_eq!(back, root);
+        assert_eq!(boc[6], 3, "three distinct cells");
+        // The committed nullifier code survives a roundtrip with the same hash.
+        let code = nullifier_code();
+        assert_eq!(parse_boc(&serialize_boc(&code)).unwrap().hash(), code.hash());
+    }
+
+    #[test]
+    fn parser_reads_back_what_the_builder_wrote() {
+        let a = TonAddress { workchain: -1, hash: [0x5a; 32] };
+        let inner = CellBuilder::new().uint(7, 4).build().unwrap();
+        let c = CellBuilder::new().uint(0x55524f44, 32).address(&a).bytes(&[9; 3]).reference(inner).build().unwrap();
+        let mut p = c.parser();
+        assert_eq!(p.uint(32).unwrap(), 0x55524f44);
+        assert!(p.end().is_err());
+        assert_eq!(p.address().unwrap(), a);
+        assert_eq!(p.bytes::<3>().unwrap(), [9; 3]);
+        assert_eq!(p.reference().unwrap().parser().uint(4).unwrap(), 7);
+        p.end().unwrap();
+        assert!(p.uint(1).is_err());
+        assert!(p.reference().is_err());
     }
 
     #[test]
