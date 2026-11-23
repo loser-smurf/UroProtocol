@@ -163,6 +163,8 @@ Profile of one hash: the modular multiplications themselves are 828 × 26 gas �
 
 **Dispatch.** The whole body is parsed strictly. Empty body (plain transfer) → 401; text comment, unknown opcode or short body → 63; `Init` with trailing data fails; second `Init` → 402. Nothing changes state before all checks pass. No `onBouncedMessage` yet: the skeleton sends no messages.
 
+**Deposit body** (step 6.2): `op 0x55524f44 (32 bits) | commitment (uint256)`, exactly 288 bits and no refs; `commitment < r`, otherwise `CommitmentNotCanonical` (405). Fixed shape, so all deposit messages look alike (no comments, no free-form fields). Parsed by `parseDeposit`; the dispatcher will accept `Deposit` only together with the amount check and insertion.
+
 **Getters:** `getDenomination`, `getDepositFee`, `getRoot`, `getNextIndex`, `isKnownRoot(root)` (0 is never a known root).
 
 **Gas:** `Init` at depth 20 / history 30 uses 44 808 gas (emulator).

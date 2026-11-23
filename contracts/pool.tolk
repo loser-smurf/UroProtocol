@@ -26,6 +26,8 @@ enum PoolErrors {
     NotInitialized = 403
     /// A parameter in the StateInit is out of range.
     BadParams = 404
+    /// Deposit commitment is not a canonical field element (>= r).
+    CommitmentNotCanonical = 405
 }
 
 contract Pool {
@@ -52,7 +54,23 @@ struct PoolStorage {
 /// One-shot deploy message: validates the parameters and builds the empty tree. No payload.
 struct (0x55524f49) Init {}
 
+/// Deposit: one 256-bit commitment, nothing else (no refs, no extra bits, no comment), so all
+/// deposits have the same shape. Parsed by [parseDeposit]; not yet accepted by the dispatcher
+/// (the value check and insertion come with the handler).
+struct (0x55524f44) Deposit {
+    commitment: uint256
+}
+
 type PoolMessage = Init
+
+/// Strict parse of a deposit body: opcode, exactly 256 bits of commitment, no further bits or
+/// refs, and `commitment < r`. Throws before any state is touched.
+fun parseDeposit(body: slice): Deposit {
+    // Non-lazy parse with the default end check: trailing bits or refs throw.
+    val deposit = Deposit.fromSlice(body);
+    assert (deposit.commitment < BLS_R) throw PoolErrors.CommitmentNotCanonical;
+    return deposit;
+}
 
 fun checkPoolParams(st: PoolStorage) {
     assert (st.denomination > 0) throw PoolErrors.BadParams;
