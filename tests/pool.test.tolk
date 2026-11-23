@@ -18,12 +18,10 @@ const MERKLE4_BIN = "crates/common/vectors/merkle_depth4.bin"
 const MERKLE20_BIN = "crates/common/vectors/merkle_depth20.bin"
 
 const DENOMINATION = 10000000000 // 10 TON
-const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10 (depth 20)
 
 fun params(depth: int, historySize: int, levelsPerStep: int): PoolStorage {
     return {
         denomination: DENOMINATION,
-        depositFee: DEPOSIT_FEE,
         depth,
         historySize,
         levelsPerStep,
@@ -89,7 +87,7 @@ fun expectNotInitialized(pool: Pool) {
     expect(net.runGetMethodExt<int>(pool.address, "getRoot").meta.exitCode).toEqual(code);
     expect(net.runGetMethodExt<int>(pool.address, "getNextIndex").meta.exitCode).toEqual(code);
     expect(net.runGetMethodExt<int>(pool.address, "getDenomination").meta.exitCode).toEqual(code);
-    expect(net.runGetMethodExt<int>(pool.address, "getDepositFee").meta.exitCode).toEqual(code);
+    expect(net.runGetMethodExt<int>(pool.address, "getDepositValue").meta.exitCode).toEqual(code);
     expect(
         net.runGetMethodExt<bool>(pool.address, "isKnownRoot", [1]).meta.exitCode,
     ).toEqual(code);
@@ -143,7 +141,7 @@ get fun `test deploy depth 20 builds the empty tree from code`() {
 
     val empty = initialRoot(MERKLE20_BIN, 20, 30);
     expect(pool.getDenomination()).toEqual(DENOMINATION);
-    expect(pool.getDepositFee()).toEqual(DEPOSIT_FEE);
+    expect(pool.getDepositValue() > DENOMINATION).toBeTrue();
     expect(pool.getRoot()).toEqual(empty);
     expect(pool.getNextIndex()).toEqual(0);
     expect(pool.isKnownRoot(empty)).toBeTrue();
@@ -164,9 +162,6 @@ get fun `test address depends on every parameter`() {
     val base = Pool.fromStorage(params(20, 30, 4)).address;
     var other = params(20, 30, 4);
     other.denomination = DENOMINATION + 1;
-    expect(Pool.fromStorage(other).address == base).toBeFalse();
-    other = params(20, 30, 4);
-    other.depositFee = DEPOSIT_FEE + 1;
     expect(Pool.fromStorage(other).address == base).toBeFalse();
     expect(Pool.fromStorage(params(19, 30, 4)).address == base).toBeFalse();
     expect(Pool.fromStorage(params(20, 29, 4)).address == base).toBeFalse();
@@ -223,8 +218,16 @@ get fun `test deploy with denomination 0 fails`() {
 }
 
 get fun `test max depth and history are accepted`() {
-    val pool = deployPool(MERKLE_MAX_DEPTH, 255, MERKLE_MAX_DEPTH);
+    val pool = deployPool(MERKLE_MAX_DEPTH, 255, 4);
     expect(pool.getNextIndex()).toEqual(0);
+}
+
+get fun `test more than 4 levels per step fail: one step would exceed the gas bound`() {
+    // DV6 (spec §30): depositValue prices each step at INSERT_STEP_GAS, which 5 levels exceed.
+    expectBadParamsForever(Pool.fromStorage(params(20, 30, 5)));
+    expectBadParamsForever(Pool.fromStorage(params(MERKLE_MAX_DEPTH, 30, MERKLE_MAX_DEPTH)));
+    val ok = deployPool(4, 5, 4);
+    expect(ok.getNextIndex()).toEqual(0);
 }
 
 // ------------------------------------------------------- P4: deploy without a valid Init

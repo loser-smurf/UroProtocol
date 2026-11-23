@@ -12,16 +12,19 @@ import "@wrappers/Pool.gen"
 const DEPLOYER = "deployer-v5"
 const TESTNET_GLOBAL_ID = -3
 
-/// Testnet parameters: 1 TON denomination so a test cycle fits the faucet's 2 TON; the rest
-/// as in spec §10 (depth 20 matches the INSECURE verification key).
-const DENOMINATION = 1000000000 // 1 TON
-const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10
+/// Denominations of the canonical pools (spec §30): 1, 10, 50 and 100 TON. The rest of the
+/// parameters as in spec §10 (depth 20 matches the INSECURE verification key).
+fun isPoolDenomination(denomination: int): bool {
+    return denomination == 1000000000 || denomination == 10000000000 ||
+        denomination == 50000000000 ||
+        denomination == 100000000000;
+}
 
-/// The canonical testnet pool v2 (`kQCd6Nadh4nfnspAwGFLHvCKVWq1wFe__Oo_aNh52LWeO4i_`, spec §26).
-fun testnetPool(): Pool {
+/// The canonical testnet pool v2.1 of `denomination` (fails for any other amount).
+fun testnetPool(denomination: int): Pool {
+    expect(isPoolDenomination(denomination)).toBeTrue();
     return Pool.fromStorage({
-        denomination: DENOMINATION,
-        depositFee: DEPOSIT_FEE,
+        denomination,
         depth: 20,
         historySize: 30,
         levelsPerStep: 4,

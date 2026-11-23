@@ -2,10 +2,11 @@
 // "deployer-v5" (step 9.7). TESTNET ONLY. The CLI prints a ton://transfer link for wallet
 // apps; this is the same message for a wallet kept by Acton.
 //
-//   acton script scripts/send_to_pool.tolk <amount nanoton> <body BOC hex>
-//   acton script scripts/send_to_pool.tolk --net testnet <amount nanoton> <body BOC hex>
+//   acton script scripts/send_to_pool.tolk <denomination> <amount nanoton> <body BOC hex>
+//   acton script scripts/send_to_pool.tolk --net testnet <denomination> <amount> <body BOC hex>
 //
-// Only to the canonical testnet pool, only on testnet, at most 1.5 TON per message. Sending
+// Only to a canonical testnet pool (spec §30), only on testnet, at most the denomination plus
+// 0.5 TON per message. Sending
 // deposit and withdraw from the same wallet links them: fine for a test, never for privacy.
 
 import "@acton/io"
@@ -16,14 +17,15 @@ import "@acton/types/big_array"
 import "@wrappers/Pool.gen"
 import "testnet_pool"
 
-const MAX_AMOUNT = 1500000000 // 1.5 TON
+/// Most a message may carry above the denomination (the CLI's bound on the deposit gas).
+const MAX_ABOVE_DENOMINATION = 500000000 // 0.5 TON
 /// Left for the wallet's own fees.
 const WALLET_FEE_RESERVE = 50000000 // 0.05 TON
 
-fun main(amount: coins, body: cell) {
-    val pool = testnetPool();
+fun main(denomination: coins, amount: coins, body: cell) {
+    val pool = testnetPool(denomination);
     val broadcasting = requireTestnet();
-    expect(amount > 0 && amount <= MAX_AMOUNT).toBeTrue();
+    expect(amount > 0 && amount <= denomination + MAX_ABOVE_DENOMINATION).toBeTrue();
     if (broadcasting) {
         expect(scripts.isContractDeployed(pool.address)).toBeTrue();
     } else {

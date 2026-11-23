@@ -276,3 +276,11 @@ The delay itself (33 min on testnet) came from the network's queue. The pool can
 - Deposit time and depositor in a snapshot cannot be verified, and only advisory warnings depend on them (IX5).
 - Sync timing (IX8), the bridge (FE7) and the relayer (RL11) see IP and timing. The client warns on screen, recommends Tor or a VPN and the relayer path, and sends nothing secret.
 - A production client could sync on a schedule unrelated to withdrawals. That is a feature for later, not a doubt about the current design.
+
+## 32, 34, 35 (update 2026-11-23). Done in pool v2.1 instead of v3
+
+The owner asked for deposits of `1 TON + gas` with the gas computed up front (spec §30). That replaces the planned v3 with its fixed 0.5 TON fee:
+
+- **Deposit value at the network's prices (34, 35).** It is computed in the contract from the current config: `getDepositValue()`, exact match required. A price change before a deposit just changes the amount. A rise in the middle of an insertion stalls it without loss, and anyone can finish it (DV5, tested with a tenfold price rise).
+- **Commitment 0 is refused on chain (32)**, error 416, tested together with a mutation.
+- **Found while testing:** a pool with more than 4 levels per step would stall every deposit, because its steps exceed the gas bound. `Init` now refuses it (DV6).

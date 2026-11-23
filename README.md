@@ -6,15 +6,15 @@ A privacy pool for native TON, written from scratch. You deposit a fixed amount 
 
 ## Status (2026-11-23)
 
-| Part                    | State                                                                                                                                                     |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Contracts (Tolk, Acton) | Pool and nullifier: deposit, multi-transaction Merkle insertion, fee refund, withdraw with on-chain proof verification, payouts, bounces                  |
-| Circuit                 | Withdraw circuit, 5 320 constraints at depth 20; proof in 1.5 s in the browser (WASM, one thread)                                                         |
-| CLI `tonpool`           | Notes, deposit, sync, status, withdraw (own wallet or relayer)                                                                                            |
-| Indexer, relayer        | `tonpool-indexer` (whole-pool snapshots) and `tonpool-relayer` (checks a withdrawal like the pool, then sends it); no logs                                |
-| Web client              | Svelte 5, strict CSP, TON Connect, WASM prover in a Web Worker, reproducible build                                                                        |
-| Testnet                 | Pool v2 `kQCd6Nadh4nfnspAwGFLHvCKVWq1wFe__Oo_aNh52LWeO4i_` (1 TON, fee 0.3 TON, refunded except 0.01 TON); full cycles through the CLI and the web client |
-| Tests                   | 133 Rust, 187 Acton (emulator), Playwright privacy tests, static repository checks; `cargo audit`, `cargo deny`, `npm audit` and `gitleaks` clean         |
+| Part                    | State                                                                                                                                                                                                                                                                                                           |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contracts (Tolk, Acton) | Pool and nullifier: deposit, multi-transaction Merkle insertion, fee refund, withdraw with on-chain proof verification, payouts, bounces                                                                                                                                                                        |
+| Circuit                 | Withdraw circuit, 5 320 constraints at depth 20; proof in 1.5 s in the browser (WASM, one thread)                                                                                                                                                                                                               |
+| CLI `tonpool`           | Notes, deposit, sync, status, withdraw (own wallet or relayer)                                                                                                                                                                                                                                                  |
+| Indexer, relayer        | `tonpool-indexer` (whole-pool snapshots) and `tonpool-relayer` (checks a withdrawal like the pool, then sends it); no logs                                                                                                                                                                                      |
+| Web client              | Svelte 5, strict CSP, TON Connect, WASM prover in a Web Worker, reproducible build                                                                                                                                                                                                                              |
+| Testnet                 | Code v2.1 (spec §30): four pools of 1, 10, 50 and 100 TON; a deposit carries the denomination plus gas at the network's prices (~0.177 TON, ~0.024 back); relayer fee 0.3 %, at least 0.05 TON. Not deployed yet; the deployed v2 (`kQCd6Nadh4…`) ran the full cycle through the web client, v1 through the CLI |
+| Tests                   | 137 Rust, 189 Acton (emulator), Playwright privacy tests, static repository checks; `cargo audit`, `cargo deny`, `npm audit` and `gitleaks` clean                                                                                                                                                               |
 
 Open items (MPC setup, phone timing, pool v3, scaling) are in [`docs/open-questions.md`](docs/open-questions.md).
 
@@ -64,14 +64,14 @@ npm run gen:nullifier-code  # nullifier code BOC and address vectors
 npm run gen:toy             # toy verifier and wrapper (INSECURE setup)
 
 cargo run -p cli --bin tonpool -- <note new | deposit | sync | status | withdraw>
-cargo run -p indexer --bin tonpool-indexer                    # 127.0.0.1:8787
-RELAYER_ADDRESS=<wallet> cargo run -p relayer --bin tonpool-relayer   # 127.0.0.1:8788, sends through Acton
+TONPOOL_DENOMINATION=<nanoton> cargo run -p indexer --bin tonpool-indexer   # one pool, 127.0.0.1:8787
+RELAYER_ADDRESS=<wallet> TONPOOL_DENOMINATION=<nanoton> cargo run -p relayer --bin tonpool-relayer   # one pool, 127.0.0.1:8788
 
 npm run build:app && npm run serve:app   # web client on 127.0.0.1:4173 (app/dist only)
 npm run test:app                         # Playwright, mocked chain
 npm run check:app-repro                  # rebuild HEAD in a fresh worktree, compare SHA256SUMS
 
-acton script scripts/deploy_pool.tolk --net testnet      # testnet deploy
+acton script scripts/deploy_pool.tolk --net testnet <denomination>   # one pool: 1000000000, 10000000000, 50000000000, 100000000000
 acton script scripts/testnet_config.tolk --net testnet   # read-only: testnet prices vs the emulator
 ```
 

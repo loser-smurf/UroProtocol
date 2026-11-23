@@ -6,6 +6,9 @@ pub use poolsync::pool::*;
 use crate::CliError;
 use crate::chain::Chain;
 
+/// Largest gas and storage part of a deposit a client accepts (about 3× today's 0.16 TON).
+pub const MAX_DEPOSIT_GAS: u128 = 500_000_000;
+
 /// A pool that passed [`verify_pool`].
 #[derive(Clone, Copy, Debug)]
 pub struct PoolInfo {
@@ -13,8 +16,8 @@ pub struct PoolInfo {
     pub address: TonAddress,
     /// Nanoton per deposit and withdrawal.
     pub denomination: u128,
-    /// Nanoton added to each deposit.
-    pub deposit_fee: u128,
+    /// Exactly what a deposit must carry right now (`getDepositValue`, spec §30).
+    pub deposit_value: u128,
 }
 
 /// Reads the pool's amounts and checks that its address is the canonical one for them.
@@ -27,12 +30,17 @@ pub fn verify_pool(chain: &dyn Chain, address: &TonAddress) -> Result<PoolInfo, 
         }
     };
     let denomination = one("getDenomination")?;
-    let deposit_fee = one("getDepositFee")?;
-    if canonical_address(denomination, deposit_fee) != *address {
+    if !DENOMINATIONS.contains(&denomination) || canonical_address(denomination) != *address {
         return Err(CliError::new(
             "this is not a pool this client accepts: its address does not match the embedded pool code \
              and parameters (other code, other parameters, or a planted tree)",
         ));
     }
-    Ok(PoolInfo { address: *address, denomination, deposit_fee })
+    let deposit_value = one("getDepositValue")?;
+    // The contract computes it from the network's prices; an API that answers more than
+    // denomination + MAX_DEPOSIT_GAS is lying or the prices are absurd: refuse (fail closed).
+    if deposit_value <= denomination || deposit_value - denomination > MAX_DEPOSIT_GAS {
+        return Err(CliError::new("the pool's deposit value is outside the expected range"));
+    }
+    Ok(PoolInfo { address: *address, denomination, deposit_value })
 }

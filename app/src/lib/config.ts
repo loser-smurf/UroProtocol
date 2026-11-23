@@ -1,16 +1,21 @@
-// Pools this client offers (12.3: choice of denomination). Each one is accepted only at the
-// address computed in WASM from the embedded pool code and these parameters (FE5).
+// Pools this client offers (12.3, spec §30: 1, 10, 50 and 100 TON). Each one is accepted only
+// at the address computed in WASM from the embedded pool code and its denomination (FE5).
 import { TONCENTER } from '../../csp.config.ts';
 
 export interface PoolChoice {
     /** Nanoton per deposit and withdrawal. */
     denomination: string;
-    /** Nanoton added to each deposit (gas + storage share; the unspent part comes back). */
-    depositFee: string;
     label: string;
 }
 
-export const POOLS: PoolChoice[] = [{ denomination: '1000000000', depositFee: '300000000', label: '1 TON' }];
+export const POOLS: PoolChoice[] = [
+    { denomination: '1000000000', label: '1 TON' },
+    { denomination: '10000000000', label: '10 TON' },
+    { denomination: '50000000000', label: '50 TON' },
+    { denomination: '100000000000', label: '100 TON' },
+];
+/** Largest gas and storage part of a deposit the client accepts (same bound as the CLI). */
+export const MAX_DEPOSIT_GAS = 500_000_000n;
 
 export const TONCENTER_API = `${TONCENTER}/api/v2`;
 export const INDEXER_URL: string = __INDEXER__;

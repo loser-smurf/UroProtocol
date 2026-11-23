@@ -130,7 +130,7 @@
         relayerError = '';
         if (route !== 'wallet' && synced) {
             try {
-                relayerTerms = await terms(route, synced.pool, synced.denomination);
+                relayerTerms = await terms(route, synced.pool, synced.relayerFee);
             } catch (err) {
                 relayerError = err instanceof Error ? err.message : String(err);
             }

@@ -168,8 +168,8 @@ fun Pool.getDenomination(self): coins {
     return net.runGetMethod(self.address, "getDenomination");
 }
 
-fun Pool.getDepositFee(self): coins {
-    return net.runGetMethod(self.address, "getDepositFee");
+fun Pool.getDepositValue(self): int {
+    return net.runGetMethod(self.address, "getDepositValue");
 }
 
 fun Pool.getRoot(self): int {

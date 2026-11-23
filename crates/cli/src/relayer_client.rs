@@ -67,6 +67,18 @@ pub fn terms(url: &str) -> Result<RelayerTerms, CliError> {
     parse_terms(&text)
 }
 
+/// Terms usable for `pool` of `denomination`: that pool, and exactly its relayer fee (0.3 %,
+/// at least 0.05 TON, spec §30). A relayer asking more is refused (RL10).
+pub fn accept_terms(t: &RelayerTerms, pool: &TonAddress, denomination: u128) -> Result<(), CliError> {
+    if t.pool != *pool {
+        return Err(CliError::new("this relayer serves another pool"));
+    }
+    if t.fee != crate::pool::relayer_fee(denomination) {
+        return Err(CliError::new("this relayer's fee is not this pool's relayer fee"));
+    }
+    Ok(())
+}
+
 /// Submits a finished `Withdraw` body. `Ok` once the relayer accepted and sent it.
 pub fn submit(url: &str, body_boc: &[u8]) -> Result<(), CliError> {
     let url = check_service_url(url, "--relayer")?;

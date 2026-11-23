@@ -108,14 +108,14 @@ fun loadE2e(): E2e {
     };
 }
 
-fun depositAll(pool: Pool, denomination: int, commitments: array<int>) {
+fun depositAll(pool: Pool, commitments: array<int>) {
     val depositor = testing.treasury("depositor").address;
     var i = 0;
     while (i < commitments.size()) {
         val res = pool.sendDeposit(
             depositor,
             commitments.get(i),
-            { value: denomination + DEPOSIT_FEE, bounce: true },
+            { value: pool.getDepositValue(), bounce: true },
         );
         expect(res).toHaveSuccessfulTx({ to: pool.address });
         i += 1;
@@ -127,7 +127,7 @@ fun e2ePool(denomination: int): (Pool, E2e) {
     useTestnet();
     val v = loadE2e();
     val pool = deployPool(poolParams(denomination));
-    depositAll(pool, denomination, v.commitments);
+    depositAll(pool, v.commitments);
     expect(pool.getNextIndex()).toEqual(v.commitments.size());
     return (pool, v);
 }
@@ -140,7 +140,7 @@ fun depositMore(pool: Pool, count: int) {
         more.push(0xe2e000 + i);
         i += 1;
     }
-    depositAll(pool, DENOMINATION, more);
+    depositAll(pool, more);
 }
 
 fun withdrawFrom(pool: Pool, sender: address, c: ProofCase, value: int): SendResultList {
@@ -305,9 +305,9 @@ get fun `test another known root with this proof is rejected`() {
         first.push(v.commitments.get(i));
         i += 1;
     }
-    depositAll(pool, DENOMINATION, first);
+    depositAll(pool, first);
     val olderRoot = pool.getRoot();
-    depositAll(pool, DENOMINATION, [v.commitments.get(v.commitments.size() - 1)]);
+    depositAll(pool, [v.commitments.get(v.commitments.size() - 1)]);
     expect(pool.getRoot()).toEqual(v.root);
     expect(pool.isKnownRoot(olderRoot)).toBeTrue();
     var c = v.proofs.get(E2E_VALID);
@@ -332,7 +332,7 @@ get fun `test proof for another pool fails here and pays out only there`() {
     // On the 20 TON pool it is the genuine proof.
     val other = deployPool(poolParams(OTHER_DENOMINATION));
     expect(other.address == v.otherPool).toBeTrue();
-    depositAll(other, OTHER_DENOMINATION, v.commitments);
+    depositAll(other, v.commitments);
     expect(other.getRoot()).toEqual(v.root);
     val res = withdrawFrom(other, testing.treasury("relayer-wallet").address, c, WITHDRAW_VALUE);
     expect(res).toHaveTx({ from: other.address, to: c.recipient, value: OTHER_DENOMINATION -

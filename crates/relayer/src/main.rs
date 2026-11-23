@@ -13,14 +13,12 @@ use std::sync::Arc;
 
 use ark_bls12_381::Fr;
 use cli::chain::{Chain, Toncenter};
-use cli::pool::canonical_address;
+use cli::pool::{DENOMINATIONS, canonical_address, parse_denomination, relayer_fee};
 use common::field::to_be_bytes;
 use common::note::TonAddress;
 use common::ton_address::parse_address;
 use relayer::{ChainView, Relayer, Sender};
 
-const DENOMINATION: u128 = 1_000_000_000;
-const DEPOSIT_FEE: u128 = 300_000_000;
 const PROVING_KEY: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/withdraw_pk.bin");
 const MAX_CHECKS: usize = 4;
 
@@ -59,9 +57,11 @@ impl ChainView for Live {
     }
 }
 
-/// Sends through Acton from the repository root (the script accepts only the canonical pool
-/// and at most 1.5 TON).
-struct ActonSender;
+/// Sends through Acton from the repository root (the script accepts only a canonical pool and
+/// at most its denomination plus 0.5 TON).
+struct ActonSender {
+    denomination: u128,
+}
 
 impl Sender for ActonSender {
     fn send(&self, amount: u128, body_boc: &[u8]) -> Result<(), String> {
@@ -69,7 +69,15 @@ impl Sender for ActonSender {
         let home = std::env::var("HOME").unwrap_or_default();
         let path = format!("{home}/.acton/bin:{}", std::env::var("PATH").unwrap_or_default());
         let out = Command::new("acton")
-            .args(["script", "scripts/send_to_pool.tolk", "--net", "testnet", &amount.to_string(), &hex])
+            .args([
+                "script",
+                "scripts/send_to_pool.tolk",
+                "--net",
+                "testnet",
+                &self.denomination.to_string(),
+                &amount.to_string(),
+                &hex,
+            ])
             .env("PATH", path)
             .output()
             .map_err(|_| "acton did not start".to_string())?;
@@ -92,13 +100,25 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let pool = canonical_address(DENOMINATION, DEPOSIT_FEE);
+    // One relayer process per pool (spec §30); default the 1 TON pool.
+    let Some(denomination) = parse_denomination(&setting("TONPOOL_DENOMINATION").unwrap_or("1000000000".into())) else {
+        eprintln!("error: TONPOOL_DENOMINATION must be one of {DENOMINATIONS:?} (nanoton)");
+        return ExitCode::FAILURE;
+    };
+    let pool = canonical_address(denomination);
     let chain = Toncenter::new(
         setting("TONCENTER_API_V2").unwrap_or_else(|| "https://testnet.toncenter.com/api/v2".into()),
         setting("TONCENTER_TESTNET_API_KEY"),
     );
-    let relayer =
-        Arc::new(Relayer::new(pool, address, key, Box::new(Live { chain, pool }), Box::new(ActonSender), MAX_CHECKS));
+    let relayer = Arc::new(Relayer::new(
+        pool,
+        address,
+        relayer_fee(denomination),
+        key,
+        Box::new(Live { chain, pool }),
+        Box::new(ActonSender { denomination }),
+        MAX_CHECKS,
+    ));
     let bind = setting("RELAYER_BIND").unwrap_or_else(|| "127.0.0.1:8788".into());
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_io().build() {
         Ok(r) => r,

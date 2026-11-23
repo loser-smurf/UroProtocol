@@ -124,16 +124,16 @@ pub fn deposit(chain: &dyn Chain, note: &Path) -> Result<String, CliError> {
             "this note is already deposited: depositing it again would lock the second payment forever",
         ));
     }
-    let amount = info.denomination + info.deposit_fee;
+    let amount = info.deposit_value;
     let boc = serialize_boc(&deposit_body(&commitment));
     Ok(format!(
-        "{INSECURE}\n\nDeposit exactly {} TON ({} denomination + {} fee) to the pool {}.\n\
+        "{INSECURE}\n\nDeposit exactly {} TON ({} denomination + {} gas at the current prices; what is not spent comes back) to the pool {}.\n\
          Any other amount is rejected and returned minus gas.\n\n\
          Open in your wallet:\n{}\n\nOr send this body (base64 BOC) with exactly {amount} nanoton:\n{}\n\n\
          Current anonymity set: {} deposits. Withdraw later, to a new address, not the one you deposit from.\n",
         ton(amount),
         ton(info.denomination),
-        ton(info.deposit_fee),
+        ton(info.deposit_value - info.denomination),
         to_friendly(&info.address, true, true),
         transfer_link(&info.address, amount, &boc),
         base64_encode(&boc, false),
@@ -246,12 +246,7 @@ pub fn withdraw(
     let terms = match relayer {
         Some(url) => {
             let t = crate::relayer_client::terms(url)?;
-            if t.pool != info.address {
-                return Err(CliError::new("this relayer serves another pool"));
-            }
-            if t.fee > info.denomination {
-                return Err(CliError::new("this relayer's fee is larger than the denomination"));
-            }
+            crate::relayer_client::accept_terms(&t, &info.address, info.denomination)?;
             Some((url, t))
         }
         None => None,

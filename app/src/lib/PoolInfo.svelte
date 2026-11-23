@@ -12,7 +12,10 @@
     <div><span class="muted">Pool</span> <span class="mono">{synced.poolFriendly}</span></div>
     <div class="grid">
         <div><span class="muted">Denomination</span><br /><strong>{tonAmount(synced.denomination)} TON</strong></div>
-        <div><span class="muted">Deposit fee</span><br />{tonAmount(synced.depositFee)} TON (unspent part refunded)</div>
+        <div>
+            <span class="muted">Deposit now</span><br />{tonAmount(synced.depositValue)} TON (gas at today's prices; unspent part refunded)
+        </div>
+        <div><span class="muted">Relayer fee</span><br />{tonAmount(synced.relayerFee)} TON</div>
         <div><span class="muted">Deposits</span><br /><strong data-testid="pool-deposits">{synced.checked.deposits}</strong></div>
         <div><span class="muted">Withdrawn</span><br />{synced.checked.withdrawn}</div>
         <div><span class="muted">Inserted</span><br />{synced.checked.completed}{synced.checked.complete ? '' : ' (one in progress)'}</div>

@@ -14,7 +14,7 @@ tonpool — UroProtocol client. TESTNET ONLY, INSECURE setup.
   tonpool deposit  --note <file>
   tonpool sync     --pool <address>
   tonpool status   --note <file>
-  tonpool withdraw --note <file> --recipient <address> [--body-out <file>]
+  tonpool withdraw --note <file> --recipient <address> [--relayer <url>] [--body-out <file>]
 
 Environment (or the same lines in ./.env): TONCENTER_TESTNET_API_KEY, optional
 TONCENTER_API_V2 (default https://testnet.toncenter.com/api/v2), optional

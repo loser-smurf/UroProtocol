@@ -41,13 +41,8 @@ use export_util::{addr, fr_bytes, hex, point_bytes, push_addr, raw};
 const DEPTH: usize = 20;
 
 /// The canonical test pool (same as `withdraw-export`, spec §10).
-const POOL: PoolParams = PoolParams {
-    denomination: 10_000_000_000,
-    deposit_fee: 300_000_000,
-    depth: DEPTH as u8,
-    history_size: 30,
-    levels_per_step: 4,
-};
+const POOL: PoolParams =
+    PoolParams { denomination: 10_000_000_000, depth: DEPTH as u8, history_size: 30, levels_per_step: 4 };
 
 /// The "other pool" of kind 1: same code and parameters, another denomination.
 const OTHER_DENOMINATION: u128 = 20_000_000_000;

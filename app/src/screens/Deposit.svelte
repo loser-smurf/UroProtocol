@@ -31,7 +31,8 @@
     let connected = $state(connector.connected);
     const abort = new AbortController();
 
-    const amount = $derived((BigInt(choice.denomination) + BigInt(choice.depositFee)).toString());
+    // Read from the pool at the last sync (spec §30); deposit() re-syncs before sending.
+    const amount = $derived(valueOf(synced));
     const waitedMin = $derived(sent ? Math.floor((now - sentAt) / 60000) : 0);
 
     onMount(() => {
@@ -44,6 +45,10 @@
         };
     });
     onDestroy(() => abort.abort());
+
+    function valueOf(s: Synced | null): string {
+        return s ? s.depositValue : '0';
+    }
 
     async function refresh() {
         syncing = true;
@@ -185,7 +190,8 @@
     {#if synced && !sent}
         <p>
             The wallet sends exactly <strong data-testid="deposit-amount">{tonAmount(amount)} TON</strong>: {choice.label}
-            plus {tonAmount(choice.depositFee)} TON for the tree insertion. About 0.15 TON of it comes back a few seconds
+            plus {tonAmount((BigInt(amount) - BigInt(choice.denomination)).toString())} TON for the tree insertion at
+            today's gas prices. About 0.02 TON of it comes back a few seconds
             later.
         </p>
         {#if !current}

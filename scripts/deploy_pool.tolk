@@ -1,8 +1,10 @@
-// Deploys the testnet pool (step 9.7). TESTNET ONLY: the verifier uses the INSECURE fixed-seed
+// Deploys one testnet pool v2.1 (steps 9.7, spec §30). TESTNET ONLY: the verifier uses the INSECURE fixed-seed
 // setup, so anyone who has run the test generator can forge proofs. Never send real value.
 //
-//   acton script scripts/deploy_pool.tolk                 # emulation, nothing is sent
-//   acton script scripts/deploy_pool.tolk --net testnet   # real deploy from wallet "deployer-v5"
+//   acton script scripts/deploy_pool.tolk <denomination>                # emulation, nothing sent
+//   acton script scripts/deploy_pool.tolk --net testnet <denomination>  # deploy from "deployer-v5"
+//
+// <denomination> in nanoton: 1000000000, 10000000000, 50000000000 or 100000000000.
 //
 // The pool's address is fixed by its code and parameters (no admin, no owner): deploying twice
 // is impossible, and anyone can recompute the address. Checks before sending: the network is
@@ -20,13 +22,13 @@ import "testnet_pool"
 /// Initial balance: pays storage (about 0.0103 TON a year, spec §14) for about 19 years.
 const INIT_VALUE = 200000000 // 0.2 TON
 
-fun main() {
-    val pool = testnetPool();
+fun main(denomination: coins) {
+    val pool = testnetPool(denomination);
     println("pool address: {}", pool.address);
 
     if (requireTestnet() && scripts.isContractDeployed(pool.address)) {
         println("already deployed; nothing sent");
-        printState(pool);
+        printState(pool, denomination);
         return;
     }
 
@@ -48,13 +50,17 @@ fun main() {
     // account without a tree, so the getters below would fail (spec §9).
     expect(scripts.isContractDeployed(pool.address)).toBeTrue();
     expect(pool.getNextIndex()).toEqual(0);
-    printState(pool);
+    printState(pool, denomination);
 }
 
-fun printState(pool: Pool) {
-    expect(pool.getDenomination()).toEqual(DENOMINATION);
-    expect(pool.getDepositFee()).toEqual(DEPOSIT_FEE);
-    println("denomination {}, deposit fee {}", pool.getDenomination(), pool.getDepositFee());
+fun printState(pool: Pool, denomination: int) {
+    expect(pool.getDenomination()).toEqual(denomination);
+    expect(pool.getDepositValue() > denomination).toBeTrue();
+    println(
+        "denomination {}, deposit value now {}",
+        pool.getDenomination(),
+        pool.getDepositValue(),
+    );
     println("deposits {}, root {}", pool.getNextIndex(), pool.getRoot());
     println("withdraw minimum now: {} nanoton", pool.getWithdrawMinValue());
 }

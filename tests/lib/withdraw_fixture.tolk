@@ -17,7 +17,6 @@ const MERKLE20_BIN = "crates/common/vectors/merkle_depth20.bin"
 const TESTNET_GLOBAL_ID = -3
 
 const DENOMINATION = 10000000000 // 10 TON
-const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10
 const MARK_SPENT_OP = 0x55524f4d
 /// Value the tests attach to a withdraw: comfortably above `getWithdrawMinValue()` (0.0431
 /// TON for this pool, spec §18). The minimum itself is tested in pool_gas_budget.
@@ -92,7 +91,6 @@ fun useTestnet() {
 fun poolParams(denomination: int): PoolStorage {
     return {
         denomination,
-        depositFee: DEPOSIT_FEE,
         depth: 20,
         historySize: 30,
         levelsPerStep: 4,
@@ -128,7 +126,7 @@ fun livePool(): (Pool, Fixture) {
         pool.sendDeposit(
             sender.address,
             commitment,
-            { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+            { value: pool.getDepositValue(), bounce: true },
         );
     }
     expect(pool.getNextIndex()).toEqual(8);
@@ -153,7 +151,7 @@ fun duplicatePool(): (Pool, Fixture) {
         pool.sendDeposit(
             sender.address,
             commitments.get(i),
-            { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+            { value: pool.getDepositValue(), bounce: true },
         );
         i += 1;
     }

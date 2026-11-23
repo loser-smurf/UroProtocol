@@ -41,7 +41,7 @@ enum PoolErrors {
     BadParams = 404
     /// Deposit commitment is not a canonical field element (>= r).
     CommitmentNotCanonical = 405
-    /// Deposit value is not exactly `denomination + depositFee`.
+    /// Deposit value is not exactly `depositValue()` at the network's current prices (spec §30).
     WrongDepositValue = 406
     /// Extra currencies attached; the pool takes native TON only.
     ExtraCurrenciesNotAccepted = 407
@@ -61,6 +61,8 @@ enum PoolErrors {
     NoGlobalId = 414
     /// A nullifier reply not sent by the nullifier contract of the hash it names.
     NotNullifier = 415
+    /// Deposit commitment is 0, the empty leaf: it could never be withdrawn (spec §30).
+    CommitmentIsEmptyLeaf = 416
 }
 
 // Gas budget of a whole withdrawal (spec §18): upper bounds in gas units and message sizes,
@@ -98,8 +100,6 @@ contract Pool {
 struct PoolStorage {
     /// Amount paid out per withdrawal and taken per deposit, in nanoton.
     denomination: coins
-    /// Gas and storage part a depositor adds on top of the denomination (spec #5, pending).
-    depositFee: coins
     /// Tree depth, 1..=MERKLE_MAX_DEPTH.
     depth: uint8
     /// Size of the roots history, 1..=255.
@@ -128,10 +128,30 @@ struct (0x55524f43) ContinueInsert {
     refundTo: address
 }
 
-/// Part of each deposit's `depositFee` the pool keeps for its own storage (spec §26: the pool's
-/// state costs about 0.009 TON a year, spec §10). The rest of what the insertion does not spend
-/// goes back to the depositor.
+/// Part of each deposit the pool keeps for its own storage (spec §26: the pool's state costs
+/// about 0.009 TON a year, spec §10), for the first `STORAGE_SHARE_DEPOSITS` leaves only. The
+/// rest of what the insertion does not spend goes back to the depositor.
 const DEPOSIT_STORAGE_SHARE = grams("0.01")
+/// Leaves that keep the storage share: 100 × 0.01 TON ≈ 100 years of storage (spec §30).
+const STORAGE_SHARE_DEPOSITS = 100
+
+// Deposit value (spec §30): upper bounds of the insertion, priced at the network's current
+// config. Measured in tests/pool_gas.test.tolk.
+
+/// One insertion step (hash `levelsPerStep` levels, save, send on); worst measured 447 339
+/// at 4 levels.
+const INSERT_STEP_GAS = 500000
+/// Most levels per step whose gas stays under `INSERT_STEP_GAS` (5 levels exceed it).
+const MAX_LEVELS_PER_STEP = 4
+/// `ContinueInsert` the pool sends itself: opcode + address, one cell.
+const CONTINUE_FWD_BITS = 300
+const CONTINUE_FWD_CELLS = 1
+/// Deposit log: `commitment | leafIndex`, one cell.
+const DEPOSIT_LOG_FWD_BITS = 320
+const DEPOSIT_LOG_FWD_CELLS = 1
+
+/// Value of an empty leaf of the tree (`ZERO_LEAF` in crates/common/src/merkle.rs).
+const EMPTY_LEAF = 0
 
 /// Fields bound into the proof through `extDataHash`. In a ref: the whole withdraw body does
 /// not fit one cell.
@@ -168,6 +188,7 @@ struct DepositLog {
 
 fun checkCommitment(commitment: int) {
     assert (commitment < BLS_R) throw PoolErrors.CommitmentNotCanonical;
+    assert (commitment != EMPTY_LEAF) throw PoolErrors.CommitmentIsEmptyLeaf;
 }
 
 /// Strict parse of a deposit body: opcode, exactly 256 bits of commitment, no further bits or
@@ -181,22 +202,46 @@ fun parseDeposit(body: slice): Deposit {
 
 fun checkPoolParams(st: PoolStorage) {
     assert (st.denomination > 0) throw PoolErrors.BadParams;
-    // Otherwise no message could carry a deposit and the pool would be unusable.
-    assert (st.denomination + st.depositFee <= MAX_COINS) throw PoolErrors.BadParams;
     assert (st.depth >= 1 && st.depth <= MERKLE_MAX_DEPTH) throw PoolErrors.BadParams;
     assert (st.historySize >= 1 && st.historySize <= 255) throw PoolErrors.BadParams;
     assert (st.levelsPerStep >= 1 && st.levelsPerStep <= st.depth) throw PoolErrors.BadParams;
-    // Every deposit keeps the storage share; a smaller fee could never pay a deposit (spec §26).
-    assert (st.depositFee > DEPOSIT_STORAGE_SHARE) throw PoolErrors.BadParams;
+    // A step above the gas bound would stall every deposit (spec §30, DV6).
+    assert (st.levelsPerStep <= MAX_LEVELS_PER_STEP) throw PoolErrors.BadParams;
+    // Otherwise no message could carry a deposit and the pool would be unusable.
+    assert (depositValue(st) <= MAX_COINS) throw PoolErrors.BadParams;
 }
 
-/// A deposit must carry exactly `denomination + depositFee` nanoton and nothing else. Any other
+/// What a deposit must carry right now (spec §30): the denomination, the insertion's gas and
+/// forward fees as upper bounds at the network's current prices, and the storage share. It
+/// depends only on the parameters and the config, never on the pool's state.
+fun depositValue(st: PoolStorage): int {
+    val wc = contract.getAddress().getWorkchain();
+    // ceil(depth / levelsPerStep), counted: depth is at most MERKLE_MAX_DEPTH.
+    var steps = 0;
+    var levels = 0;
+    while (levels < st.depth) {
+        steps += 1;
+        levels += st.levelsPerStep;
+    }
+    return st.denomination + steps * calculateGasFee(wc, INSERT_STEP_GAS) +
+        (steps - 1) * calculateForwardFee(wc, CONTINUE_FWD_BITS, CONTINUE_FWD_CELLS) +
+        calculateForwardFee(wc, DEPOSIT_LOG_FWD_BITS, DEPOSIT_LOG_FWD_CELLS) +
+        calculateForwardFee(wc, 0, 0) +
+        DEPOSIT_STORAGE_SHARE;
+}
+
+/// The storage share this leaf leaves in the pool: only the first `STORAGE_SHARE_DEPOSITS`.
+fun storageShareFor(leafIndex: int): coins {
+    return leafIndex < STORAGE_SHARE_DEPOSITS ? DEPOSIT_STORAGE_SHARE : 0;
+}
+
+/// A deposit must carry exactly `depositValue()` nanoton and nothing else. Any other
 /// amount is rejected (a bounceable message gets it back), never kept or partly refunded:
 /// a refund of a user-chosen excess would differ per user (fingerprint). The refund of the
 /// unspent insertion gas (spec §26) depends only on the leaf path and the network's prices.
 fun checkDepositValue(st: PoolStorage, valueCoins: coins, valueExtra: ExtraCurrenciesMap) {
     assert (valueExtra.isEmpty()) throw PoolErrors.ExtraCurrenciesNotAccepted;
-    assert (valueCoins == st.denomination + st.depositFee) throw PoolErrors.WrongDepositValue;
+    assert (valueCoins == depositValue(st)) throw PoolErrors.WrongDepositValue;
 }
 
 /// Hashes the next `levelsPerStep` levels, saves the state and sends everything above `keep`:
@@ -329,7 +374,7 @@ fun onInternalMessage(in: InMessage) {
             depositLog.send(SEND_MODE_REGULAR | SEND_MODE_BOUNCE_ON_ACTION_FAIL);
             runInsertStep(
                 mutate st,
-                balanceBeforeMessage(in.valueCoins) + st.denomination + DEPOSIT_STORAGE_SHARE,
+                balanceBeforeMessage(in.valueCoins) + st.denomination + storageShareFor(leafIndex),
                 in.senderAddress,
             );
         }
@@ -537,9 +582,10 @@ get fun getDenomination(): coins {
     return st.denomination;
 }
 
-get fun getDepositFee(): coins {
+/// Exactly what a deposit must carry right now (spec §30). Clients read it before sending.
+get fun getDepositValue(): int {
     val (st, _) = loadInitialized();
-    return st.depositFee;
+    return depositValue(st);
 }
 
 /// Latest root of the tree.

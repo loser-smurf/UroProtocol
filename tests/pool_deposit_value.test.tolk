@@ -1,7 +1,10 @@
-// Deposit value check (step 6.3): exactly denomination + depositFee nanoton and no extra
-// currencies. Runs `checkDepositValue` from contracts/pool.tolk in the test VM, plus the
-// Init-time bound that makes the exact amount representable in a message.
+// Deposit value (pool v2.1, spec §30, threat model DV1-DV4): a deposit must carry exactly
+// `depositValue()`: the denomination plus the insertion's gas and forward fees as upper bounds
+// at the network's current prices, plus the storage share. Runs `checkDepositValue` and
+// `depositValue` from contracts/pool.tolk in the test VM, plus the Init-time bound.
 
+import "@stdlib/gas-payments"
+import "@acton/emulation/config"
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
@@ -9,18 +12,25 @@ import "@contracts/pool"
 import "@wrappers/Pool.gen"
 
 const DENOMINATION = 10000000000 // 10 TON
-const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10 (depth 20)
-const EXACT = DENOMINATION + DEPOSIT_FEE
+const WRONG = 406
 
-fun storage(denomination: int, depositFee: int): PoolStorage {
+fun storage(denomination: int, depth: int, levelsPerStep: int): PoolStorage {
     return {
         denomination,
-        depositFee,
-        depth: 4,
+        depth,
         historySize: 5,
-        levelsPerStep: 4,
+        levelsPerStep,
         tree: null,
     };
+}
+
+/// The same formula written out independently of the contract's helper (spec §30).
+fun expectedValue(denomination: int, steps: int): int {
+    return denomination + steps * calculateGasFee(BASECHAIN, 500000) +
+        (steps - 1) * calculateForwardFee(BASECHAIN, 300, 1) +
+        calculateForwardFee(BASECHAIN, 320, 1) +
+        calculateForwardFee(BASECHAIN, 0, 0) +
+        grams("0.01");
 }
 
 /// Exit code of `checkDepositValue`; 0 if it returned.
@@ -37,50 +47,72 @@ fun noExtra(): ExtraCurrenciesMap {
     return [];
 }
 
-const WRONG = 406
-
-get fun `test exact amount is accepted`() {
-    expect(valueExitCode(storage(DENOMINATION, DEPOSIT_FEE), EXACT, noExtra())).toEqual(0);
+/// Scales the basechain gas price (flat and per-unit) by `factor`.
+fun scaleGasPrice(factor: int) {
+    var config = testing.getConfig();
+    var prices = config.getGasPrices(BASECHAIN);
+    prices.flatGasPrice = prices.flatGasPrice * factor;
+    prices.other.gasPrice = prices.other.gasPrice * factor;
+    config.setGasPrices(prices, BASECHAIN);
+    expect(testing.setConfig(config)).toBeTrue();
 }
 
-get fun `test one nanoton less is rejected`() {
-    expect(valueExitCode(storage(DENOMINATION, DEPOSIT_FEE), EXACT - 1, noExtra())).toEqual(WRONG);
+get fun `test the value is the spec formula: five steps at depth 20, about 1.16 TON per TON`() {
+    val st = storage(grams("1"), 20, 4);
+    val v = depositValue(st);
+    expect(v).toEqual(expectedValue(grams("1"), 5));
+    // Today's prices: the gas and storage part is about 0.16 TON (spec §30).
+    expect(v - grams("1") > grams("0.14")).toBeTrue();
+    expect(v - grams("1") < grams("0.18")).toBeTrue();
 }
 
-get fun `test one nanoton more is rejected`() {
-    expect(valueExitCode(storage(DENOMINATION, DEPOSIT_FEE), EXACT + 1, noExtra())).toEqual(WRONG);
+get fun `test steps are rounded up`() {
+    expect(depositValue(storage(DENOMINATION, 4, 4))).toEqual(expectedValue(DENOMINATION, 1));
+    expect(depositValue(storage(DENOMINATION, 20, 3))).toEqual(expectedValue(DENOMINATION, 7));
+    expect(depositValue(storage(DENOMINATION, 20, 20))).toEqual(expectedValue(DENOMINATION, 1));
 }
 
-get fun `test zero is rejected`() {
-    expect(valueExitCode(storage(DENOMINATION, DEPOSIT_FEE), 0, noExtra())).toEqual(WRONG);
-}
-
-get fun `test denomination alone or fee alone is rejected`() {
-    val st = storage(DENOMINATION, DEPOSIT_FEE);
+get fun `test exactly the value is accepted, one nanoton off is not`() {
+    // DV1, DV2.
+    val st = storage(DENOMINATION, 20, 4);
+    val exact = depositValue(st);
+    expect(valueExitCode(st, exact, noExtra())).toEqual(0);
+    expect(valueExitCode(st, exact - 1, noExtra())).toEqual(WRONG);
+    expect(valueExitCode(st, exact + 1, noExtra())).toEqual(WRONG);
+    expect(valueExitCode(st, 0, noExtra())).toEqual(WRONG);
     expect(valueExitCode(st, DENOMINATION, noExtra())).toEqual(WRONG);
-    expect(valueExitCode(st, DEPOSIT_FEE, noExtra())).toEqual(WRONG);
-    expect(valueExitCode(st, 2 * EXACT, noExtra())).toEqual(WRONG);
+    expect(valueExitCode(st, 2 * exact, noExtra())).toEqual(WRONG);
+}
+
+get fun `test the gas part does not depend on the denomination`() {
+    // DV3: only the parameters and the network's prices; every pool of one depth pays the
+    // same gas part.
+    val a = depositValue(storage(grams("1"), 20, 4)) - grams("1");
+    val b = depositValue(storage(grams("100"), 20, 4)) - grams("100");
+    expect(a).toEqual(b);
+}
+
+get fun `test the value follows the gas price, and the old value is then refused`() {
+    // DV1: a deposit priced before a price change bounces; one priced after it passes.
+    val st = storage(DENOMINATION, 20, 4);
+    val before = depositValue(st);
+    scaleGasPrice(2);
+    val after = depositValue(st);
+    expect(after > before).toBeTrue();
+    expect(
+        after - DENOMINATION < 2 * (before - DENOMINATION),
+    ).toBeTrue(); // forward fees did not double
+    expect(valueExitCode(st, before, noExtra())).toEqual(WRONG);
+    expect(valueExitCode(st, after, noExtra())).toEqual(0);
 }
 
 get fun `test extra currencies are rejected even with the exact amount`() {
+    val st = storage(DENOMINATION, 20, 4);
     var extra = noExtra();
     extra.set(100, 1);
-    expect(valueExitCode(storage(DENOMINATION, DEPOSIT_FEE), EXACT, extra)).toEqual(
+    expect(valueExitCode(st, depositValue(st), extra)).toEqual(
         PoolErrors.ExtraCurrenciesNotAccepted as int,
     );
-}
-
-get fun `test zero fee pool takes exactly the denomination`() {
-    val st = storage(DENOMINATION, 0);
-    expect(valueExitCode(st, DENOMINATION, noExtra())).toEqual(0);
-    expect(valueExitCode(st, DENOMINATION + 1, noExtra())).toEqual(WRONG);
-}
-
-get fun `test largest representable amount is accepted`() {
-    val maxCoins = (1 << 120) - 1;
-    val st = storage(maxCoins - 5, 5);
-    expect(valueExitCode(st, maxCoins, noExtra())).toEqual(0);
-    expect(valueExitCode(st, maxCoins - 1, noExtra())).toEqual(WRONG);
 }
 
 // ------------------------------------------------------------- Init bound on the sum
@@ -96,26 +128,21 @@ fun deploy(st: PoolStorage): (Pool, SendResultList) {
     return (pool, net.send(testing.treasury("deployer").address, deployMessage));
 }
 
-get fun `test Init rejects a sum that no message can carry`() {
+get fun `test Init rejects a denomination whose deposit no message can carry`() {
     val maxCoins = (1 << 120) - 1;
-    // Sum = maxCoins + 1: not representable as a message value.
-    val (bad, badRes) = deploy(storage(maxCoins, 1));
+    val gasPart = depositValue(storage(0, 4, 4));
+    // Value = maxCoins + 1: not representable as a message value.
+    val (bad, badRes) = deploy(storage(maxCoins - gasPart + 1, 4, 4));
     expect(badRes).toHaveFailedTx({ to: bad.address, exitCode: PoolErrors.BadParams as int });
-    // Sum = maxCoins: still fine.
-    val share = grams("0.01") + 1;
-    val (good, goodRes) = deploy(storage(maxCoins - share, share));
+    // Value = maxCoins: still fine, and the getter answers exactly that.
+    val (good, goodRes) = deploy(storage(maxCoins - gasPart, 4, 4));
     expect(goodRes).toHaveSuccessfulDeploy({ to: good.address });
-    expect(good.getDenomination()).toEqual(maxCoins - share);
+    expect(good.getDepositValue()).toEqual(maxCoins);
 }
 
-/// spec §26: a deposit fee that cannot even cover the storage share is refused at Init.
-get fun `test Init rejects a deposit fee not above the storage share`() {
-    val (atShare, atShareRes) = deploy(storage(grams("1"), grams("0.01")));
-    expect(
-        atShareRes,
-    ).toHaveFailedTx({ to: atShare.address, exitCode: PoolErrors.BadParams as int });
-    val (zero, zeroRes) = deploy(storage(grams("1"), 0));
-    expect(zeroRes).toHaveFailedTx({ to: zero.address, exitCode: PoolErrors.BadParams as int });
-    val (ok, okRes) = deploy(storage(grams("1"), grams("0.01") + 1));
-    expect(okRes).toHaveSuccessfulDeploy({ to: ok.address });
+get fun `test the getter answers what the check accepts`() {
+    // DV2 on a deployed pool: the getter and the deposit check are the same function.
+    val (pool, res) = deploy(storage(DENOMINATION, 20, 4));
+    expect(res).toHaveSuccessfulDeploy({ to: pool.address });
+    expect(pool.getDepositValue()).toEqual(depositValue(storage(DENOMINATION, 20, 4)));
 }

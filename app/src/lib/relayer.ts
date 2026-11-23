@@ -11,8 +11,9 @@ export interface Terms {
 
 const FETCH: RequestInit = { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error' };
 
-/** `GET /v1/info`, accepted only for this pool on testnet with a fee within the denomination. */
-export async function terms(url: string, poolRaw: string, denomination: string): Promise<Terms> {
+/** `GET /v1/info`, accepted only for this pool on testnet with exactly the pool's relayer fee
+ * (0.3 %, at least 0.05 TON, spec §30): a relayer asking more is refused, not shown. */
+export async function terms(url: string, poolRaw: string, relayerFee: string): Promise<Terms> {
     const resp = await fetch(`${url}/v1/info`, { ...FETCH, signal: AbortSignal.timeout(12_000) });
     if (!resp.ok) throw new Error(`relayer answered HTTP ${resp.status}`);
     const v = (await resp.json()) as Record<string, unknown>;
@@ -27,7 +28,7 @@ export async function terms(url: string, poolRaw: string, denomination: string):
     }
     const pool = await prover.json<{ raw: string }>('addressInfo', [v.pool]);
     if (pool.raw !== poolRaw) throw new Error('this relayer serves another pool');
-    if (BigInt(v.fee) > BigInt(denomination)) throw new Error("the relayer's fee is larger than the denomination");
+    if (v.fee !== relayerFee) throw new Error("the relayer's fee is not this pool's relayer fee");
     const rel = await prover.json<{ raw: string; nonBounceable: string }>('addressInfo', [v.relayer]);
     return { url, relayer: rel.raw, relayerFriendly: rel.nonBounceable, fee: v.fee };
 }

@@ -5,6 +5,7 @@
 import "@stdlib/gas-payments"
 import "@acton/fs"
 import "@acton/io"
+import "@acton/emulation/config"
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
@@ -21,16 +22,14 @@ const MERKLE4_BIN = "crates/common/vectors/merkle_depth4.bin"
 const MERKLE20_BIN = "crates/common/vectors/merkle_depth20.bin"
 
 const DENOMINATION = 10000000000 // 10 TON
-const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10 (depth 20)
 /// Kept by the pool per deposit (`DEPOSIT_STORAGE_SHARE`, spec §26).
 const STORAGE_SHARE = 10000000
 /// Each step must stay under half of the 1M transaction gas limit (spec.md #2).
 const MAX_STEP_GAS = 500000
 
-fun deployPool(depth: int, historySize: int, levelsPerStep: int, depositFee: int): Pool {
+fun deployPool(depth: int, historySize: int, levelsPerStep: int): Pool {
     val pool = Pool.fromStorage({
         denomination: DENOMINATION,
-        depositFee,
         depth,
         historySize,
         levelsPerStep,
@@ -92,7 +91,7 @@ fun stepStats(res: SendResultList): (int, int, int) {
 /// Rust root, nextIndex advanced, the last `historySize` roots are known, and the pool kept at
 /// least the denomination. Returns the pool and the largest step gas.
 fun replay(file: string, depth: int, historySize: int, levelsPerStep: int): (Pool, int) {
-    val pool = deployPool(depth, historySize, levelsPerStep, DEPOSIT_FEE);
+    val pool = deployPool(depth, historySize, levelsPerStep);
     val (vectors, header) = openVectors(file, depth, historySize);
     var s = vectors;
     expect(pool.getRoot()).toEqual(header.initialRoot);
@@ -104,7 +103,7 @@ fun replay(file: string, depth: int, historySize: int, levelsPerStep: int): (Poo
     while (i < header.count) {
         val (commitment, rootAfter) = loadMerkleDeposit(mutate s, depth);
         val before = balance(pool);
-        val res = deposit(pool, sender.address, commitment, DENOMINATION + DEPOSIT_FEE);
+        val res = deposit(pool, sender.address, commitment, pool.getDepositValue());
         expect(res).toHaveSuccessfulTx<Deposit>({ from: sender.address, to: pool.address });
         // Only the unspent fee leaves the pool: one non-bounceable refund to the depositor.
         expectOneRefund(res, pool.address, sender.address);
@@ -142,7 +141,7 @@ get fun `test depth 4 all 16 deposits match Rust roots in one step each`() {
     // The 17th deposit: tree full, rejected and bounced, nothing changes.
     val sender = testing.treasury("sender");
     val before = dataHash(pool.address);
-    val res = deposit(pool, sender.address, 1, DENOMINATION + DEPOSIT_FEE);
+    val res = deposit(pool, sender.address, 1, pool.getDepositValue());
     expect(res).toHaveFailedTx({ to: pool.address, exitCode: MerkleErrors.TreeFull as int });
     expect(res).toHaveTx({ from: pool.address, to: sender.address, bounced: true });
     expect(dataHash(pool.address)).toEqual(before);
@@ -172,7 +171,7 @@ get fun `test depth 20 first 8 deposits match Rust roots over 5 transactions`() 
 // ------------------------------------------------------------ rejections at message level
 
 fun livePool(): Pool {
-    return deployPool(20, 30, 4, DEPOSIT_FEE);
+    return deployPool(20, 30, 4);
 }
 
 /// A deposit that must fail with `exitCode`, bounce, and change nothing.
@@ -193,7 +192,7 @@ fun depositBody(commitment: int): cell {
 
 get fun `test deposit with wrong value is rejected at message level`() {
     val pool = livePool();
-    val exact = DENOMINATION + DEPOSIT_FEE;
+    val exact = pool.getDepositValue();
     val code = PoolErrors.WrongDepositValue as int;
     expectRejected(pool, depositBody(1), exact - 1, code);
     expectRejected(pool, depositBody(1), exact + 1, code);
@@ -206,7 +205,7 @@ get fun `test deposit with commitment r is rejected at message level`() {
     expectRejected(
         pool,
         depositBody(BLS_R),
-        DENOMINATION + DEPOSIT_FEE,
+        pool.getDepositValue(),
         PoolErrors.CommitmentNotCanonical as int,
     );
 }
@@ -222,7 +221,7 @@ get fun `test deposit with an extra ref is rejected at message level`() {
     val res = pool.sendAny(
         sender.address,
         body,
-        { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+        { value: pool.getDepositValue(), bounce: true },
     );
     expect(res).toHaveFailedTx({ to: pool.address, exitCode: fun(c: int32) {
             return c != 0;
@@ -233,7 +232,6 @@ get fun `test deposit with an extra ref is rejected at message level`() {
 get fun `test deposit before Init is rejected`() {
     val pool = Pool.fromStorage({
         denomination: DENOMINATION,
-        depositFee: DEPOSIT_FEE,
         depth: 20,
         historySize: 30,
         levelsPerStep: 4,
@@ -242,7 +240,7 @@ get fun `test deposit before Init is rejected`() {
     // Deploy with a deposit body instead of Init.
     val deployMessage = createMessage({
         bounce: true,
-        value: DENOMINATION + DEPOSIT_FEE,
+        value: grams("10.2"), // no getter before Init
         dest: { workchain: BASECHAIN, stateInit: pool.stateInit! },
         body: Deposit { commitment: 1 },
     });
@@ -271,47 +269,71 @@ get fun `test ContinueInsert with nothing pending is rejected`() {
 
 // --------------------------------------------- gas is paid by the message, not the pool (S1)
 
-get fun `test fee too small for one step fails and the pool pays nothing`() {
-    // 1 nanoton above the storage share: the step's gas would have to come from pooled funds.
-    val pool = deployPool(4, 5, 4, STORAGE_SHARE + 1);
+/// Scales the basechain gas price (flat and per-unit) by `factor`.
+fun scaleGasPrice(factor: int) {
+    var config = testing.getConfig();
+    var prices = config.getGasPrices(BASECHAIN);
+    prices.flatGasPrice = prices.flatGasPrice * factor;
+    prices.other.gasPrice = prices.other.gasPrice * factor;
+    config.setGasPrices(prices, BASECHAIN);
+    expect(testing.setConfig(config)).toBeTrue();
+}
+
+/// Undoes `scaleGasPrice(factor)`.
+fun unscaleGasPrice(factor: int) {
+    var config = testing.getConfig();
+    var prices = config.getGasPrices(BASECHAIN);
+    prices.flatGasPrice = prices.flatGasPrice / factor;
+    prices.other.gasPrice = prices.other.gasPrice / factor;
+    config.setGasPrices(prices, BASECHAIN);
+    expect(testing.setConfig(config)).toBeTrue();
+}
+
+get fun `test a deposit priced before a gas price rise is refused and the pool pays nothing`() {
+    // S1, DV1: the client read the old getter; the price doubled before the deposit ran. The
+    // value check refuses it before any step, so no step runs on pooled funds.
+    val pool = deployPool(4, 5, 4);
     val sender = testing.treasury("sender");
+    val oldValue = pool.getDepositValue();
+    scaleGasPrice(2);
     val before = dataHash(pool.address);
     val balanceBefore = balance(pool);
-    val res = pool.sendDeposit(
-        sender.address,
-        1,
-        { value: DENOMINATION + STORAGE_SHARE + 1, bounce: true },
-    );
+    val res = pool.sendDeposit(sender.address, 1, { value: oldValue, bounce: true });
+    expect(res).toHaveFailedTx({ to: pool.address, exitCode: PoolErrors.WrongDepositValue as int });
     expect(res).toHaveTx({ from: pool.address, to: sender.address, bounced: true });
     expect(dataHash(pool.address)).toEqual(before);
     expect(pool.getNextIndex()).toEqual(0);
-    println(
-        "pool balance change after failed underfunded deposit = {}",
-        balance(pool) - balanceBefore,
-    );
     expect(balance(pool) >= balanceBefore).toBeTrue();
+    // At the new price the deposit passes.
+    pool.sendDeposit(sender.address, 1, { value: pool.getDepositValue(), bounce: true });
+    expect(pool.getNextIndex()).toEqual(1);
 }
 
-/// Fee that pays the first step but leaves too little for the next one.
-fun oneStepFee(): int {
-    return calculateGasFee(BASECHAIN, MAX_STEP_GAS) + grams("0.002") + STORAGE_SHARE;
+/// Value that pays one step but leaves too little for the next one.
+fun oneStepValue(): int {
+    return calculateGasFee(BASECHAIN, MAX_STEP_GAS) + grams("0.002");
 }
 
 get fun `test stuck insertion blocks deposits and anyone can finish it`() {
-    val fee = oneStepFee();
-    val pool = deployPool(20, 30, 4, fee);
+    val pool = deployPool(20, 30, 4);
     val (vectors, header) = openVectors(MERKLE20_BIN, 20, 30);
     var s = vectors;
     val (commitment, rootAfter) = loadMerkleDeposit(mutate s, 20);
     val sender = testing.treasury("sender");
 
     val balanceBefore = balance(pool);
-    val res = pool.sendDeposit(
+    val value = pool.getDepositValue();
+    // The gas price rises ten times while the pool's own continuation is in flight (DV5).
+    val chain = testing.createTraceIterationCursor(
         sender.address,
-        commitment,
-        { value: DENOMINATION + fee, bounce: true },
+        createMessage({ bounce: true, value, dest: pool.address, body: Deposit { commitment } }),
     );
-    expect(res).toHaveSuccessfulTx<Deposit>({ from: sender.address, to: pool.address });
+    expect(
+        chain.executeN(1),
+    ).toHaveSuccessfulTx<Deposit>({ from: sender.address, to: pool.address });
+    scaleGasPrice(10);
+    chain.executeAllRemaining();
+    unscaleGasPrice(10);
     // The self-continuation ran out of gas: no root yet, nothing leaked.
     expect(pool.getRoot()).toEqual(header.initialRoot);
     expect(pool.getNextIndex()).toEqual(0);
@@ -320,7 +342,7 @@ get fun `test stuck insertion blocks deposits and anyone can finish it`() {
     // A second deposit is refused and bounced while the first is pending.
     val other = testing.treasury("other");
     val pendingHash = dataHash(pool.address);
-    val res2 = pool.sendDeposit(other.address, 7, { value: DENOMINATION + fee, bounce: true });
+    val res2 = pool.sendDeposit(other.address, 7, { value, bounce: true });
     expect(res2).toHaveFailedTx({ to: pool.address, exitCode: MerkleErrors.InsertPending as int });
     expect(res2).toHaveTx({ from: pool.address, to: other.address, bounced: true });
     expect(dataHash(pool.address)).toEqual(pendingHash);
@@ -342,7 +364,7 @@ get fun `test stuck insertion blocks deposits and anyone can finish it`() {
     val resOne = pool.sendContinueInsert(
         stranger.address,
         stranger.address,
-        { value: fee, bounce: true },
+        { value: oneStepValue(), bounce: true },
     );
     expect(resOne).toHaveSuccessfulTx<ContinueInsert>({
         from: stranger.address,

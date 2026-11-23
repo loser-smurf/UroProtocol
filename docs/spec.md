@@ -686,3 +686,58 @@ The owner's instruction: decide every open question for security and speed first
 2. `depositFee = 0.5 TON`, about 3.5× the measured worst case (was 0.3 TON, 2.1×). Since §26 the surplus is refunded, so the margin costs nothing. It raises the gas price increase the pool survives before insertions stall.
 
 Until v3 is deployed, the code and the app stay on v2. The client already refuses commitment 0, so v2 is safe for every deposit made through our clients.
+
+## 30. Pool v2.1: deposit value at the network's prices (2026-11-23)
+
+Owner's request: a deposit should carry `1 TON + gas`, with the gas computed up front, instead of a fixed `depositFee` of 0.3 TON of which half comes back. v2.1 replaces the queued v3 (§29): instead of a larger fixed margin, the deposit value follows the network's prices.
+
+**Storage.** `depositFee` is removed: `PoolStorage = { denomination, depth, historySize, levelsPerStep, tree }`. The canonical address is `hash(code, these parameters, tree = null)`.
+
+**Deposit value.** `depositValue()` is computed in the contract from the network's current config, the same way as `withdrawMinValue` (§18):
+
+```
+steps = ceil(depth / levelsPerStep)
+depositValue = denomination
+             + steps × gasFee(INSERT_STEP_GAS)                        // bound of one step, 500 000 gas
+             + (steps − 1) × forwardFee(ContinueInsert)               // the pool's messages to itself
+             + forwardFee(deposit log) + forwardFee(refund)
+             + DEPOSIT_STORAGE_SHARE                                  // 0.01 TON
+```
+
+- `getDepositValue()` returns it. Clients read it right before sending and attach exactly that amount.
+- A `Deposit` is accepted only if its value **equals** `depositValue()` at execution. If prices changed in between, the deposit is refused and bounced, never kept or partly refunded (invariant 5).
+- The value depends only on the parameters and the network's prices, never on the pool's state, so every depositor attaches the same amount at the same time (anonymity rule "fixed shape").
+- With today's prices at depth 20 it is about 1.16 TON for a 1 TON pool; what the insertion does not spend (about 0.02 TON) comes back as in §26.
+
+**Storage share with a cap.** The pool keeps `DEPOSIT_STORAGE_SHARE` only for leaves `< STORAGE_SHARE_DEPOSITS` (100). That is 1 TON in total, about 100 years of the pool's storage (§10). For later leaves the share is refunded with the rest. The amount sent stays the same: only the refund differs, and the leaf index is public anyway.
+
+**Commitment 0** (the empty leaf) is refused with `CommitmentIsEmptyLeaf` (416), before any state is touched (question 32).
+
+**Price changes.**
+
+- _Before a deposit:_ the value follows the prices automatically, so no admin and no stalls are needed (questions 34, 35).
+- _During an insertion:_ the steps already carry the bound of 500 000 gas each, while the measured worst step is 447 339 (11 % headroom). A larger rise in the middle of one insertion stalls it. Anyone can finish it with `ContinueInsert` (§9), and the refund still goes to whoever pays.
+
+**Who can take the storage reserve.** Nobody. Only the network takes storage rent from the balance. No message moves the reserve (invariant 6).
+
+**Levels per step are at most 4.** `Init` refuses `levelsPerStep > 4`, because one step of 5 levels exceeds `INSERT_STEP_GAS` and every deposit would stall. A test found this (DV6).
+
+**Pools.** There are four canonical pools: **1, 10, 50 and 100 TON** (owner's choice). Each is its own anonymity set, and its address is `hash(code, denomination, 20, 30, 4, null)`. Clients accept only these four (`poolsync::pool::DENOMINATIONS`). A 0.1 TON pool was dropped: the deposit gas (~0.18 TON) and the relayer fee floor would eat most of it.
+
+| Pool    | Address (testnet, not deployed yet)                | Deposit now (emulator = testnet prices) | Relayer fee |
+| ------- | -------------------------------------------------- | --------------------------------------- | ----------- |
+| 1 TON   | `kQDtKOi4KrRlnEfGSxwRNU5h7KcQudH3EjXb9WCI_V0zeG4k` | 1.177 TON                               | 0.05 TON    |
+| 10 TON  | `kQA1ZqieSO3Cp_46AfmrY0qzX-bu-3JxBtUWzJ1FVrMdUjrt` | 10.177 TON                              | 0.05 TON    |
+| 50 TON  | `kQAeHL-0ivpI5wgIzR1dx_WXXjrlWTtWDRlDyuNQ7tjmarMx` | 50.177 TON                              | 0.15 TON    |
+| 100 TON | `kQCRP0MPpFYBybMR2QehuDURZ6KATMXGi5irhWfO5O-ra92X` | 100.177 TON                             | 0.30 TON    |
+
+At depth 20 the deposit value is `denomination + 0.177201356 TON`. The insertion spends about 0.1436 TON, and about 0.0236 TON comes back.
+
+**Relayer fee** (owner's decision): `relayer_fee(d) = min(d, max(0.3 % of d, 0.05 TON))`. The 0.05 TON floor covers the gas of a whole withdrawal (0.043 TON, §18), so a relayer never relays at a loss. The fee is the same for every withdrawal of one pool. The CLI and the web client accept a relayer only if it asks **exactly** this fee; a relayer asking more is refused, never shown to the user. The contract is unchanged here: the fee is bound by the proof and limited by `fee ≤ denomination`.
+
+**Services.** One indexer and one relayer process serve one pool (`TONPOOL_DENOMINATION`, default the 1 TON pool). A client given an indexer of another pool rejects its snapshot (wrong pool) and falls back to the full history.
+
+**Scripts.**
+
+- `acton script scripts/deploy_pool.tolk [--net testnet] <denomination>` deploys one pool.
+- `send_to_pool.tolk <denomination> <amount> <body>` accepts only a canonical pool and at most the denomination plus 0.5 TON.

@@ -25,18 +25,14 @@ const HISTORY = 30
 const LEVELS_PER_STEP = 4
 const SECONDS_PER_YEAR = 31536000
 
-/// Generous fee for measuring: whatever is not spent stays in the pool.
-const MEASURE_FEE = 1000000000 // 1 TON
-
 /// Deploys a TEST-ONLY pool whose next leaf is `nextIndex`, funded with 1 TON. Deploy uses a
 /// non-bounceable message that fails (`ContinueInsert` with nothing pending): the StateInit is
 /// applied and the value stays (spec §9, failed deploy).
-fun deployPlanted(nextIndex: int, depositFee: int): Pool {
+fun deployPlanted(nextIndex: int): Pool {
     var tree = MerkleTree.create(DEPTH, HISTORY);
     tree.nextIndex = nextIndex;
     val pool = Pool.fromStorage({
         denomination: DENOMINATION,
-        depositFee,
         depth: DEPTH,
         historySize: HISTORY,
         levelsPerStep: LEVELS_PER_STEP,
@@ -61,10 +57,11 @@ struct DepositCost {
     totalCost: int
 }
 
-fun measure(pool: Pool, commitment: int, fee: int): DepositCost {
+fun measure(pool: Pool, commitment: int): DepositCost {
     val before = testing.getAccountBalance(pool.address);
     val sender = testing.treasury("sender").address;
-    val res = pool.sendDeposit(sender, commitment, { value: DENOMINATION + fee, bounce: true });
+    val value = pool.getDepositValue();
+    val res = pool.sendDeposit(sender, commitment, { value, bounce: true });
     val refund = expectOneRefund(res, pool.address, sender);
     var maxStepGas = 0;
     var totalGas = 0;
@@ -80,7 +77,7 @@ fun measure(pool: Pool, commitment: int, fee: int): DepositCost {
         steps: res.size() - 1, // the last transaction is the depositor's refund
         maxStepGas,
         totalGas,
-        totalCost: DENOMINATION + fee - gained - refund,
+        totalCost: value - gained - refund,
     };
 }
 
@@ -101,8 +98,8 @@ get fun `test measure deposit cost over leaf positions`() {
     var k = 0;
     while (k < indices.size()) {
         val idx = indices.get(k);
-        val pool = deployPlanted(idx, MEASURE_FEE);
-        val c = measure(pool, 1000 + k, MEASURE_FEE);
+        val pool = deployPlanted(idx);
+        val c = measure(pool, 1000 + k);
         expect(c.steps).toEqual(5);
         expect(pool.getNextIndex()).toEqual(idx + 1);
         println(
@@ -130,7 +127,7 @@ get fun `test measure deposit cost over leaf positions`() {
 }
 
 get fun `test measure storage fee of a live pool`() {
-    val pool = deployPlanted(12345, MEASURE_FEE);
+    val pool = deployPlanted(12345);
     val state = testing.getAccountState(pool.address)!;
     println(
         "pool storage: {} cells, {} bits; fee per year {} nanoton",
@@ -142,8 +139,6 @@ get fun `test measure storage fee of a live pool`() {
 
 // ------------------------------------------------- reserve: balance >= K * denomination + R
 
-/// depositFee from spec §10 for depth 20.
-const DEPOSIT_FEE = 300000000 // 0.3 TON
 /// Kept by the pool per deposit (`DEPOSIT_STORAGE_SHARE`, spec §26).
 const STORAGE_SHARE = 10000000
 const INITIAL_BALANCE = 1000000000 // 1 TON sent with Init
@@ -152,7 +147,6 @@ const SECONDS_PER_MONTH = 2592000
 get fun `test balance after K deposits covers K denominations plus the reserve`() {
     val pool = Pool.fromStorage({
         denomination: DENOMINATION,
-        depositFee: DEPOSIT_FEE,
         depth: DEPTH,
         historySize: HISTORY,
         levelsPerStep: LEVELS_PER_STEP,
@@ -183,7 +177,7 @@ get fun `test balance after K deposits covers K denominations plus the reserve`(
         val res = pool.sendDeposit(
             sender.address,
             2000 + i,
-            { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+            { value: pool.getDepositValue(), bounce: true },
         );
         expect(res).toHaveSuccessfulTx<Deposit>({ from: sender.address, to: pool.address });
         expect(pool.getNextIndex()).toEqual(i + 1);

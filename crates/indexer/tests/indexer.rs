@@ -14,7 +14,7 @@ use common::note::TonAddress;
 use indexer::{Published, build_snapshot, publish, refresh, snapshot_of};
 
 const DENOMINATION: u128 = 1_000_000_000;
-const FEE: u128 = 300_000_000;
+const DEPOSIT_VALUE: u128 = 1_160_000_000;
 
 /// The first testnet pool, whose real history the fixture holds (code before spec §26, so not
 /// canonical for this client any more).
@@ -33,7 +33,7 @@ struct RealPool {
     txs: Vec<Tx>,
     next_index: u128,
     root: Fr,
-    deposit_fee: u128,
+    denomination: u128,
     requests: RefCell<Vec<String>>,
 }
 
@@ -47,7 +47,7 @@ impl RealPool {
             txs,
             next_index: 1,
             root: from_be_bytes(&root.magnitude).unwrap(),
-            deposit_fee: FEE,
+            denomination: DENOMINATION,
             requests: RefCell::new(vec![]),
         }
     }
@@ -63,8 +63,8 @@ impl Chain for RealPool {
 
     fn get_method(&self, _: &TonAddress, method: &str, args: &[[u8; 32]]) -> Result<Vec<Num>, CliError> {
         Ok(vec![match method {
-            "getDenomination" => num(DENOMINATION),
-            "getDepositFee" => num(self.deposit_fee),
+            "getDenomination" => num(self.denomination),
+            "getDepositValue" => num(DEPOSIT_VALUE),
             "getNextIndex" => num(self.next_index),
             "getRoot" => Num { negative: false, magnitude: to_be_bytes(&self.root) },
             "isKnownRoot" => {
@@ -164,10 +164,10 @@ fn publishes_only_a_snapshot_that_matches_the_contract() {
     assert!(snapshot_of(&missing, &pool()).is_err());
     // `refresh` publishes only the canonical pool: the old testnet pool is refused outright.
     assert!(refresh(&good, &pool(), &published).unwrap_err().0.contains("not a pool this client accepts"));
-    // ...and so is any other parameter set at the canonical code's address.
+    // ...and so is a pool whose denomination does not match the canonical address.
     let mut not_canonical = RealPool::new();
-    not_canonical.deposit_fee = FEE + 1;
-    assert!(build_snapshot(&not_canonical, &canonical_address(DENOMINATION, FEE)).is_err());
+    not_canonical.denomination = 10_000_000_000;
+    assert!(build_snapshot(&not_canonical, &canonical_address(DENOMINATION)).is_err());
 
     assert_eq!(published.read().unwrap().clone().unwrap(), served);
 }

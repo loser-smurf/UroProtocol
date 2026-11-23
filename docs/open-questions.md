@@ -13,7 +13,7 @@ Pass of 2026-11-23: every question was decided (owner's instruction: security an
 - **53.** **The CLI trusts toncenter.** It checks the deposit list against the pool's own getters (root, leaf count), but an API that lies consistently in both (or a man in the middle without TLS) is not detectable by a light client. The spent list has the same limit: hiding a `SpentOk` only makes a spent note look unspent, and the pool then refunds. _Status: accepted for testnet; for production consider proofs from liteservers or several independent APIs._
 - **63.** **The relayer sends through Acton** (owner's choice for testnet): one `acton script` process per withdrawal, from `deployer-v5`. Slow (it waits for TON Center's trace) and tied to Acton's wallet store. _Status: accepted for testnet; a production relayer needs its own wallet code and key handling._
 - **64.** **Scaling: deposits are serialised, and every client downloads the whole deposit list.** (1) The pool runs one insertion at a time (5 transactions at depth 20); a deposit sent during another's insertion is refused and bounced (tested). At a few seconds per transaction that is on the order of a few hundred deposits per hour per pool, and a stalled insertion blocks all deposits until someone resumes it. (2) A sync downloads and hashes every leaf: about 150 bytes of JSON per deposit in `tonpool-snapshot-v1`, so a full depth-20 pool would be ~150 MB and ~1 M Poseidon hashes in WASM. Neither matters at testnet size. _Decision for later (before mainnet, no code yet): (a) keep the fail-closed refusal over an on-chain queue (a queue adds state and unbounded-looking paths); spread load over several pools of the same denomination only if one pool saturates, since that splits the anonymity set; (b) a binary snapshot v2 (32 bytes per leaf plus the spent list) and a client cache of the public deposit list, so a sync downloads only new deposits; never a request for one leaf or one chunk that contains the user's leaf._
-- **65.** **Pool v3 (queued, spec §29).** On-chain refusal of commitment 0 (question 32) and `depositFee = 0.5 TON` (questions 34, 35) change the pool code or parameters, so the canonical address changes: they ship together in one new pool. _Status: waiting for the owner's go-ahead to deploy (about 1 TON from `deployer-v5`)._
+- **65.** **Pool v2.1 is not deployed yet (spec §30).** Code, tests and clients are done: deposit value at the network's prices, storage share capped at 100 leaves, commitment 0 refused, `levelsPerStep ≤ 4`, pools of 1, 10, 50 and 100 TON, relayer fee 0.3 % with a 0.05 TON floor. The canonical addresses changed, so the clients refuse the deployed v2 until v2.1 is deployed. _Status: waiting for the owner's go-ahead and a top-up of `deployer-v5` (0.2 TON per pool to deploy; a 1 TON test cycle needs about 1.3 TON)._
 
 ## Resolved (crossed out; details in `resolved-questions.md`)
 
@@ -46,10 +46,10 @@ Pass of 2026-11-23: every question was decided (owner's instruction: security an
 - ~~**29.** A failed deploy still activates the account~~ — `Init` in the deploy message, result checked.
 - ~~**30.** `depositFee` has only a lower bound~~ — moot: the surplus is refunded.
 - ~~**31.** Client must verify the pool address~~ — CLI and app check the canonical address.
-- ~~**32.** Commitment 0 is accepted~~ — clients refuse it; contract check in pool v3 (65).
+- ~~**32.** Commitment 0 is accepted~~ — refused by clients and, since v2.1, by the contract (416).
 - ~~**33.** Reserve arithmetic relies on `getOriginalBalance() − in.valueCoins`~~ — same prices on testnet, the cycles behaved as in the emulator.
-- ~~**34.** `depositFee` must cover the whole insertion~~ — 0.5 TON in pool v3 (65).
-- ~~**35.** Gas price changes after deployment~~ — 3.5× margin in pool v3 (65).
+- ~~**34.** `depositFee` must cover the whole insertion~~ — v2.1: the deposit value is computed from the network's prices (spec §30).
+- ~~**35.** Gas price changes after deployment~~ — v2.1: the deposit value follows the prices; a rise mid-insertion stalls without loss (DV5).
 - ~~**36.** Surplus fees are locked forever~~ — surplus refunded (spec §26).
 - ~~**37.** Duplicate commitment withdrawal is not tested yet~~ — covered by `pool_race`.
 - ~~**38.** Nullifier deletion horizon~~ — testnet config 21 equals the emulator's: horizon stands.

@@ -2,7 +2,7 @@
 // the pool's getters. Same rules as the CLI (spec §25): a snapshot is used only if it is current
 // and complete; otherwise, or on any error, the full history from toncenter.
 import { decimal, getter, hasIndexer, indexerSnapshot, poolTransactions } from './chain';
-import type { PoolChoice } from './config';
+import { MAX_DEPOSIT_GAS, type PoolChoice } from './config';
 import { prover } from './prover';
 
 export interface Checked {
@@ -18,7 +18,10 @@ export interface Synced {
     pool: string;
     poolFriendly: string;
     denomination: string;
-    depositFee: string;
+    /** Exactly what a deposit must carry right now (`getDepositValue`, spec §30). */
+    depositValue: string;
+    /** This pool's relayer fee (0.3 %, at least 0.05 TON), computed in WASM. */
+    relayerFee: string;
     snapshot: string;
     nextIndex: string;
     root: string;
@@ -30,17 +33,25 @@ export interface Synced {
 export interface PoolAddress {
     raw: string;
     friendly: string;
+    relayerFee: string;
 }
 
 /** The canonical pool for a choice; its getters must agree with the parameters. */
 export async function canonicalPool(choice: PoolChoice): Promise<PoolAddress> {
-    const pool = await prover.json<PoolAddress>('canonicalPool', [choice.denomination, choice.depositFee]);
+    const pool = await prover.json<PoolAddress>('canonicalPool', [choice.denomination]);
     const den = decimal(await getter(pool.raw, 'getDenomination'));
-    const fee = decimal(await getter(pool.raw, 'getDepositFee'));
-    if (den !== choice.denomination || fee !== choice.depositFee) {
+    if (den !== choice.denomination) {
         throw new Error('the pool on chain does not match this client (not deployed, or other parameters)');
     }
     return pool;
+}
+
+/** `getDepositValue` now, refused unless it is above the denomination by at most the bound. */
+async function depositValue(pool: string, denomination: string): Promise<string> {
+    const v = decimal(await getter(pool, 'getDepositValue'));
+    const gas = BigInt(v) - BigInt(denomination);
+    if (gas <= 0n || gas > MAX_DEPOSIT_GAS) throw new Error("the pool's deposit value is outside the expected range");
+    return v;
 }
 
 async function attempt(pool: PoolAddress, choice: PoolChoice, useIndexer: boolean): Promise<Synced> {
@@ -59,7 +70,8 @@ async function attempt(pool: PoolAddress, choice: PoolChoice, useIndexer: boolea
         pool: pool.raw,
         poolFriendly: pool.friendly,
         denomination: choice.denomination,
-        depositFee: choice.depositFee,
+        depositValue: await depositValue(pool.raw, choice.denomination),
+        relayerFee: pool.relayerFee,
         snapshot,
         nextIndex,
         root,

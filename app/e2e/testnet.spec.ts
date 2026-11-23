@@ -2,7 +2,8 @@
 // for the insertion, withdraw through the page, see the note spent. The page talks to the real
 // toncenter. "The wallet" is a test-only TON Connect JS bridge injected by Playwright: it hands
 // each transaction to Acton, which signs and sends it from deployer-v5 (the key never enters
-// the browser; scripts/send_to_pool.tolk accepts only the canonical pool and at most 1.5 TON).
+// the browser; scripts/send_to_pool.tolk accepts only a canonical pool and at most its
+// denomination plus 0.5 TON).
 import { expect, test, type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { chmod, copyFile, mkdir, readFile } from 'node:fs/promises';
@@ -14,6 +15,8 @@ import { cspViolations, expectClean, noteSecret, record, storageDump, watchCsp }
 const run = promisify(execFile);
 const REPO = new URL('../..', import.meta.url).pathname;
 /** deployer-v5 (spec §22): sends both messages; it is also the recipient, to exercise FE13. */
+/** The pool the testnet cycle uses (the 1 TON pool, spec §30). */
+const POOL_DENOMINATION = '1000000000';
 const DEPLOYER_RAW = '0:27ea16ac8439453560f7ae09d2c74592f154b081b9b2561caf39bcded85d4daa';
 
 test.skip(!process.env.E2E_TESTNET, 'set E2E_TESTNET=1 to run on testnet (spends about 0.17 TON)');
@@ -25,7 +28,7 @@ async function sendWithActon(message: { address: string; amount: string; payload
     try {
         const { stdout } = await run(
             'acton',
-            ['script', 'scripts/send_to_pool.tolk', '--net', 'testnet', message.amount, hex],
+            ['script', 'scripts/send_to_pool.tolk', '--net', 'testnet', POOL_DENOMINATION, message.amount, hex],
             {
                 cwd: REPO,
                 env,

@@ -19,11 +19,12 @@ use common::ton_address::{base64_decode, to_raw};
 use common::ton_cell::{Cell, CellBuilder, nullifier_address, nullifier_code, parse_boc, serialize_boc};
 
 const DENOMINATION: u128 = 1_000_000_000;
-const FEE: u128 = 300_000_000;
+/// What the mocked `getDepositValue` answers (about today's price at depth 20, spec §30).
+const DEPOSIT_VALUE: u128 = 1_160_000_000;
 const MIN: u128 = 43_146_672;
 
 fn pool() -> TonAddress {
-    canonical_address(DENOMINATION, FEE)
+    canonical_address(DENOMINATION)
 }
 
 fn num(v: u128) -> Num {
@@ -48,7 +49,8 @@ struct Fake {
     next_index: u128,
     root: Fr,
     known: Vec<Fr>,
-    deposit_fee: u128,
+    denomination: u128,
+    deposit_value: u128,
     /// What the indexer serves (`None`: no indexer configured).
     snapshot: Option<Result<String, CliError>>,
     requests: RefCell<Vec<String>>,
@@ -63,7 +65,8 @@ impl Fake {
             next_index: 0,
             root: Fr::from(0u64),
             known: vec![],
-            deposit_fee: FEE,
+            denomination: DENOMINATION,
+            deposit_value: DEPOSIT_VALUE,
             snapshot: None,
             requests: RefCell::new(vec![]),
         };
@@ -145,8 +148,8 @@ impl Chain for Fake {
             return Err(CliError::new("no such account"));
         }
         Ok(vec![match method {
-            "getDenomination" => num(DENOMINATION),
-            "getDepositFee" => num(self.deposit_fee),
+            "getDenomination" => num(self.denomination),
+            "getDepositValue" => num(self.deposit_value),
             "getNextIndex" => num(self.next_index),
             "getRoot" => fr_num(&self.root),
             "getWithdrawMinValue" => num(MIN),
@@ -243,11 +246,29 @@ fn note_new_writes_a_private_new_file() {
 #[test]
 fn note_new_refuses_a_non_canonical_pool() {
     let mut chain = Fake::with(&[]);
-    chain.deposit_fee = FEE + 1; // the address no longer matches these parameters
+    chain.denomination = 10_000_000_000; // the address no longer matches the denomination
     let dir = TempDir::new("fake-pool");
     let err = note_new(&chain, &to_raw(&pool()), &dir.file("a.note")).unwrap_err();
     assert!(err.0.contains("not a pool this client accepts"), "{err}");
     assert!(!dir.file("a.note").exists());
+    // A denomination outside the accepted list is refused even if the address matched.
+    chain.denomination = 2_000_000_000;
+    assert!(note_new(&chain, &to_raw(&pool()), &dir.file("a.note")).is_err());
+}
+
+#[test]
+fn an_absurd_deposit_value_is_refused() {
+    // spec §30: the value comes from a getter; an API answering more than the bound (or not
+    // more than the denomination) is not believed.
+    let dir = TempDir::new("value");
+    for bad in [DENOMINATION, DENOMINATION + 500_000_001, 0] {
+        let mut chain = Fake::with(&[]);
+        chain.deposit_value = bad;
+        assert!(note_new(&chain, &to_raw(&pool()), &dir.file("v.note")).is_err(), "{bad}");
+    }
+    let mut chain = Fake::with(&[]);
+    chain.deposit_value = DENOMINATION + 500_000_000; // the bound itself is accepted
+    assert!(note_new(&chain, &to_raw(&pool()), &dir.file("v.note")).is_ok());
 }
 
 #[test]
@@ -297,7 +318,7 @@ fn deposit_link_has_the_exact_amount_and_body() {
     let dir = TempDir::new("dep");
     let (path, env) = new_note(&chain, &dir, "a.note");
     let out = deposit(&chain, &path).unwrap();
-    assert!(out.contains(&format!("?amount={}&bin=", DENOMINATION + FEE)), "{out}");
+    assert!(out.contains(&format!("?amount={}&bin=", DEPOSIT_VALUE)), "{out}");
     assert_eq!(link_body(&out).hash(), deposit_body(&env.note.commitment()).hash());
     assert!(out.contains("anonymity set: 1"), "{out}");
 }
@@ -500,7 +521,8 @@ fn sync_on_the_real_testnet_history() {
         next_index: 1,
         root,
         known: vec![root],
-        deposit_fee: FEE,
+        denomination: DENOMINATION,
+        deposit_value: DEPOSIT_VALUE,
         snapshot: None,
         requests: RefCell::new(vec![]),
     };
@@ -733,4 +755,20 @@ fn relayer_terms_are_parsed_strictly() {
     ] {
         assert!(parse_terms(&bad).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn only_the_pools_relayer_fee_is_accepted() {
+    // spec §30: 0.3 %, at least 0.05 TON; anything else (more or less) is refused.
+    use cli::relayer_client::{RelayerTerms, accept_terms};
+    let t = |pool: TonAddress, fee: u128| RelayerTerms { pool, relayer: addr(0xee), fee };
+    assert!(accept_terms(&t(pool(), 50_000_000), &pool(), DENOMINATION).is_ok());
+    for fee in [50_000_001, 49_999_999, 0, DENOMINATION] {
+        assert!(accept_terms(&t(pool(), fee), &pool(), DENOMINATION).is_err(), "{fee}");
+    }
+    assert!(accept_terms(&t(addr(0x01), 50_000_000), &pool(), DENOMINATION).is_err());
+    // The 100 TON pool: exactly 0.3 TON.
+    let big = cli::pool::canonical_address(100_000_000_000);
+    assert!(accept_terms(&t(big, 300_000_000), &big, 100_000_000_000).is_ok());
+    assert!(accept_terms(&t(big, 50_000_000), &big, 100_000_000_000).is_err());
 }

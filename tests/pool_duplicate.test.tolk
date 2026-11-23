@@ -16,14 +16,12 @@ import "@wrappers/Pool.gen"
 import "@tests/lib/refund"
 
 const DENOMINATION = 10000000000 // 10 TON
-const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10 (depth 20)
 const DEPTH = 4
 const HISTORY = 5
 
 fun deployPool(): Pool {
     val pool = Pool.fromStorage({
         denomination: DENOMINATION,
-        depositFee: DEPOSIT_FEE,
         depth: DEPTH,
         historySize: HISTORY,
         levelsPerStep: DEPTH,
@@ -76,7 +74,7 @@ get fun `test second deposit with the same commitment is accepted as a new leaf`
     val res1 = pool.sendDeposit(
         alice.address,
         commitment,
-        { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+        { value: pool.getDepositValue(), bounce: true },
     );
     expect(res1).toHaveSuccessfulTx<Deposit>({ from: alice.address, to: pool.address });
     val balanceAfterFirst = testing.getAccountBalance(pool.address);
@@ -85,7 +83,7 @@ get fun `test second deposit with the same commitment is accepted as a new leaf`
     val res2 = pool.sendDeposit(
         bob.address,
         commitment,
-        { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+        { value: pool.getDepositValue(), bounce: true },
     );
     // Accepted: no uniqueness check on chain (spec §11).
     expect(res2).toHaveSuccessfulTx<Deposit>({ from: bob.address, to: pool.address });
@@ -128,7 +126,7 @@ get fun `test duplicate does not disturb other deposits`() {
         val res = pool.sendDeposit(
             sender.address,
             c,
-            { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+            { value: pool.getDepositValue(), bounce: true },
         );
         expect(res).toHaveSuccessfulTx<Deposit>({ from: sender.address, to: pool.address });
         val (logged, idx) = loggedLeaf(res);

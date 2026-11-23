@@ -1,5 +1,5 @@
-//! The pools the clients accept: exactly the pool code embedded below with the working
-//! parameters (depth 20, history 30, 4 levels per step). A pool at any other address (other
+//! The pools the clients accept: exactly the pool code embedded below with the approved
+//! parameters (depth 20, history 30, 4 levels per step) and one of [`DENOMINATIONS`]. A pool at any other address (other
 //! code, a planted tree, other parameters) is refused before anything is built for it
 //! (threat model P1, CL4, FE5).
 
@@ -18,20 +18,38 @@ pub const HISTORY_SIZE: u8 = 30;
 /// Insertion levels per transaction of every accepted pool.
 pub const LEVELS_PER_STEP: u8 = 4;
 
+/// Denominations of the canonical pools (spec §30, owner's choice): 1, 10, 50 and 100 TON.
+/// Each is its own pool and its own anonymity set. No pool below 1 TON: the deposit gas
+/// (about 0.16 TON) and the relayer fee floor would eat most of it.
+pub const DENOMINATIONS: [u128; 4] = [1_000_000_000, 10_000_000_000, 50_000_000_000, 100_000_000_000];
+
+/// Lowest relayer fee: about the gas of a whole withdrawal at today's prices (0.043 TON, spec
+/// §18), so a relayer never pays a withdrawal out of its own pocket.
+pub const RELAYER_FEE_FLOOR: u128 = 50_000_000;
+
+/// The relayer fee of a pool (owner's decision, spec §30): 0.3 % of the denomination, at least
+/// [`RELAYER_FEE_FLOOR`], never more than the denomination. The same for every withdrawal of
+/// one pool, so it tells nothing about the user (RL10).
+pub const fn relayer_fee(denomination: u128) -> u128 {
+    let share = denomination / 1000 * 3 + denomination % 1000 * 3 / 1000;
+    let fee = if share > RELAYER_FEE_FLOOR { share } else { RELAYER_FEE_FLOOR };
+    if fee > denomination { denomination } else { fee }
+}
+
+/// Denomination from the `TONPOOL_DENOMINATION` setting: nanoton, one of [`DENOMINATIONS`].
+pub fn parse_denomination(s: &str) -> Option<u128> {
+    s.trim().parse().ok().filter(|d| DENOMINATIONS.contains(d))
+}
+
 /// The embedded pool code.
 pub fn pool_code() -> Cell {
     parse_boc(POOL_CODE_BOC).expect("committed pool code is a valid BOC")
 }
 
-/// Address of the canonical pool with these amounts.
-pub fn canonical_address(denomination: u128, deposit_fee: u128) -> TonAddress {
-    let params = PoolParams {
-        denomination,
-        deposit_fee,
-        depth: DEPTH as u8,
-        history_size: HISTORY_SIZE,
-        levels_per_step: LEVELS_PER_STEP,
-    };
+/// Address of the canonical pool with this denomination.
+pub fn canonical_address(denomination: u128) -> TonAddress {
+    let params =
+        PoolParams { denomination, depth: DEPTH as u8, history_size: HISTORY_SIZE, levels_per_step: LEVELS_PER_STEP };
     pool_address(&pool_code(), 0, &params)
 }
 
@@ -62,14 +80,43 @@ mod tests {
     use common::ton_address::{base64_decode, parse_address};
 
     #[test]
-    fn the_first_testnet_pool_is_no_longer_accepted() {
-        // The pool deployed on 2026-11-23 (spec §22) runs the code before the fee refund
-        // (spec §26): it is not the canonical pool of this client any more, so the client
-        // refuses it (CL4). It holds no unspent notes.
+    fn older_testnet_pools_are_no_longer_accepted() {
+        // v1 (spec §22, before the refund) and v2 (spec §26, fixed fee) run older code: neither
+        // is a canonical pool of this client any more (CL4).
         let v1 = parse_address("kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB").unwrap().address;
-        assert_ne!(canonical_address(1_000_000_000, 300_000_000), v1);
-        // The canonical address still depends on every parameter.
-        assert_ne!(canonical_address(1_000_000_000, 300_000_000), canonical_address(1_000_000_000, 300_000_001));
+        let v2 = parse_address("kQCd6Nadh4nfnspAwGFLHvCKVWq1wFe__Oo_aNh52LWeO4i_").unwrap().address;
+        for d in DENOMINATIONS {
+            assert_ne!(canonical_address(d), v1);
+            assert_ne!(canonical_address(d), v2);
+        }
+        // One pool per denomination, all different.
+        let mut all: Vec<_> = DENOMINATIONS.iter().map(|d| canonical_address(*d)).collect();
+        all.sort_by_key(|a| a.hash);
+        all.dedup();
+        assert_eq!(all.len(), DENOMINATIONS.len());
+    }
+
+    #[test]
+    fn relayer_fee_is_three_per_mille_with_a_floor() {
+        let ton = 1_000_000_000u128;
+        assert_eq!(relayer_fee(ton), RELAYER_FEE_FLOOR); // 1 TON: 0.003 < 0.05
+        assert_eq!(relayer_fee(10 * ton), RELAYER_FEE_FLOOR); // 10 TON: 0.03 < 0.05
+        assert_eq!(relayer_fee(50 * ton), 150_000_000); // 50 TON: 0.3 %
+        assert_eq!(relayer_fee(100 * ton), 300_000_000); // 100 TON: 0.3 %
+        assert_eq!(relayer_fee(20 * ton), 60_000_000); // above the floor: exactly 0.3 %
+        assert_eq!(relayer_fee(10_000_000), 10_000_000); // never more than the denomination
+        for d in DENOMINATIONS {
+            assert!(relayer_fee(d) <= d);
+        }
+    }
+
+    #[test]
+    fn only_listed_denominations_are_settings() {
+        assert_eq!(parse_denomination("1000000000"), Some(1_000_000_000));
+        assert_eq!(parse_denomination("50000000000"), Some(50_000_000_000));
+        for bad in ["", "1", "100000000", "2000000000", "1e9", "-1000000000", " 1000000000x"] {
+            assert_eq!(parse_denomination(bad), None, "{bad}");
+        }
     }
 
     #[test]

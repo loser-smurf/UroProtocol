@@ -19,7 +19,7 @@ get fun `test a withdrawal is paid while an insertion waits, and the insertion t
     val depositor = testing.treasury("late-depositor");
     val deposit = createMessage({
         bounce: true,
-        value: DENOMINATION + DEPOSIT_FEE,
+        value: pool.getDepositValue(),
         dest: pool.address,
         body: Deposit { commitment: 12345 }, // FAKE
     });
@@ -69,7 +69,7 @@ get fun `test a proof against the pending leaf's future root does not exist yet`
         depositor.address,
         createMessage({
             bounce: true,
-            value: DENOMINATION + DEPOSIT_FEE,
+            value: pool.getDepositValue(),
             dest: pool.address,
             body: Deposit { commitment: 12345 }, // FAKE
         }),

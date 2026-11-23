@@ -14,14 +14,12 @@ import "@wrappers/Pool.gen"
 import "@tests/lib/refund"
 
 const DENOMINATION = 10000000000 // 10 TON
-const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10 (depth 20)
 const DEPTH = 3
 const HISTORY = 5
 
 fun deployPool(levelsPerStep: int): Pool {
     val pool = Pool.fromStorage({
         denomination: DENOMINATION,
-        depositFee: DEPOSIT_FEE,
         depth: DEPTH,
         historySize: HISTORY,
         levelsPerStep,
@@ -71,13 +69,6 @@ fun expectedRoots(): array<int> {
 /// 0.0003 TON in the emulator).
 const MAX_REFUND_COST = 10000000 // 0.01 TON
 
-fun isBouncedRefund(value: coins): bool {
-    // The refund is the whole deposit minus the gas of the failed transaction and forward fees:
-    // the denomination always comes back.
-    return value >= DENOMINATION + DEPOSIT_FEE - MAX_REFUND_COST &&
-        value <= DENOMINATION + DEPOSIT_FEE;
-}
-
 fun fillAndOverflow(levelsPerStep: int) {
     val pool = deployPool(levelsPerStep);
     val sender = testing.treasury("sender");
@@ -90,7 +81,7 @@ fun fillAndOverflow(levelsPerStep: int) {
         val res = pool.sendDeposit(
             sender.address,
             fakeCommitment(i),
-            { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+            { value: pool.getDepositValue(), bounce: true },
         );
         expect(res).toHaveSuccessfulTx<Deposit>({ from: sender.address, to: pool.address });
         expectOneRefund(res, pool.address, sender.address);
@@ -104,22 +95,20 @@ fun fillAndOverflow(levelsPerStep: int) {
     // 9th deposit: tree full.
     val poolHash = dataHash(pool.address);
     val poolBalance = testing.getAccountBalance(pool.address);
+    val senderBalance = testing.getAccountBalance(sender.address);
     val res = pool.sendDeposit(
         sender.address,
         fakeCommitment(8),
-        { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+        { value: pool.getDepositValue(), bounce: true },
     );
     expect(res).toHaveFailedTx({ to: pool.address, exitCode: MerkleErrors.TreeFull as int });
-    expect(res).toHaveTx({
-        from: pool.address,
-        to: sender.address,
-        bounced: true,
-        value: isBouncedRefund,
-    });
+    expect(res).toHaveTx({ from: pool.address, to: sender.address, bounced: true });
+    // The bounce gives back the whole deposit minus the failed transaction's gas and fees.
+    expect(senderBalance - testing.getAccountBalance(sender.address) < MAX_REFUND_COST).toBeTrue();
     // Nothing changed in the pool; it kept no part of the 9th deposit.
     expect(dataHash(pool.address)).toEqual(poolHash);
     expect(testing.getAccountBalance(pool.address) >= poolBalance).toBeTrue();
-    expect(testing.getAccountBalance(pool.address) - poolBalance < DEPOSIT_FEE).toBeTrue();
+    expect(testing.getAccountBalance(pool.address) - poolBalance < MAX_REFUND_COST).toBeTrue();
     expect(pool.getNextIndex()).toEqual(8);
     expect(pool.getRoot()).toEqual(roots.get(7));
 }
@@ -140,7 +129,7 @@ get fun `test full tree rejects every further deposit`() {
         pool.sendDeposit(
             sender.address,
             fakeCommitment(i),
-            { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+            { value: pool.getDepositValue(), bounce: true },
         );
         i += 1;
     }
@@ -150,7 +139,7 @@ get fun `test full tree rejects every further deposit`() {
         val res = pool.sendDeposit(
             sender.address,
             fakeCommitment(9),
-            { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+            { value: pool.getDepositValue(), bounce: true },
         );
         expect(res).toHaveFailedTx({ to: pool.address, exitCode: MerkleErrors.TreeFull as int });
         expect(dataHash(pool.address)).toEqual(poolHash);

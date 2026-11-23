@@ -136,7 +136,6 @@ fun rootRejectGas(depth: int, historySize: int): int {
     val fx = loadFixture();
     val pool = deployPool({
         denomination: DENOMINATION,
-        depositFee: DEPOSIT_FEE,
         depth,
         historySize,
         levelsPerStep: 1,

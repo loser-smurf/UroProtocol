@@ -31,8 +31,11 @@ get fun `test commitment r - 1 is accepted`() {
     expect(d.commitment).toEqual(BLS_R - 1);
 }
 
-get fun `test commitment 0 and 1 are accepted`() {
-    expect(parseDeposit(depositHead(0).endCell().beginParse()).commitment).toEqual(0);
+get fun `test commitment 0 (the empty leaf) is rejected, 1 is accepted`() {
+    // Spec §30, question 32: a leaf of 0 is indistinguishable from an empty slot.
+    expect(parseExitCode(depositHead(0).endCell())).toEqual(
+        PoolErrors.CommitmentIsEmptyLeaf as int,
+    );
     expect(parseDeposit(depositHead(1).endCell().beginParse()).commitment).toEqual(1);
 }
 

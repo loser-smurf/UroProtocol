@@ -9,11 +9,9 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use cli::chain::Toncenter;
-use cli::pool::canonical_address;
+use cli::pool::{DENOMINATIONS, canonical_address, parse_denomination};
 
 /// The testnet pool (spec §22): 1 TON denomination, 0.3 TON deposit fee.
-const DENOMINATION: u128 = 1_000_000_000;
-const DEPOSIT_FEE: u128 = 300_000_000;
 /// Time between syncs.
 const INTERVAL: Duration = Duration::from_secs(20);
 
@@ -33,7 +31,12 @@ fn main() -> ExitCode {
         setting("TONCENTER_API_V2").unwrap_or_else(|| "https://testnet.toncenter.com/api/v2".into()),
         setting("TONCENTER_TESTNET_API_KEY"),
     );
-    let pool = canonical_address(DENOMINATION, DEPOSIT_FEE);
+    // One indexer process per pool (spec §30); default the 1 TON pool.
+    let Some(denomination) = parse_denomination(&setting("TONPOOL_DENOMINATION").unwrap_or("1000000000".into())) else {
+        eprintln!("error: TONPOOL_DENOMINATION must be one of {DENOMINATIONS:?} (nanoton)");
+        return ExitCode::FAILURE;
+    };
+    let pool = canonical_address(denomination);
     let published: indexer::Published = Arc::new(RwLock::new(None));
 
     let syncing = published.clone();

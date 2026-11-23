@@ -19,7 +19,7 @@ use common::ton_cell::serialize_boc;
 use poolsync::check::{Checked, check};
 use poolsync::client::{NoteView, history_from_transactions, note_view, withdraw_warnings};
 use poolsync::history::History;
-use poolsync::pool::{canonical_address, transfer_link};
+use poolsync::pool::{DENOMINATIONS, canonical_address, relayer_fee, transfer_link};
 use poolsync::snapshot;
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
@@ -140,11 +140,21 @@ fn history_arg(snapshot_json: &str, pool: &TonAddress) -> Result<History, JsErro
     snapshot::from_json(snapshot_json, pool).map_err(serr)
 }
 
-/// `{ raw, friendly }` of the canonical pool with these amounts (testnet, bounceable).
+/// `{ raw, friendly, relayerFee }` of the canonical pool of this denomination (testnet,
+/// bounceable). Only the denominations in `DENOMINATIONS` have a pool (spec §30).
 #[wasm_bindgen]
-pub fn canonicalPool(denomination: &str, depositFee: &str) -> Result<String, JsError> {
-    let a = canonical_address(amount(denomination, "denomination")?, amount(depositFee, "depositFee")?);
-    Ok(json!({ "raw": to_raw(&a), "friendly": to_friendly(&a, true, true) }).to_string())
+pub fn canonicalPool(denomination: &str) -> Result<String, JsError> {
+    let d = amount(denomination, "denomination")?;
+    if !DENOMINATIONS.contains(&d) {
+        return Err(JsError::new("no canonical pool for this denomination"));
+    }
+    let a = canonical_address(d);
+    Ok(json!({
+        "raw": to_raw(&a),
+        "friendly": to_friendly(&a, true, true),
+        "relayerFee": relayer_fee(d).to_string(),
+    })
+    .to_string())
 }
 
 /// `{ raw, bounceable, nonBounceable }` (testnet forms) of a raw or user-friendly address.

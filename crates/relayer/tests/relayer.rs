@@ -10,14 +10,16 @@ use common::messages::{ProofBytes, parse_withdraw, withdraw_body};
 use common::note::{NoteEnvelope, TonAddress};
 use common::ton_address::{base64_encode, to_raw};
 use common::ton_cell::{nullifier_address, nullifier_code, parse_boc, serialize_boc};
-use relayer::{ChainView, FEE, Relayer, Sender};
+use relayer::{ChainView, Relayer, Sender};
 
 const PK: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/withdraw_pk.bin");
 const DENOMINATION: u128 = 1_000_000_000;
 const MIN: u128 = 43_146_672;
+/// This pool's relayer fee (0.3 %, at least 0.05 TON: 0.05 TON for 1 TON).
+const FEE: u128 = cli::pool::relayer_fee(DENOMINATION);
 
 fn pool() -> TonAddress {
-    canonical_address(DENOMINATION, 300_000_000)
+    canonical_address(DENOMINATION)
 }
 fn addr(b: u8) -> TonAddress {
     TonAddress { workchain: 0, hash: [b; 32] }
@@ -75,7 +77,7 @@ fn case(max_checks: usize) -> Case {
     world.0.lock().unwrap().roots.push(prover::build_tree(&leaves).unwrap().root());
     let key = prover::load_proving_key(PK).unwrap();
     let relayer =
-        Relayer::new(pool(), relayer_addr(), key, Box::new(world.clone()), Box::new(world.clone()), max_checks);
+        Relayer::new(pool(), relayer_addr(), FEE, key, Box::new(world.clone()), Box::new(world.clone()), max_checks);
     Case { world, relayer, note, leaves }
 }
 

@@ -15,12 +15,10 @@ import "@wrappers/Pool.gen"
 import "@tests/lib/refund"
 
 const DENOMINATION = 10000000000 // 10 TON
-const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10 (depth 20)
 
 fun deployPool(depth: int, levelsPerStep: int): Pool {
     val pool = Pool.fromStorage({
         denomination: DENOMINATION,
-        depositFee: DEPOSIT_FEE,
         depth,
         historySize: 5,
         levelsPerStep,
@@ -129,7 +127,7 @@ get fun `test deposit log matches the expected format bit for bit`() {
         val res = pool.sendDeposit(
             sender.address,
             commitment,
-            { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+            { value: pool.getDepositValue(), bounce: true },
         );
         expect(res).toHaveSuccessfulTx<Deposit>({ from: sender.address, to: pool.address });
         val logs = externals(res);
@@ -156,7 +154,7 @@ get fun `test log has no sender address anywhere`() {
     val res = pool.sendDeposit(
         sender.address,
         42,
-        { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+        { value: pool.getDepositValue(), bounce: true },
     );
     val logs = externals(res);
     expect(logs.size()).toEqual(1);
@@ -173,7 +171,7 @@ get fun `test one log per deposit even with continuations`() {
     val res = pool.sendDeposit(
         sender.address,
         7,
-        { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+        { value: pool.getDepositValue(), bounce: true },
     );
     expect(res.size()).toEqual(5); // 4 steps + the depositor's refund
     expectOneRefund(res, pool.address, sender.address);
@@ -186,40 +184,26 @@ get fun `test one log per deposit even with continuations`() {
 get fun `test rejected deposit emits no log`() {
     val pool = deployPool(4, 4);
     val sender = testing.treasury("sender");
-    // Wrong value, non-canonical commitment, and a deposit whose fee cannot pay the step.
+    // Wrong value, non-canonical commitment, one nanoton short, commitment 0.
     var res = pool.sendDeposit(sender.address, 1, { value: DENOMINATION, bounce: true });
     expect(externals(res).size()).toEqual(0);
     res = pool.sendDeposit(
         sender.address,
         BLS_R,
-        { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+        { value: pool.getDepositValue(), bounce: true },
     );
     expect(externals(res).size()).toEqual(0);
 
-    val poorPool = Pool.fromStorage({
-        denomination: DENOMINATION,
-        // Just above the storage share (Init accepts it), far below one step's gas.
-        depositFee: grams("0.01") + 1,
-        depth: 4,
-        historySize: 5,
-        levelsPerStep: 4,
-        tree: null,
-    });
-    val deployMessage = createMessage({
-        bounce: true,
-        value: grams("1"),
-        dest: { workchain: BASECHAIN, stateInit: poorPool.stateInit! },
-        body: Init {},
-    });
-    net.send(testing.treasury("deployer").address, deployMessage);
-    res = poorPool.sendDeposit(
+    // One nanoton short of the value, and the empty-leaf commitment (spec §30).
+    res = pool.sendDeposit(
         sender.address,
         1,
-        { value: DENOMINATION + grams("0.01") + 1, bounce: true },
+        { value: pool.getDepositValue() - 1, bounce: true },
     );
-    expect(res).toHaveTx({ from: poorPool.address, to: sender.address, bounced: true });
     expect(externals(res).size()).toEqual(0);
-    expect(poorPool.getNextIndex()).toEqual(0);
+    res = pool.sendDeposit(sender.address, 0, { value: pool.getDepositValue(), bounce: true });
+    expect(externals(res).size()).toEqual(0);
+    expect(pool.getNextIndex()).toEqual(0);
 }
 
 get fun `test leaf index in the log follows nextIndex up to a full tree`() {
@@ -230,7 +214,7 @@ get fun `test leaf index in the log follows nextIndex up to a full tree`() {
         val res = pool.sendDeposit(
             sender.address,
             500 + i,
-            { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+            { value: pool.getDepositValue(), bounce: true },
         );
         val logs = externals(res);
         expect(logs.size()).toEqual(1);
@@ -240,7 +224,7 @@ get fun `test leaf index in the log follows nextIndex up to a full tree`() {
     val res = pool.sendDeposit(
         sender.address,
         600,
-        { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+        { value: pool.getDepositValue(), bounce: true },
     );
     expect(res).toHaveFailedTx({ to: pool.address, exitCode: MerkleErrors.TreeFull as int });
     expect(externals(res).size()).toEqual(0);

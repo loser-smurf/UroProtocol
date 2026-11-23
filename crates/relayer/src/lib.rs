@@ -27,8 +27,6 @@ use common::ton_cell::{nullifier_address, nullifier_code, parse_boc, serialize_b
 use prover::LoadedKey;
 use tokio::sync::Semaphore;
 
-/// The relayer's fee, the same for every withdrawal (owner's decision; RL10).
-pub const FEE: u128 = 50_000_000;
 /// Largest request body accepted (a withdraw body is about 500 bytes as base64).
 pub const MAX_BODY: usize = 4096;
 /// A nullifier stays "in flight" this long after it was sent (testnet can delay the chain).
@@ -64,6 +62,8 @@ fn refuse(status: u16, reason: &str) -> Refused {
 pub struct Relayer {
     pool: TonAddress,
     address: TonAddress,
+    /// The pool's relayer fee (`poolsync::pool::relayer_fee`), the same for every withdrawal (RL10).
+    fee: u128,
     key: LoadedKey,
     chain: Box<dyn ChainView>,
     sender: Box<dyn Sender>,
@@ -77,6 +77,7 @@ impl Relayer {
     pub fn new(
         pool: TonAddress,
         address: TonAddress,
+        fee: u128,
         key: LoadedKey,
         chain: Box<dyn ChainView>,
         sender: Box<dyn Sender>,
@@ -85,6 +86,7 @@ impl Relayer {
         Relayer {
             pool,
             address,
+            fee,
             key,
             chain,
             sender,
@@ -101,7 +103,7 @@ impl Relayer {
             "pool": to_raw(&self.pool),
             "relayer": to_raw(&self.address),
             "relayerFriendly": to_friendly(&self.address, false, true),
-            "fee": FEE.to_string(),
+            "fee": self.fee.to_string(),
         })
         .to_string()
     }
@@ -114,7 +116,7 @@ impl Relayer {
         if w.relayer != self.address {
             return Err(refuse(400, "the proof is not for this relayer"));
         }
-        if w.fee != FEE {
+        if w.fee != self.fee {
             return Err(refuse(400, "the fee is not this relayer's fee"));
         }
         match prover::verify_withdraw(&self.key, &w, &self.pool) {

@@ -457,8 +457,6 @@ impl<'a> Reader<'a> {
 pub struct PoolParams {
     /// Nanoton per deposit and per withdrawal.
     pub denomination: u128,
-    /// Nanoton a depositor adds for gas and storage.
-    pub deposit_fee: u128,
     /// Tree depth.
     pub depth: u8,
     /// Roots history size.
@@ -471,7 +469,6 @@ pub struct PoolParams {
 pub fn pool_data(p: &PoolParams) -> Cell {
     CellBuilder::new()
         .coins(p.denomination)
-        .coins(p.deposit_fee)
         .uint(u64::from(p.depth), 8)
         .uint(u64::from(p.history_size), 8)
         .uint(u64::from(p.levels_per_step), 8)

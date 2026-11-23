@@ -248,14 +248,14 @@ fun runSequence(
             pool.sendDeposit(
                 depositor,
                 commitment,
-                { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+                { value: pool.getDepositValue(), bounce: true },
             );
             m.deposits += 1;
         } else if (kind == OP_BAD_DEPOSIT) {
             val commitment = 1 + random.range(BLS_R - 1);
             val value = random.range(2) == 0
-                ? DENOMINATION + DEPOSIT_FEE - 1
-                : DENOMINATION + DEPOSIT_FEE + 1;
+                ? pool.getDepositValue() - 1
+                : pool.getDepositValue() + 1;
             pool.sendDeposit(depositor, commitment, { value, bounce: true });
         } else if (kind == OP_WITHDRAW || kind == OP_REPEAT) {
             var ci = randomCase();

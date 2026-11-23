@@ -36,13 +36,8 @@ const DEPTH: usize = 20;
 const DEPOSITS: u8 = 8;
 
 /// Parameters of the canonical test pool (spec §10).
-const POOL: PoolParams = PoolParams {
-    denomination: 10_000_000_000,
-    deposit_fee: 300_000_000,
-    depth: DEPTH as u8,
-    history_size: 30,
-    levels_per_step: 4,
-};
+const POOL: PoolParams =
+    PoolParams { denomination: 10_000_000_000, depth: DEPTH as u8, history_size: 30, levels_per_step: 4 };
 
 /// Expected outcome of a case on the canonical test pool (read by the Tolk test).
 #[derive(Clone, Copy)]
@@ -283,7 +278,6 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
         "pool": raw(&pool),
         "pool_params": {
             "denomination": POOL.denomination.to_string(),
-            "deposit_fee": POOL.deposit_fee.to_string(),
             "depth": POOL.depth, "history_size": POOL.history_size,
             "levels_per_step": POOL.levels_per_step,
         },
