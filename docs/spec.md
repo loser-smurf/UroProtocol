@@ -174,6 +174,8 @@ Profile of one hash: the modular multiplications themselves are 828 Ã— 26 gas â‰
 - After the last step the leftover of the fee stays in the pool (storage reserve; #5).
 - Measured (emulator): depth 4 in one step: up to 409 717 gas per deposit; depth 20 with 4 levels per step: 5 transactions, up to 447 339 gas per step (29.8 M nanoton). A failed underfunded deposit changes the pool balance by 0.
 
+**Deposit log** (step 6.6). Every accepted deposit emits one external out message in its `Deposit` transaction: destination `ExtOutLogBucket { topic: 0x55524f44 }` (`addr_extern`, 256 bits: `0x00` + 248-bit topic), body `commitment:uint256 | leafIndex:uint64`, exactly 320 bits, no refs, no opcode. Nothing else: no sender, amount, time or query id. A rejected or reverted deposit emits no log. Indexers rebuild the tree from these logs in `leafIndex` order.
+
 **Full tree** (step 6.5). Tested with the production code at `depth = 3`: 8 deposits pass, the 9th throws `TreeFull` (301) and bounces; the depositor loses only the failed transaction's gas and forward fees (322 536 nanoton in the emulator), never the denomination. A full pool stays usable for withdrawals; new deposits need a new pool.
 
 **Getters:** `getDenomination`, `getDepositFee`, `getRoot`, `getNextIndex`, `isKnownRoot(root)` (0 is never a known root).

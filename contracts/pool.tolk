@@ -15,6 +15,8 @@
 //   also send. Every transaction that runs a step reserves the pool's previous balance (plus
 //   the denomination for a deposit), so gas is always paid from the incoming message, never from
 //   pooled funds (threat model S1).
+// - Each accepted deposit emits one external log: topic DEPOSIT_LOG_TOPIC in the destination,
+//   body `commitment | leafIndex` and nothing else (no sender, no time, no amount; L1-L4).
 //
 // Spec decisions #3-#6 are still pending: the parameter values used in tests are working
 // assumptions, not approved choices.
@@ -78,6 +80,17 @@ struct (0x55524f44) Deposit {
 struct (0x55524f43) ContinueInsert {}
 
 type PoolMessage = Init | Deposit | ContinueInsert
+
+/// Topic of the deposit log, carried in the external destination (`ExtOutLogBucket`), so the
+/// body holds only protocol data. Future withdraw logs get their own topic.
+const DEPOSIT_LOG_TOPIC = 0x55524f44
+
+/// Body of the deposit log: exactly 256 + 64 bits, no refs. This is all an indexer needs to
+/// rebuild the tree; it holds nothing that identifies the depositor.
+struct DepositLog {
+    commitment: uint256
+    leafIndex: uint64
+}
 
 fun checkCommitment(commitment: int) {
     assert (commitment < BLS_R) throw PoolErrors.CommitmentNotCanonical;
@@ -157,8 +170,17 @@ fun onInternalMessage(in: InMessage) {
             checkDepositValue(st, in.valueCoins, in.valueExtra);
             var tree = st.tree;
             // Throws InsertPending or TreeFull without changing anything.
-            tree.startInsert(msg.commitment, st.depth, st.historySize);
+            val leafIndex = tree.startInsert(msg.commitment, st.depth, st.historySize);
             st.tree = tree;
+            val depositLog = createExternalLogMessage({
+                dest: ExtOutLogBucket { topic: DEPOSIT_LOG_TOPIC },
+                body: DepositLog {
+                    commitment: msg.commitment,
+                    leafIndex,
+                },
+            });
+            // Its forward fee is covered by the deposit fee: the reserve below is absolute.
+            depositLog.send(SEND_MODE_REGULAR | SEND_MODE_BOUNCE_ON_ACTION_FAIL);
             runInsertStep(mutate st, balanceBeforeMessage(in.valueCoins) + st.denomination);
         }
         ContinueInsert => {
