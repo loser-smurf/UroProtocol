@@ -33,7 +33,8 @@ function post(r: Reply) {
 /** The proving key from our own origin, accepted only if its hash is the pinned one (PV1). */
 async function loadKey(id: number): Promise<wasm.ProvingKey> {
     if (key) return key;
-    const resp = await fetch(keyUrl, { credentials: 'omit', cache: 'force-cache' });
+    // same-origin: our own origin only (a fronting proxy may need its cookie; no third party gets any).
+    const resp = await fetch(keyUrl, { credentials: 'same-origin', cache: 'force-cache' });
     if (!resp.ok || !resp.body) throw new Error(`proving key: HTTP ${resp.status}`);
     const total = Number(resp.headers.get('content-length') ?? 0) || undefined;
     const reader = resp.body.getReader();
