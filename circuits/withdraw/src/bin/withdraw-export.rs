@@ -14,9 +14,7 @@ use std::{
 };
 
 use ark_bls12_381::{Bls12_381, Fr};
-use ark_ff::{BigInteger, PrimeField};
 use ark_groth16::Proof;
-use ark_serialize::CanonicalSerialize;
 use ark_std::rand::{SeedableRng, rngs::StdRng};
 use common::ext_data::ExtData;
 use common::merkle::MerkleTree;
@@ -25,6 +23,10 @@ use common::ton_cell::{PoolParams, parse_boc, pool_address};
 use common::vectors::fake_note;
 use serde_json::json;
 use withdraw::{PrivateInputs, PublicInputs, insecure_setup, prove, verify};
+
+#[path = "export_util/mod.rs"]
+mod export_util;
+use export_util::{addr, fr_bytes, hex, point_bytes, push_addr, raw};
 
 /// Tree depth of the test pool (working assumption, spec #6).
 const DEPTH: usize = 20;
@@ -78,46 +80,6 @@ struct Case {
     recipient: TonAddress,
     relayer: TonAddress,
     fee: u128,
-}
-
-fn addr(wc: i8, b: u8) -> TonAddress {
-    TonAddress { workchain: wc, hash: [b; 32] }
-}
-
-fn push_hex(s: &mut String, bytes: &[u8]) {
-    for b in bytes {
-        s.push_str(&format!("{b:02x}"));
-    }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let mut s = String::from("0x");
-    push_hex(&mut s, bytes);
-    s
-}
-
-fn fr_bytes(x: &Fr) -> [u8; 32] {
-    let be = x.into_bigint().to_bytes_be();
-    let mut out = [0u8; 32];
-    out[32 - be.len()..].copy_from_slice(&be);
-    out
-}
-
-fn point_bytes<T: CanonicalSerialize>(p: &T) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let mut v = Vec::new();
-    p.serialize_compressed(&mut v)?;
-    Ok(v)
-}
-
-fn push_addr(out: &mut Vec<u8>, a: &TonAddress) {
-    out.push(a.workchain as u8);
-    out.extend_from_slice(&a.hash);
-}
-
-fn raw(a: &TonAddress) -> String {
-    let mut s = format!("{}:", a.workchain);
-    push_hex(&mut s, &a.hash);
-    s
 }
 
 fn write_vk(out: &Path) -> Result<(), Box<dyn std::error::Error>> {

@@ -20,6 +20,14 @@ Exact versions are locked in `Cargo.lock` and `package-lock.json`. This file rec
 
 Removed on 2026-11-22 with the move to Acton: `@ton/blueprint`, `@ton/sandbox`, `@ton/test-utils`, `@ton/core`, `@ton/ton`, `@ton/crypto`, `@ton/tolk-js`, `@ton-community/func-js`, `jest`, `ts-jest`, `ts-node`, `typescript`, `@types/jest`, `@types/node`.
 
+## CI actions (pinned by commit SHA, `.github/workflows/ci.yml`)
+
+| Action                     | Version | Commit                                     |
+| -------------------------- | ------- | ------------------------------------------ |
+| actions/checkout           | v6.0.2  | `de0fac2e4500dabe0009e67214ff5f5447ce83dd` |
+| ton-blockchain/setup-acton | v1.2.0  | `0f9f436843d740466cae2d7411ff59072dde942e` |
+| actions/setup-node         | v7.1.0  | `949feb2413d6458794dcd2491c4babbbce0c15c1` |
+
 ## Rust crates (direct, exact, `[workspace.dependencies]`)
 
 | Crate                 | Version                                                                        |

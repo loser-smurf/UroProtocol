@@ -1,0 +1,78 @@
+{
+  "commitments": [
+    "0x631326933ecde52b6c79871dc1cdcf10afab4cca2d20cf4a4f1c824bb3b7c93a",
+    "0x2a46c4e5d86daa52990954281227638aa583657a6c0ff667649c74e6f99c7038",
+    "0x26f81c76c48ac727094ae8ff83a994c2eca3f13dafcba9d48a6126c3a9554551",
+    "0x0bf98725fab3c1838d2c9b543253526f8b75cd936a0341e9f643164deba9ab10",
+    "0x382f1bb93475ce85fc6e6dae59ad9887b389dac19bb53d93f31ad10631e9a1b4",
+    "0x302222f2308b1f9898adb17389c308b10e31ca33b87c4efd96d2816ee39aecdc",
+    "0x41cb523d5ee1a8497198cbb0e4dcc89cda9c35e6cc24509926ba12db8b646393",
+    "0x13e8287bf700cd56684565f326d16d67cd8f70e1519927068fe4f60c4391002c",
+    "0x5d408fd1f3743f514e5ebd191d52d20004e13793c7830d148000ce568921a052",
+    "0x1c6b5ba5579d37af1c6f1212a21784ffa416d6eaa9b610cbb5a45b0c9ccf3f55",
+    "0x709ae717b9b3c4504d9937333d0b45094f6ac24f0fd9a3a818ef84b32d127cc8",
+    "0x4f49b7419c282bdf1122b6dec2f3c943158fb9e0470983b08ff5a389609ca209"
+  ],
+  "deposits": 12,
+  "notes": "fake_note(100 + i) for i in 0..12",
+  "other_pool": "0:a42ccefc1ebbd7b94625535925a5f1a6f43d6b8d2d36f77b4eb0a3e088e0ea3c",
+  "pool": "0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152",
+  "pool_code_hash": "0xfd9db0260fdf40084d6c684b1c3e0a01a15a2f91ec6f4b220f737b068b386cc7",
+  "proofs": [
+    {
+      "bound_pool": "0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152",
+      "ext_data_hash": "0x006182378088fd17f3d3b2c8f0497097ec3b7db545c5651291feb1c09cda3bde",
+      "fee": "100000000",
+      "kind": 0,
+      "network_global_id": -3,
+      "nullifier_hash": "0x3d3092affedae64eaa576aba4ad87c0b4988aca1e1ca5d2a9b59525176c0ac33",
+      "pi_a": "0x8c7d1cc3db99c117dde55d403da6eee8d7ac7d1e2d6a311335239bef6452f2c7c23c65063d868d8f8f6633bbf84c73b4",
+      "pi_b": "0x8a600b74bfb47e1eb14e8c737b9fad5e3038092f64f8adecb46bfd59db55ae7a4d6b46830550ca3952c22ca3d79488b703ac2793e4ef10841322844fe447dda93176a9387d072b0c8e23cad618090b145d54e75555cd14cf235c765bd3eda1c9",
+      "pi_c": "0x89fd10a4bac4e62fa444d57fdf49fd12a3d672495b0048bf1bd7fbdcd83e151025c3f621137f2b3692bb006ce89a76d0",
+      "recipient": "0:e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+      "relayer": "0:e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2"
+    },
+    {
+      "bound_pool": "0:a42ccefc1ebbd7b94625535925a5f1a6f43d6b8d2d36f77b4eb0a3e088e0ea3c",
+      "ext_data_hash": "0x007ee64915eb1b44031f366817d1e6dfd047d89514cbe383ad635d2ed1aee3cc",
+      "fee": "100000000",
+      "kind": 1,
+      "network_global_id": -3,
+      "nullifier_hash": "0x3d3092affedae64eaa576aba4ad87c0b4988aca1e1ca5d2a9b59525176c0ac33",
+      "pi_a": "0x813c0aaf211870ff7cbd02ef9b7243bff4380ad236d07b3264c27d9e28ad61dba6a294e2e9d88fb553c751acf4033f80",
+      "pi_b": "0x99bc0d4a6018e73d28bfdc4c74228909f1ba7dc7054ed621f92a1be17f8758bcb01703b16640f34fe21b5469a333abe217c03ddab7f29b2627f55919a5ff8c3d51da42711eb5ff5eddc091c39fb2c3c1838e6f360736bd36c8c8cba05ef51af2",
+      "pi_c": "0xb7b388664a1d16223cd844986964eb896bfd697cba674a9b08ed32def447d22e6e4fabe9ea5eac68224a7691aca2025a",
+      "recipient": "0:e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+      "relayer": "0:e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2"
+    },
+    {
+      "bound_pool": "0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152",
+      "ext_data_hash": "0x00440aa68d7550fb5a3ff9d5b80cfb6d4638b2ef47b89e905b4d07854a61e584",
+      "fee": "10000000001",
+      "kind": 2,
+      "network_global_id": -3,
+      "nullifier_hash": "0x3d3092affedae64eaa576aba4ad87c0b4988aca1e1ca5d2a9b59525176c0ac33",
+      "pi_a": "0x8310c53b1f5d82efb6f00266f1a8607f1aba335be81a6ddc6f4162de41668750e3f50e243af36500c67850c2bf81737b",
+      "pi_b": "0xad240b3eb72e1caf3116470f252174abc64b312d63bb5fca1ad8022827c65ef572400057d984563a8d1fe86f37667e2410021d627f63e168b1aa66ee1c0466290cdbeee8e04006815c724bd19ea42d8b1bcbfcf7aff950f165c307a909ad3263",
+      "pi_c": "0xa2fa307493dc0bbf623a058508ef007685d37785e743ad891de7993935eb1dff5a34b53733b05f8f993c3737f981cfdd",
+      "recipient": "0:e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+      "relayer": "0:e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2"
+    },
+    {
+      "bound_pool": "0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152",
+      "ext_data_hash": "0x0042360a7c52d0dd0a0647be95f64bdfb3185a5c29b58565af08e35f7555439c",
+      "fee": "100000000",
+      "kind": 3,
+      "network_global_id": -239,
+      "nullifier_hash": "0x3d3092affedae64eaa576aba4ad87c0b4988aca1e1ca5d2a9b59525176c0ac33",
+      "pi_a": "0x8449c36244ea5b515604343c29e817c02c19281cec38e9996cd5bba791c6b41e9ac966973701585f0f94a813f92f6317",
+      "pi_b": "0x92ee89b6f10a4b414e50c023bc1cec2e334abd7ebf3612e0547d4f91b584374602086c9b5c69a74c5df8f920aab147a5152af2fbb4191cc32c6e42a937abd741711b5a625b8e5b564d92ba5e1d5c9908edef7a8be7b899d8cc1653ffdca542e9",
+      "pi_c": "0xa274bcb29e5766bbec8cc8226003bd4af736d3c9edc0d5311856fc285c38f566cff693605737da3ee3d85f6d881e623d",
+      "recipient": "0:e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+      "relayer": "0:e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2"
+    }
+  ],
+  "root": "0x33e1be2123eba63ee8d0b1b661c7affbada3f9853e9fed19f7ebcdde68605c0b",
+  "warning": "INSECURE fixed-seed setup and FAKE notes. Test data only.",
+  "withdrawn_deposit": 7
+}

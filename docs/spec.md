@@ -411,3 +411,24 @@ A model predicts each operation's payouts (root known, value ≥ minimum, note n
 Last run: 600 operations (159 deposits, 46 rejected deposits, 143 withdrawals, 48 repeats, 57 bounces, 41 out-of-gas, 53 races, 53 forgeries). Each of these mutants breaks it: the nullifier never remembers, `AlreadySpent` pays out, a bounce pays out, a payout takes two denominations, the `SpentOk` sender check throws a different code.
 
 **Limits.** Random sequences cover only the proofs that exist (5 withdrawable cases, 4 notes), one pool, no storage time and one gas price outside the bounce operations. It is a test, not a proof.
+
+## 21. End-to-end test and CI (step 8, 2026-11-23)
+
+**Rust utility** `e2e-export <out_dir> <pool_code.boc> <N> <k>` (crate `withdraw`): N FAKE deposits (`fake_note(100 + i)`), the depth-20 tree, the root, and Groth16 proofs for the note of deposit `k`, written to `circuits/withdraw/artifacts/e2e.{json,bin}`. `npm run gen:withdraw` runs it with N = 12, k = 7. Proof kinds: 0 valid for the canonical pool; 1 bound to the same pool code with denomination 20 TON; 2 with `fee = denomination + 1`; 3 bound to mainnet's global id.
+
+**Acton test** `tests/e2e.test.tolk` makes the same N deposits, checks that the pool's root equals the Rust root, and withdraws with the Rust proofs:
+
+| scenario                                            | result                                                                                                    |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| valid proof, value = `getWithdrawMinValue()`        | recipient (fresh address) gets `denomination − fee`, relayer `fee`; nullifier spent; pool −1 denomination |
+| replay, same and other sender                       | `AlreadySpent`, refund only                                                                               |
+| recipient / relayer / fee / nullifier hash replaced | 413, nothing sent to the nullifier                                                                        |
+| another known root (after N − 1 deposits)           | 413                                                                                                       |
+| root not in the history                             | 412                                                                                                       |
+| N + 29 deposits after the root (history 30)         | still pays out                                                                                            |
+| N + 30 deposits after the root                      | root overwritten in the ring: 412                                                                         |
+| `fee = denomination + 1` (real proof)               | 411, before the proof                                                                                     |
+| proof for the 20 TON pool                           | 413 here; pays out on the 20 TON pool after the same deposits                                             |
+| proof for mainnet                                   | 413                                                                                                       |
+
+**CI** (`.github/workflows/ci.yml`, GitHub Actions, `ubuntu-latest`): `cargo fmt --check`, `clippy -D warnings`, `cargo test`; Acton build, `fmt --check`, `check`, `test` (includes the e2e test); a job that reruns every generator (`gen:nullifier-code`, `gen:withdraw`, `gen:toy`) and fails on any diff, so the committed verifier equals the `export-ton-verifier` output for the committed key (invariant 7) and every vector is reproducible; Prettier. Actions are pinned by commit SHA: `actions/checkout` v6.0.2, `ton-blockchain/setup-acton` v1.2.0 (Acton version from `Acton.toml`), `actions/setup-node` v7.1.0. The workflow has only `contents: read`, no secrets and no deploys. A dry run of every step on a clean copy of the repository (no `.acton/`, `gen/`, `build/`, `target/`) passed locally on macOS; it has not run on GitHub yet (question 49).

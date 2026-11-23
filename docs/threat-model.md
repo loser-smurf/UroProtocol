@@ -266,3 +266,13 @@ Mutation tests regenerate the proofs for every mutant.
 | --- | ----------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
 | B1  | A sequence of individually safe operations drains pooled funds    | Each handler keeps the previous balance or pays exactly one denomination | Property test: invariant after every one of 600 random operations; 5 mutations fail |
 | B2  | A note is paid without being marked, or marked without being paid | Payout only on `SpentOk` from the nullifier that just marked it          | Property test: payouts == spent nullifiers after every operation                    |
+
+## End to end (step 8)
+
+| #   | Attack / failure                                                | Mitigation                                    | Covered by                                                  |
+| --- | --------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------- |
+| E1  | Rust client and contract build different trees (no proof works) | Same Poseidon, same insertion order           | e2e: on-chain root == Rust root after the same N deposits   |
+| E2  | Old root evicted while users still hold proofs for it           | History of 30 roots; boundary documented      | e2e: N + 29 deposits still pay, N + 30 rejected (412)       |
+| E3  | Bound fields replaced in transit by a relayer                   | `extDataHash` public input                    | e2e: recipient, relayer, fee, nullifier hash replaced → 413 |
+| E4  | Proof replayed on a pool with another denomination              | Pool address in `extDataHash`                 | e2e: rejected here, valid only on its own pool              |
+| E5  | Committed verifier or vectors drift from their generators       | CI regenerates everything and fails on a diff | CI job `generated` (not run on GitHub yet, question 49)     |

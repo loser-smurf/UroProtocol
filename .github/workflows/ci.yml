@@ -1,0 +1,91 @@
+# CI (step 8.4): Rust checks, contracts and the end-to-end cycle in Acton's emulator, and a
+# check that every generated artifact (verifier, wrappers, nullifier code, proofs, e2e vectors)
+# is exactly what the generators produce from the committed sources (invariant 7).
+# Third-party actions are pinned by commit SHA (tags checked against the GitHub API).
+# No secrets, no deploys: everything runs in the emulator with INSECURE test keys.
+
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
+
+env:
+    CARGO_TERM_COLOR: always
+
+jobs:
+    rust:
+        name: Rust (fmt, clippy, test)
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              with:
+                  persist-credentials: false
+            - name: Toolchain from rust-toolchain.toml
+              run: rustup show active-toolchain || rustup toolchain install
+            - run: cargo fmt --all --check
+            - run: cargo clippy --workspace --all-targets -- -D warnings
+            - run: cargo test --workspace
+
+    contracts:
+        name: Contracts and e2e (Acton)
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              with:
+                  persist-credentials: false
+            - name: Setup Acton (version from Acton.toml)
+              uses: ton-blockchain/setup-acton@0f9f436843d740466cae2d7411ff59072dde942e # v1.2.0
+            - run: acton build
+            - run: acton fmt --check
+            - run: acton check --output-format github
+            # Includes tests/e2e.test.tolk: deposits -> Rust proof -> withdraw -> recipient paid.
+            - run: acton test
+
+    generated:
+        name: Generated artifacts are reproducible
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              with:
+                  persist-credentials: false
+            - name: Setup Acton (version from Acton.toml)
+              uses: ton-blockchain/setup-acton@0f9f436843d740466cae2d7411ff59072dde942e # v1.2.0
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: '26'
+            - name: Toolchain from rust-toolchain.toml
+              run: rustup show active-toolchain || rustup toolchain install
+            - run: npm ci
+            - name: Regenerate everything
+              run: |
+                  npm run gen:nullifier-code
+                  npm run gen:withdraw
+                  npm run gen:toy
+            - name: Nothing changed
+              run: |
+                  git status --short
+                  git diff --stat
+                  git diff --exit-code
+                  test -z "$(git status --porcelain)"
+
+    docs:
+        name: Prettier
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: '26'
+            - run: npm ci
+            - run: npx prettier --check .
