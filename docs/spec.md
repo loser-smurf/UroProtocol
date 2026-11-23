@@ -432,3 +432,20 @@ Last run: 600 operations (159 deposits, 46 rejected deposits, 143 withdrawals, 4
 | proof for mainnet                                   | 413                                                                                                       |
 
 **CI** (`.github/workflows/ci.yml`, GitHub Actions, `ubuntu-latest`): `cargo fmt --check`, `clippy -D warnings`, `cargo test`; Acton build, `fmt --check`, `check`, `test` (includes the e2e test); a job that reruns every generator (`gen:nullifier-code`, `gen:withdraw`, `gen:toy`) and fails on any diff, so the committed verifier equals the `export-ton-verifier` output for the committed key (invariant 7) and every vector is reproducible; Prettier. Actions are pinned by commit SHA: `actions/checkout` v6.0.2, `ton-blockchain/setup-acton` v1.2.0 (Acton version from `Acton.toml`), `actions/setup-node` v7.1.0. The workflow has only `contents: read`, no secrets and no deploys. A dry run of every step on a clean copy of the repository (no `.acton/`, `gen/`, `build/`, `target/`) passed locally on macOS; it has not run on GitHub yet (question 49).
+
+## 22. Testnet pool (step 9.7, deployed 2026-11-23)
+
+**INSECURE: the verifier uses the fixed-seed test setup; anyone can forge proofs. Testnet value only.**
+
+| field              | value                                                                                    |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| address            | `kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB`                                       |
+| raw                | `0:9859cfe0df39d9df1b1b2ed6fe66e2e01f17ae834c65c307d85159426e5350a1`                     |
+| code hash          | `0xfd9db0260fdf40084d6c684b1c3e0a01a15a2f91ec6f4b220f737b068b386cc7` (= `build("Pool")`) |
+| parameters         | denomination 1 TON, depositFee 0.3 TON, depth 20, history 30, 4 levels per step          |
+| initial balance    | 0.2 TON (Init gas 45 860; balance after Init 0.1969 TON)                                 |
+| deploy transaction | lt `111571328000003`, hash `IKTi4PRAeSkt1/4gdmh3nOxQ/rYjs70cY5x9xMgFYc4=`                |
+
+Deployed with `acton script scripts/deploy_pool.tolk --net testnet` (wallet `deployer-v5`, W5). The script refuses any network whose global id (config 19, fetched from the network) is not −3, and does nothing if the pool exists. Checked on chain with `acton rpc`: code hash, storage (empty tree), getters `getDenomination`, `getDepositFee`, `getNextIndex = 0`, `getWithdrawMinValue = 43 146 672` nanoton (the same as in the emulator: testnet prices equal the bundled config today).
+
+**Found:** inside `acton script`, `blockchain.configParam(19)` returns the script VM's local config (−239) even with `--net testnet`; the network's config comes from `scripts.fetchConfig()`. Testnet's global id is −3 (question 42).
