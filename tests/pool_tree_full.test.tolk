@@ -13,7 +13,7 @@ import "@contracts/pool"
 import "@wrappers/Pool.gen"
 
 const DENOMINATION = 10000000000 // 10 TON
-const DEPOSIT_FEE = 200000000 // 0.2 TON, placeholder until spec #5
+const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10 (depth 20)
 const DEPTH = 3
 const HISTORY = 5
 

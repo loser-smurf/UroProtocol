@@ -142,3 +142,11 @@ One external out message per accepted deposit, emitted in the `Deposit` transact
 | L4  | A log is emitted for a deposit whose insertion later stalls                           | The leaf index is fixed when the log is emitted; the insertion can only complete with that leaf (I1–I3), and any `ContinueInsert` finishes it | Design; I-tests                                                                                                                                                                                               |
 
 Note: the deposit transaction itself is public (its inbound message shows the sender); the log adds no new link to it.
+
+## Deposit cost and storage reserve (step 6.7)
+
+| #   | Attack / failure                                                                             | Mitigation                                                                                      | Covered by                                                                         |
+| --- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| R1  | Pool runs out of balance for storage and gets frozen with users' funds                       | Each deposit leaves `depositFee − cost` (≥ 0.15 TON) in the pool; storage is 0.009 TON per year | Test: balance after 10 deposits a month apart ≥ `K × denomination + reserve bound` |
+| R2  | A specific leaf position makes a deposit exceed `depositFee` or a step exceed the gas budget | Worst case measured over first, last and mixed leaf paths; fee set at 2.1 × the worst           | Test: 7 leaf positions incl. 0 and 2^20 − 1; every step < 500 k gas                |
+| R3  | Gas price rise makes `depositFee` insufficient                                               | 2× margin; stalled insertion can be resumed by anyone (S7)                                      | Open question 35                                                                   |

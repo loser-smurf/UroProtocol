@@ -20,7 +20,7 @@ const MERKLE4_BIN = "crates/common/vectors/merkle_depth4.bin"
 const MERKLE20_BIN = "crates/common/vectors/merkle_depth20.bin"
 
 const DENOMINATION = 10000000000 // 10 TON
-const DEPOSIT_FEE = 200000000 // 0.2 TON, placeholder until spec #5
+const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10 (depth 20)
 /// Each step must stay under half of the 1M transaction gas limit (spec.md #2).
 const MAX_STEP_GAS = 500000
 

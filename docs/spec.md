@@ -2,14 +2,14 @@
 
 Status of the six design decisions from `TASK_PROMPT.md`. A decision is final only when marked **Approved**.
 
-| #   | Decision                                   | Status       |
-| --- | ------------------------------------------ | ------------ |
-| 1   | Hash function                              | **Approved** |
-| 2   | Where the Merkle tree is updated           | **Approved** |
-| 3   | Verifier: separate contract or inside pool | Pending      |
-| 4   | Nullifier storage and reservation          | Pending      |
-| 5   | Deposit matching, storage and gas reserves | Pending      |
-| 6   | Tree depth and roots-history size          | Pending      |
+| #   | Decision                                   | Status                                                          |
+| --- | ------------------------------------------ | --------------------------------------------------------------- |
+| 1   | Hash function                              | **Approved**                                                    |
+| 2   | Where the Merkle tree is updated           | **Approved**                                                    |
+| 3   | Verifier: separate contract or inside pool | Pending                                                         |
+| 4   | Nullifier storage and reservation          | Pending                                                         |
+| 5   | Deposit matching, storage and gas reserves | Partly fixed: exact value (§9), `depositFee` for depth 20 (§10) |
+| 6   | Tree depth and roots-history size          | Pending                                                         |
 
 ## 1. Hash function — Poseidon (Approved 2026-11-22)
 
@@ -181,3 +181,32 @@ Profile of one hash: the modular multiplications themselves are 828 × 26 gas �
 **Getters:** `getDenomination`, `getDepositFee`, `getRoot`, `getNextIndex`, `isKnownRoot(root)` (0 is never a known root).
 
 **Gas:** `Init` at depth 20 / history 30 uses 44 808 gas (emulator).
+
+## 10. Deposit cost, `depositFee` and storage reserve (step 6.7, 2026-11-23)
+
+**Status:** `depositFee` fixed for the working parameters depth 20 / history 30 / 4 levels per step. It must be re-measured if #6 changes these, and re-checked against testnet prices (open question 26). Other parts of #5 stay open.
+
+**Measured** (`tests/pool_gas.test.tolk`, Acton emulator, its bundled basechain prices: about 66.7 nanoton per gas unit). To reach any leaf without a million deposits, measurement pools are deployed with a planted `nextIndex`; Poseidon's cost does not depend on the values hashed.
+
+| leaf index            | max step gas | total gas | total cost (gas + forward fees) |
+| --------------------- | ------------ | --------- | ------------------------------- |
+| 0 (all left children) | 447 339      | 2 141 972 | **0.1431 TON** (worst)          |
+| 1                     | 447 339      | 2 134 151 | 0.1426 TON                      |
+| 2^19                  | 439 518      | 2 134 151 | 0.1426 TON                      |
+| 0x55555 / 0xAAAAA     | 431 322      | 2 061 887 | 0.1378 TON                      |
+| 2^20 − 2              | 414 480      | 1 986 323 | 0.1328 TON                      |
+| 2^20 − 1 (last leaf)  | 414 480      | 1 977 677 | 0.1322 TON                      |
+
+The worst case is the **first** leaf, not the last: a left child also writes its `filledSubtrees` entry. Every deposit takes 5 transactions; the costliest step uses 447 339 gas (< 50 % of the limit).
+
+**Storage.** The pool's state has a fixed size (139 cells, 91 791 bits at depth 20 / history 30; it does not grow with deposits) and costs about **0.009 TON per year**.
+
+**Choice: `depositFee = 0.3 TON`** at depth 20, about 2.1 × the measured worst case. The margin covers a gas price increase of about 2× (the fee is immutable per pool, gas prices are set by the network config). What is not spent on gas and forward fees stays in the pool as its storage reserve: at least `0.3 − 0.1431 ≈ 0.157 TON` per deposit, about 17 years of storage.
+
+**Reserve invariant (tested).** After `K` deposits the pool balance is at least `K × denomination + initial balance + K × (depositFee − 0.15 TON) − storage paid`. With 10 deposits one month apart and 1 TON initial balance: balance 102.566 TON, reserve 2.566 TON (bound 2.490 TON).
+
+**Consequences.**
+
+- The reserve has no owner and no withdrawal path (invariant 6): surplus fees stay locked in the pool forever.
+- If gas prices rise above about 2× the emulator's, a deposit's continuation stops; the next depositor is blocked until anyone pays a `ContinueInsert` (S7). The deposit itself is never lost.
+- The initial balance sent with `Init` pays storage until the first deposits; 1 TON covers about 100 years at current prices.

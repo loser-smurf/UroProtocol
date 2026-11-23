@@ -18,7 +18,7 @@ const MERKLE4_BIN = "crates/common/vectors/merkle_depth4.bin"
 const MERKLE20_BIN = "crates/common/vectors/merkle_depth20.bin"
 
 const DENOMINATION = 10000000000 // 10 TON
-const DEPOSIT_FEE = 200000000 // 0.2 TON, placeholder until spec #5
+const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10 (depth 20)
 
 fun params(depth: int, historySize: int, levelsPerStep: int): PoolStorage {
     return {
