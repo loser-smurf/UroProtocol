@@ -1501,9 +1501,11 @@ dependencies = [
  "ark-groth16",
  "ark-r1cs-std",
  "ark-relations",
+ "ark-serialize",
  "ark-snark",
  "ark-std",
  "common",
+ "serde_json",
 ]
 
 [[package]]

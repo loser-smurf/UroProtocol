@@ -6,7 +6,7 @@ Status of the six design decisions from `TASK_PROMPT.md`. A decision is final on
 | --- | ------------------------------------------ | ----------------------------------------------------------------- |
 | 1   | Hash function                              | **Approved**                                                      |
 | 2   | Where the Merkle tree is updated           | **Approved**                                                      |
-| 3   | Verifier: separate contract or inside pool | Pending                                                           |
+| 3   | Verifier: separate contract or inside pool | **Approved** (inside the pool, §14)                               |
 | 4   | Nullifier storage and reservation          | Partly fixed: one contract per nullifier (§12); pool flow pending |
 | 5   | Deposit matching, storage and gas reserves | Partly fixed: exact value (§9), `depositFee` for depth 20 (§10)   |
 | 6   | Tree depth and roots-history size          | Pending                                                           |
@@ -268,3 +268,35 @@ The worst case is the **first** leaf, not the last: a left child also writes its
 
 - computes nullifier addresses locally (never asks a node for them; the pool has no get-method for it);
 - learns whether a note is spent only from the full list of spent nullifiers (downloaded whole, like the deposit list), or after its own withdrawal, when the hash is public anyway.
+
+## 14. Withdraw message and checks (step 7.3, 2026-11-23)
+
+**Decisions (project owner, 2026-11-23).**
+
+- **#3 approved: the verifier lives inside the pool.** The pool imports the generated `contracts/withdraw_verifier.tolk` (unchanged `export-ton-verifier` output, invariant 7) and calls `loadCheckedProof` + `groth16VerifyArray` synchronously, before any state change. No async verifier, so no double-spend window between pool and verifier. The generated file's own `onInternalMessage` and `get fun verify` are not active in the pool (tested: its `Verify` opcode is rejected with 63; get-method `verify` does not exist, exit 11). As a separate contract the generated verifier would not work for us anyway: it sends no reply on success.
+- **Leftover gas goes to the sender** of the withdraw message (`in.senderAddress`); the body carries no `origin` field, so it has no free-form address a client could fill differently.
+- **Network id from config param 19**, read at withdraw time; a pool can only accept proofs for the network it runs on.
+
+**Body** (`Withdraw`, opcode `0x55524f57`): `proof` (ref: cell with exactly three refs `piA` 48 B, `piB` 96 B, `piC` 48 B, compressed), `root:uint256`, `nullifierHash:uint256`, `ext` (ref: `recipient | relayer | fee:uint128`). The ext fields are in a ref because the whole body does not fit one cell (1 174 bits). Both refs are parsed strictly.
+
+**Public inputs** `[root, nullifierHash, extDataHash]`; `extDataHash` is computed by the pool from `global_id` (config 19), its own address, `recipient`, `relayer`, `fee` (encoding of §7). It is never sent.
+
+**Order of checks** (each one throws before anything is written):
+
+| #   | check                                                                                                                    | error                                                           |
+| --- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| 1   | opcode and strict parse                                                                                                  | 63 / parse errors                                               |
+| 2   | `value ≥ WITHDRAW_MIN_VALUE` (0.2 TON, provisional)                                                                      | 408                                                             |
+| 3   | `root < r`, `nullifierHash < r`                                                                                          | 409                                                             |
+| 4   | domain: pool initialised; recipient and relayer in workchain 0 or −1; `extDataHash` from this pool's address and network | 403 / 410 (a foreign pool or network shows up as 413 in step 7) |
+| 5   | `fee ≤ denomination`                                                                                                     | 411                                                             |
+| 6   | `isKnownRoot(root)`                                                                                                      | 412                                                             |
+| 7   | Groth16 verify (the verifier also checks point encodings, subgroups and inputs `< r`)                                    | 413 / 258                                                       |
+
+There is no explicit "domain field" to compare: the domain is bound by computing `extDataHash` from the pool's own address and the network id, so a proof for another pool or network fails the verification (tested with real proofs for both).
+
+**Until step 7.4** a withdraw that passes every check throws `WithdrawNotImplemented` (499): nothing changes, the value bounces.
+
+**Measured** (emulator): all checks including verification ≈ 129 000 gas; a rejection at the root check ≈ 23 700 gas; a rejection at the value check < 20 000 gas. The pool code grew to about 11.4 kB (BOC) with the verifier: storage 159 cells, 0.0103 TON per year (was 0.009). Deposit cost unchanged (0.1432 TON worst case).
+
+**Test artifacts** (`npm run gen:withdraw`, INSECURE fixed-seed setup, FAKE notes): `circuits/withdraw/artifacts/{vk.json, pool_code.boc, withdraw_proofs.json, withdraw_proofs.bin}`. Proofs are bound to the canonical test pool's address, which depends on the pool code; a test fails until the artifacts are regenerated after any pool code change.

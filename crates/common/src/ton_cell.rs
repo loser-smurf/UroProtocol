@@ -148,6 +148,15 @@ impl CellBuilder {
         self
     }
 
+    /// Appends a `coins` value (`VarUInteger 16`): 4-bit byte length, then the value in that
+    /// many big-endian bytes (0 is just a zero length). Values above 2^120 - 1 do not fit.
+    pub fn coins(&mut self, v: u128) -> &mut Self {
+        assert!(v >> 120 == 0, "coins value above 2^120 - 1");
+        let bytes = v.to_be_bytes();
+        let skip = bytes.iter().take_while(|&&b| b == 0).count();
+        self.uint((16 - skip) as u64, 4).bytes(&bytes[skip..])
+    }
+
     /// Appends an internal address as `addr_std$10 anycast:0 workchain:int8 hash:bits256`.
     pub fn address(&mut self, a: &TonAddress) -> &mut Self {
         self.uint(0b10, 2).bit(false).uint(u64::from(a.workchain as u8), 8).bytes(&a.hash)
@@ -297,6 +306,40 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Deploy parameters of a pool (`PoolStorage` in `contracts/pool.tolk`, spec §9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoolParams {
+    /// Nanoton per deposit and per withdrawal.
+    pub denomination: u128,
+    /// Nanoton a depositor adds for gas and storage.
+    pub deposit_fee: u128,
+    /// Tree depth.
+    pub depth: u8,
+    /// Roots history size.
+    pub history_size: u8,
+    /// Tree levels per insertion step.
+    pub levels_per_step: u8,
+}
+
+/// Canonical initial data of a pool: the parameters and `tree = null` (spec §9, threat P1).
+pub fn pool_data(p: &PoolParams) -> Cell {
+    CellBuilder::new()
+        .coins(p.denomination)
+        .coins(p.deposit_fee)
+        .uint(u64::from(p.depth), 8)
+        .uint(u64::from(p.history_size), 8)
+        .uint(u64::from(p.levels_per_step), 8)
+        .bit(false) // tree: null
+        .build()
+        .expect("pool parameters fit in a cell")
+}
+
+/// Address of the canonical pool for `code` and `params`. A client must refuse a pool whose
+/// address differs: its StateInit may hold a planted tree (threat model P1).
+pub fn pool_address(code: &Cell, workchain: i8, params: &PoolParams) -> TonAddress {
+    state_init_address(workchain, code, &pool_data(params))
+}
+
 /// Compiled code of `contracts/nullifier.tolk`, as built by Acton. Regenerated with
 /// `npm run gen:nullifier-code`; the Acton test `nullifier_address.test.tolk` fails if it no
 /// longer matches the contract.
@@ -415,6 +458,24 @@ mod tests {
         let mut self_ref = vec![0xb5, 0xee, 0x9c, 0x72, 0x01, 0x01, 1, 1, 0, 3, 0];
         self_ref.extend_from_slice(&[0x01, 0x00, 0x00]);
         assert!(parse_boc(&self_ref).is_err());
+    }
+
+    #[test]
+    fn coins_encoding() {
+        let zero = CellBuilder::new().coins(0).build().unwrap();
+        assert_eq!(zero.bit_len(), 4);
+        let one = CellBuilder::new().coins(1).build().unwrap();
+        assert_eq!((one.bit_len(), one.data.clone()), (12, vec![0x10, 0x10]));
+        let ton = CellBuilder::new().coins(1_000_000_000).build().unwrap();
+        assert_eq!(ton.bit_len(), 4 + 32); // 0x3b9aca00: 4 bytes
+        let max = CellBuilder::new().coins((1u128 << 120) - 1).build().unwrap();
+        assert_eq!(max.bit_len(), 4 + 120);
+    }
+
+    #[test]
+    #[should_panic(expected = "coins value above")]
+    fn coins_above_max_panics() {
+        CellBuilder::new().coins(1u128 << 120);
     }
 
     #[test]

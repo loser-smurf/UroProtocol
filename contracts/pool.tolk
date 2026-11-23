@@ -1,5 +1,6 @@
-// Privacy pool for native TON. Implemented: storage, deploy, opcode dispatch and deposit
-// (steps 6.1-6.4). Withdraw is not implemented yet.
+// Privacy pool for native TON. Implemented: storage, deploy, opcode dispatch, deposit
+// (steps 6.1-6.8) and the withdraw checks (step 7.3). The withdraw payout is not implemented
+// yet: after every check passes, `Withdraw` throws `WithdrawNotImplemented`.
 //
 // - All parameters come from the StateInit. There is no admin, owner, setter or upgrade path.
 // - The canonical initial data holds the parameters and `tree = null`. The empty tree is built
@@ -24,6 +25,7 @@
 import "@contracts/merkle_tree"
 import "@contracts/nullifier_types"
 import "@contracts/poseidon_constants"
+import "@contracts/withdraw_verifier"
 import "@gen/Nullifier.code"
 
 enum PoolErrors {
@@ -41,7 +43,30 @@ enum PoolErrors {
     WrongDepositValue = 406
     /// Extra currencies attached; the pool takes native TON only.
     ExtraCurrenciesNotAccepted = 407
+    /// Withdraw message carries less than WITHDRAW_MIN_VALUE.
+    WithdrawValueTooLow = 408
+    /// `root` or `nullifierHash` is not a canonical field element (>= r).
+    InputNotCanonical = 409
+    /// Recipient or relayer is not in workchain 0 or -1 (outside the extDataHash encoding).
+    BadAddress = 410
+    /// `fee` is larger than the denomination.
+    FeeTooHigh = 411
+    /// `root` is not in the roots history.
+    UnknownRoot = 412
+    /// The Groth16 proof does not verify for these public inputs.
+    WrongProof = 413
+    /// Network config param 19 (global id) is missing.
+    NoGlobalId = 414
+    /// Every withdraw check passed; the payout comes in step 7.4. Nothing was changed.
+    WithdrawNotImplemented = 499
 }
+
+/// Smallest value a withdraw message must carry (gas for the checks and the proof
+/// verification; provisional until the payout flow is measured, spec §14).
+const WITHDRAW_MIN_VALUE = 200000000 // 0.2 TON
+
+/// Domain tag of the extDataHash encoding: "uwd1" (spec §7).
+const EXT_DATA_TAG = 0x75776431
 
 /// Largest value a message can carry: `coins` is VarUInteger 16 (120 bits).
 const MAX_COINS = (1 << 120) - 1
@@ -81,7 +106,27 @@ struct (0x55524f44) Deposit {
 /// itself, and accepted from anyone to resume a stuck insertion.
 struct (0x55524f43) ContinueInsert {}
 
-type PoolMessage = Init | Deposit | ContinueInsert
+/// Fields bound into the proof through `extDataHash`. In a ref: the whole withdraw body does
+/// not fit one cell.
+struct WithdrawExt {
+    recipient: address
+    relayer: address
+    fee: uint128
+}
+
+/// Withdraw: a Groth16 proof (cell with exactly three refs: piA, piB, piC) for the public
+/// inputs `[root, nullifierHash, extDataHash]`. `extDataHash` is not sent: the pool computes it
+/// from `ext`, its own address and the network's global id. Fixed shape; the leftover gas goes
+/// back to the sender of this message (spec §14), so no address of the client's choosing is
+/// carried besides recipient and relayer.
+struct (0x55524f57) Withdraw {
+    proof: cell
+    root: uint256
+    nullifierHash: uint256
+    ext: Cell<WithdrawExt>
+}
+
+type PoolMessage = Init | Deposit | ContinueInsert | Withdraw
 
 /// Topic of the deposit log, carried in the external destination (`ExtOutLogBucket`), so the
 /// body holds only protocol data. Future withdraw logs get their own topic.
@@ -190,7 +235,74 @@ fun onInternalMessage(in: InMessage) {
             // Throws NoPendingInsert if nothing is pending.
             runInsertStep(mutate st, balanceBeforeMessage(in.valueCoins));
         }
+        Withdraw => {
+            checkWithdraw(st, msg, in.valueCoins);
+            // Step 7.4: mark the nullifier and pay out. Until then nothing changes.
+            throw PoolErrors.WithdrawNotImplemented;
+        }
     }
+}
+
+/// The network's global id (config param 19), so a proof is valid on one network only.
+fun networkGlobalId(): int {
+    val param = blockchain.configParam(19);
+    assert (param != null) throw PoolErrors.NoGlobalId;
+    return param.beginParse().loadInt(32);
+}
+
+/// Workchain and account id of `a`; only workchains 0 and -1 are encodable (spec §7).
+fun encodableAddress(a: address): (int, int) {
+    val (wc, hash) = a.getWorkchainAndHash();
+    assert (wc == 0 || wc == -1) throw PoolErrors.BadAddress;
+    return (wc, hash);
+}
+
+/// `extDataHash = SHA-256("uwd1" | global_id:int32 | pool | recipient | relayer | fee:uint128)
+/// >> 8`, each address as workchain:int8 + account id:256 (spec §7). Always < r.
+fun extDataHash(globalId: int, pool: address, recipient: address, relayer: address, fee: int): int {
+    val (pwc, phash) = encodableAddress(pool);
+    val (rwc, rhash) = encodableAddress(recipient);
+    val (lwc, lhash) = encodableAddress(relayer);
+    val encoding = beginCell()
+        .storeUint(EXT_DATA_TAG, 32)
+        .storeInt(globalId, 32)
+        .storeInt(pwc, 8)
+        .storeUint(phash, 256)
+        .storeInt(rwc, 8)
+        .storeUint(rhash, 256)
+        .storeInt(lwc, 8)
+        .storeUint(lhash, 256)
+        .storeUint(fee, 128)
+        .endCell()
+        .beginParse();
+    return encoding.bitsHash() >> 8;
+}
+
+/// All withdraw checks, in the order of spec §14, before anything is changed:
+/// value -> canonical inputs -> domain (live pool, encodable addresses, extDataHash for this
+/// pool and network) -> fee <= denomination -> known root -> proof. Returns the ext fields.
+fun checkWithdraw(st: PoolStorage, msg: Withdraw, valueCoins: coins): WithdrawExt {
+    assert (valueCoins >= WITHDRAW_MIN_VALUE) throw PoolErrors.WithdrawValueTooLow;
+    assert (msg.root < BLS_R) throw PoolErrors.InputNotCanonical;
+    assert (msg.nullifierHash < BLS_R) throw PoolErrors.InputNotCanonical;
+    assert (st.tree != null) throw PoolErrors.NotInitialized;
+    // Strict parse of the ref: trailing bits or refs throw.
+    val ext = msg.ext.load();
+    val extHash = extDataHash(
+        networkGlobalId(),
+        contract.getAddress(),
+        ext.recipient,
+        ext.relayer,
+        ext.fee,
+    );
+    assert (ext.fee <= st.denomination) throw PoolErrors.FeeTooHigh;
+    assert (st.tree.isKnownRoot(msg.root, st.historySize)) throw PoolErrors.UnknownRoot;
+    // Generated verifier (contracts/withdraw_verifier.tolk): checks the point encodings and
+    // subgroups, and that every public input is < r.
+    val (piA, piB, piC) = loadCheckedProof(msg.proof);
+    val ok = groth16VerifyArray(piA, piB, piC, [msg.root, msg.nullifierHash, extHash]);
+    assert (ok) throw PoolErrors.WrongProof;
+    return ext;
 }
 
 /// Address of the nullifier contract for `nullifierHash` under `pool`: the canonical StateInit
