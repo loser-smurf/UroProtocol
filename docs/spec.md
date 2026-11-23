@@ -382,3 +382,17 @@ The withdraw gas depends on `historySize` (all roots are unpacked and scanned) a
 **Result:** the minimum for the test pool (history 30) is **0.0431 TON** at emulator prices (it was a fixed 0.2 TON). At 3× gas prices it is 0.0683 TON. A withdraw with exactly the minimum pays out every valid case, including both payouts to the masterchain; one nanoton less is rejected first and the nullifier account is never created.
 
 **Fixed shape.** The minimum depends only on the pool's parameters and the network config, so it is the same for every user at a given time. Clients and relayers should attach a value derived from it the same way (question 45).
+
+## 19. Races and double spends (step 7.8, 2026-11-23)
+
+**Why a race cannot pay twice.** The pool keeps no spent set and runs every check of §14 for each withdraw independently, so two withdrawals of one note both pass and both send `MarkSpent`. Both go to the same nullifier address (it depends only on the pool and `nullifierHash`). TON processes one account's messages one at a time, so one `MarkSpent` reaches the nullifier first: it deploys the contract (or finds it unspent) and sets `spent = true`. The other one finds `spent = true`; its StateInit is ignored on an active account. It gets `AlreadySpent` and its sender is refunded (§17). Nothing depends on the order of the pool's transactions or of the replies.
+
+**Tested** (Acton trace cursors, two chains run step by step):
+
+- both pool transactions before either nullifier transaction (one block on the pool's shard): the first to the nullifier is paid, the second gets the rest of its value back, the pool loses exactly one denomination;
+- all 20 interleavings of the two 3-step chains (pool, nullifier, reply), for two different proofs of one note (different recipient, relayer, fee and proof bytes) and for one identical message relayed by two senders: paid exactly once in each order, each side wins in 10;
+- a third attempt after the race is refused.
+
+**Duplicate commitment (§11).** Equal commitments at two leaves open with two different Merkle paths but one note, hence one `nullifierHash` (`H(nullifier, 0)`, independent of the leaf). Withdrawing through either leaf works once; the other is refused with `AlreadySpent`, in either order and in every interleaving. The duplicate's denomination stays locked in the pool forever (as §11 says).
+
+New proof cases: `SameNote` (note 0 with other bound fields) and two `DuplicateLeaf` cases (note 0 through leaves 0 and 2 of the tree `fake_note(0), fake_note(1), fake_note(0)`).

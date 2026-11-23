@@ -49,11 +49,28 @@ enum Kind {
     OtherPool = 1,
     /// Bound to mainnet's global id while the test network is testnet: fails in `verify`.
     OtherNetwork = 2,
+    /// Passes every check, but spends the same note as case 0 (other recipient, relayer, fee
+    /// and proof bytes): the second spend of a note, for the race tests.
+    SameNote = 3,
+    /// Valid for the duplicate-commitment tree (`Tree::Duplicate`), not the canonical one.
+    DuplicateLeaf = 4,
+}
+
+/// Which deposits the proof's tree holds (the Acton test deposits the same sequence).
+#[derive(Clone, Copy)]
+enum Tree {
+    /// FAKE notes 0..8 (the `merkle_depth20` vectors).
+    Canonical,
+    /// FAKE notes 0, 1, 0: the commitment of note 0 deposited twice (spec §11).
+    Duplicate,
 }
 
 struct Case {
     kind: Kind,
     note: u8,
+    /// Leaf index the proof opens (the note's commitment must be there).
+    leaf: u64,
+    tree: Tree,
     /// Number of deposits after which the root is taken.
     root_after: usize,
     network: Network,
@@ -117,6 +134,7 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
     let other_pool = pool_address(&code, 0, &PoolParams { denomination: 20_000_000_000, ..POOL });
 
     let leaves: Vec<Fr> = (0..DEPOSITS).map(|i| fake_note(i).commitment()).collect();
+    let dup_leaves: Vec<Fr> = [0u8, 1, 0].iter().map(|&i| fake_note(i).commitment()).collect();
     let (pk, vk) = insecure_setup(DEPTH)?;
     let mut rng = StdRng::seed_from_u64(0x7e57); // proof blinding: TEST ONLY
 
@@ -124,6 +142,8 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
         Case {
             kind: Kind::Valid,
             note: 0,
+            leaf: 0,
+            tree: Tree::Canonical,
             root_after: 8,
             network: Network::Testnet,
             pool,
@@ -134,6 +154,8 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
         Case {
             kind: Kind::Valid, // older root, still in the history; masterchain recipient
             note: 1,
+            leaf: 1,
+            tree: Tree::Canonical,
             root_after: 2,
             network: Network::Testnet,
             pool,
@@ -144,6 +166,8 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
         Case {
             kind: Kind::Valid, // fee == denomination is the largest allowed fee
             note: 4,
+            leaf: 4,
+            tree: Tree::Canonical,
             root_after: 8,
             network: Network::Testnet,
             pool,
@@ -154,6 +178,8 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
         Case {
             kind: Kind::Valid, // most expensive payouts: both destinations in the masterchain
             note: 5,
+            leaf: 5,
+            tree: Tree::Canonical,
             root_after: 8,
             network: Network::Testnet,
             pool,
@@ -164,6 +190,8 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
         Case {
             kind: Kind::OtherPool,
             note: 2,
+            leaf: 2,
+            tree: Tree::Canonical,
             root_after: 8,
             network: Network::Testnet,
             pool: other_pool,
@@ -174,11 +202,49 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
         Case {
             kind: Kind::OtherNetwork,
             note: 3,
+            leaf: 3,
+            tree: Tree::Canonical,
             root_after: 8,
             network: Network::Mainnet,
             pool,
             recipient: addr(0, 0xaa),
             relayer: addr(0, 0xbb),
+            fee: 50_000_000,
+        },
+        Case {
+            kind: Kind::SameNote, // note 0 again, as case 0, with other bound fields
+            note: 0,
+            leaf: 0,
+            tree: Tree::Canonical,
+            root_after: 8,
+            network: Network::Testnet,
+            pool,
+            recipient: addr(0, 0x22),
+            relayer: addr(0, 0x11),
+            fee: 200_000_000,
+        },
+        Case {
+            kind: Kind::DuplicateLeaf, // note 0 through its first copy (leaf 0)
+            note: 0,
+            leaf: 0,
+            tree: Tree::Duplicate,
+            root_after: 3,
+            network: Network::Testnet,
+            pool,
+            recipient: addr(0, 0xaa),
+            relayer: addr(0, 0xbb),
+            fee: 50_000_000,
+        },
+        Case {
+            kind: Kind::DuplicateLeaf, // note 0 through its second copy (leaf 2)
+            note: 0,
+            leaf: 2,
+            tree: Tree::Duplicate,
+            root_after: 3,
+            network: Network::Testnet,
+            pool,
+            recipient: addr(0, 0x33),
+            relayer: addr(0, 0x44),
             fee: 50_000_000,
         },
     ];
@@ -189,13 +255,16 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
     bin.push(cases.len() as u8);
     let mut json_cases = Vec::new();
     for c in &cases {
-        let tree = MerkleTree::from_leaves(DEPTH, &leaves[..c.root_after])?;
+        let all = match c.tree {
+            Tree::Canonical => &leaves,
+            Tree::Duplicate => &dup_leaves,
+        };
+        let tree = MerkleTree::from_leaves(DEPTH, &all[..c.root_after])?;
         let note = fake_note(c.note);
         let ext = ExtData::new(c.network, c.pool, c.recipient, c.relayer, c.fee)?;
         let public =
             PublicInputs { root: tree.root(), nullifier_hash: note.nullifier_hash(), ext_data_hash: ext.hash() };
-        let private =
-            PrivateInputs { nullifier: note.nullifier(), secret: note.secret(), path: tree.path(c.note.into())? };
+        let private = PrivateInputs { nullifier: note.nullifier(), secret: note.secret(), path: tree.path(c.leaf)? };
         let proof: Proof<Bls12_381> = prove(&pk, DEPTH, public, private, &mut rng)?;
         if !verify(&vk, &public, &proof)? {
             return Err("generated proof does not verify natively".into());
@@ -213,6 +282,8 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
         json_cases.push(json!({
             "kind": c.kind as u8,
             "note": format!("fake_note({})", c.note),
+            "leaf": c.leaf,
+            "tree": match c.tree { Tree::Canonical => "fake_note(0..8)", Tree::Duplicate => "fake_note(0), fake_note(1), fake_note(0)" },
             "root_after_deposits": c.root_after,
             "network_global_id": c.network.global_id(),
             "bound_pool": raw(&c.pool),

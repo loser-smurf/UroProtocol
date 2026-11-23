@@ -26,6 +26,8 @@ const WITHDRAW_VALUE = 200000000 // 0.2 TON
 const KIND_VALID = 0
 const KIND_OTHER_POOL = 1
 const KIND_OTHER_NETWORK = 2
+const KIND_SAME_NOTE = 3
+const KIND_DUPLICATE_LEAF = 4
 
 struct ProofCase {
     kind: int
@@ -130,6 +132,32 @@ fun livePool(): (Pool, Fixture) {
         );
     }
     expect(pool.getNextIndex()).toEqual(8);
+    return (pool, fx);
+}
+
+/// Canonical test pool whose deposits are FAKE notes 0, 1, 0: the commitment of note 0 sits at
+/// leaves 0 and 2 (duplicates are accepted, spec §11). Proof cases of kind DUPLICATE_LEAF.
+fun duplicatePool(): (Pool, Fixture) {
+    useTestnet();
+    val fx = loadFixture();
+    val pool = deployPool(poolParams(DENOMINATION));
+    expect(pool.address == fx.pool).toBeTrue();
+    var s = fs.readBytes(MERKLE20_BIN)!;
+    loadMerkleHeader(mutate s);
+    val (c0, _) = loadMerkleDeposit(mutate s, 20);
+    val (c1, _) = loadMerkleDeposit(mutate s, 20);
+    val sender = testing.treasury("depositor");
+    val commitments = [c0, c1, c0];
+    var i = 0;
+    while (i < 3) {
+        pool.sendDeposit(
+            sender.address,
+            commitments.get(i),
+            { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
+        );
+        i += 1;
+    }
+    expect(pool.getNextIndex()).toEqual(3);
     return (pool, fx);
 }
 

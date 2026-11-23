@@ -53,7 +53,7 @@ get fun `test proofs are bound to the current pool code`() {
     // If this fails, the pool code changed: run `npm run gen:withdraw`.
     expect(build("Pool").hash()).toEqual(fx.codeHash);
     expect(Pool.fromStorage(poolParams(DENOMINATION)).address == fx.pool).toBeTrue();
-    expect(fx.cases.size()).toEqual(6);
+    expect(fx.cases.size()).toEqual(9);
 }
 
 // ------------------------------------------------------------------ all checks pass

@@ -5,6 +5,7 @@
       "ext_data_hash": "0x007e5a8240f7b9499dc0e549fe00a0b3e3fbe6627d130c84c55d24fbe0006fc7",
       "fee": "50000000",
       "kind": 0,
+      "leaf": 0,
       "network_global_id": -3,
       "note": "fake_note(0)",
       "nullifier_hash": "0x432c9ce15e752294a5334c8c4c28bec9e2721b756712d8a40b0a7d87ddf0e92c",
@@ -14,13 +15,15 @@
       "recipient": "0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "relayer": "0:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "root": "0x02df8807fd603ab5806478cbe7de413508b6a48305c57c65b60eb28b9f4818f4",
-      "root_after_deposits": 8
+      "root_after_deposits": 8,
+      "tree": "fake_note(0..8)"
     },
     {
       "bound_pool": "0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152",
       "ext_data_hash": "0x00b0bb5b2804c86bf1bcbfcd3b58a4c37c7bae296a3517945d5eb1dd20f96a79",
       "fee": "0",
       "kind": 0,
+      "leaf": 1,
       "network_global_id": -3,
       "note": "fake_note(1)",
       "nullifier_hash": "0x1ddb0816986777b277fa2977e80b8be304330afc241390f1cd0a01203185815b",
@@ -30,13 +33,15 @@
       "recipient": "-1:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "relayer": "-1:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "root": "0x00dfd61beb5431bbdd4dea8fcc7b8646b78c53ecfb42d76c73f079dc860bc400",
-      "root_after_deposits": 2
+      "root_after_deposits": 2,
+      "tree": "fake_note(0..8)"
     },
     {
       "bound_pool": "0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152",
       "ext_data_hash": "0x0086e64a1aad76cff66754a70695ced5c674d8767978d1e699ff8e25c1d73d4d",
       "fee": "10000000000",
       "kind": 0,
+      "leaf": 4,
       "network_global_id": -3,
       "note": "fake_note(4)",
       "nullifier_hash": "0x1627d8b0e251cb5e987510fa66c7720ae5a67a6810d1afa8121935b80757d976",
@@ -46,13 +51,15 @@
       "recipient": "0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "relayer": "0:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "root": "0x02df8807fd603ab5806478cbe7de413508b6a48305c57c65b60eb28b9f4818f4",
-      "root_after_deposits": 8
+      "root_after_deposits": 8,
+      "tree": "fake_note(0..8)"
     },
     {
       "bound_pool": "0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152",
       "ext_data_hash": "0x00944653564b7256ff3ae08ac4bc3a817a99688c355d8052f66d3c3c55dcc12d",
       "fee": "1000000000",
       "kind": 0,
+      "leaf": 5,
       "network_global_id": -3,
       "note": "fake_note(5)",
       "nullifier_hash": "0x33cde4211e6e9f2e7da6092378d0973accd7aa9361a44bbeae8c8afeb2947fde",
@@ -62,13 +69,15 @@
       "recipient": "-1:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
       "relayer": "-1:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
       "root": "0x02df8807fd603ab5806478cbe7de413508b6a48305c57c65b60eb28b9f4818f4",
-      "root_after_deposits": 8
+      "root_after_deposits": 8,
+      "tree": "fake_note(0..8)"
     },
     {
       "bound_pool": "0:a42ccefc1ebbd7b94625535925a5f1a6f43d6b8d2d36f77b4eb0a3e088e0ea3c",
       "ext_data_hash": "0x001ece853204fb495211b090e9c912a9860bcce15f4be1803aa2099a930cd0cc",
       "fee": "50000000",
       "kind": 1,
+      "leaf": 2,
       "network_global_id": -3,
       "note": "fake_note(2)",
       "nullifier_hash": "0x47d9bc65afd171eaf8df9ade4c52e172689a90bfe4ed8335bd64951010fc76d6",
@@ -78,13 +87,15 @@
       "recipient": "0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "relayer": "0:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "root": "0x02df8807fd603ab5806478cbe7de413508b6a48305c57c65b60eb28b9f4818f4",
-      "root_after_deposits": 8
+      "root_after_deposits": 8,
+      "tree": "fake_note(0..8)"
     },
     {
       "bound_pool": "0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152",
       "ext_data_hash": "0x00d5f1f0d0c00421e12bdb92a46d88bc4211bc6c20f6c4e6e8e749d862bffb44",
       "fee": "50000000",
       "kind": 2,
+      "leaf": 3,
       "network_global_id": -239,
       "note": "fake_note(3)",
       "nullifier_hash": "0x216eb59bfcb96541163f1efeae765f19840b4976ddfaaa983d3a63e4b2af3b15",
@@ -94,7 +105,62 @@
       "recipient": "0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "relayer": "0:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "root": "0x02df8807fd603ab5806478cbe7de413508b6a48305c57c65b60eb28b9f4818f4",
-      "root_after_deposits": 8
+      "root_after_deposits": 8,
+      "tree": "fake_note(0..8)"
+    },
+    {
+      "bound_pool": "0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152",
+      "ext_data_hash": "0x00559d6470a64d9b3ba3ebb76b42f43482bb98fd3631c13069eaa01a3665d75e",
+      "fee": "200000000",
+      "kind": 3,
+      "leaf": 0,
+      "network_global_id": -3,
+      "note": "fake_note(0)",
+      "nullifier_hash": "0x432c9ce15e752294a5334c8c4c28bec9e2721b756712d8a40b0a7d87ddf0e92c",
+      "pi_a": "0x9894205a5f92e283eb96a5e375009115c87f4ab40baef13e147aa9ce7c0a8da49056a479b9d33c3fa18015de1e61aebf",
+      "pi_b": "0x8980a88fb8c69ba7eb2ddeed0c2708bccf313da396e6b44ec921225444eaa1fd94f4128045c22a9df2f14ad8a64a85d813daca0090b3f0fc9f49925b3c9a98ed39d200b8435be35937470461901bcb4a157b09fe13f720cceb19946c260a4286",
+      "pi_c": "0x93c29dc28045ccc2c055735b359bcfc34b7813bf9cb02d89838bd06c63b63c4d8d218bc4286535ae2846ed5bb62762e1",
+      "recipient": "0:2222222222222222222222222222222222222222222222222222222222222222",
+      "relayer": "0:1111111111111111111111111111111111111111111111111111111111111111",
+      "root": "0x02df8807fd603ab5806478cbe7de413508b6a48305c57c65b60eb28b9f4818f4",
+      "root_after_deposits": 8,
+      "tree": "fake_note(0..8)"
+    },
+    {
+      "bound_pool": "0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152",
+      "ext_data_hash": "0x007e5a8240f7b9499dc0e549fe00a0b3e3fbe6627d130c84c55d24fbe0006fc7",
+      "fee": "50000000",
+      "kind": 4,
+      "leaf": 0,
+      "network_global_id": -3,
+      "note": "fake_note(0)",
+      "nullifier_hash": "0x432c9ce15e752294a5334c8c4c28bec9e2721b756712d8a40b0a7d87ddf0e92c",
+      "pi_a": "0x8cbf711df372153ee3906b055dc4df1897348a531ce405971ea3a311395cdd023bd7ac5592fed1f750552f269db5a9e3",
+      "pi_b": "0x93fb5e168e955146c2220e62413734e45fb2d58874bd99466c619cc7b939499712c9e75a824eff1eb4a8a8593f7118d20e5502acb940f372e1e0664cb8c49efc0d442d80db488e4516cbfe0ebf183651a8cb32e18b33bee4996143b3b09fadc9",
+      "pi_c": "0xa36bdf83560b52e8322281df800273591f10736a661ce5c107ca018f6cd50024fdd5873967e391f5f3d4d467c8680b5a",
+      "recipient": "0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "relayer": "0:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "root": "0x44608f385129f80bad64d9b6d3921924b19966f22cda12c212f56c127cd3c4ec",
+      "root_after_deposits": 3,
+      "tree": "fake_note(0), fake_note(1), fake_note(0)"
+    },
+    {
+      "bound_pool": "0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152",
+      "ext_data_hash": "0x00f4bdd368bfb6f627b8ab8d5472d992c22a024a55f9f7a96df84a13afeef0b6",
+      "fee": "50000000",
+      "kind": 4,
+      "leaf": 2,
+      "network_global_id": -3,
+      "note": "fake_note(0)",
+      "nullifier_hash": "0x432c9ce15e752294a5334c8c4c28bec9e2721b756712d8a40b0a7d87ddf0e92c",
+      "pi_a": "0xb83f5de494758fecea4de4e4a4c1a37e16a4a0ae17746e7a97ab2ad32c169ccf1c4234f3f7a8fa5a9501085b63db01a9",
+      "pi_b": "0xae2397b04e7db7dc4ef4e5049e3472a4273872bdd9d570e6f831e5b1fd890bf580ee3051cb496a5560074ca054b30cfa136d527ae9b60386f2c3707dac2f5b250cb4cf9af1766bba15664273d8b7a54f9bccb76dc9c56944ddd48e5c430916d3",
+      "pi_c": "0x81cd77de30a75f5603cd075f562a181fac985ba51877c8b51adb6e89cca86e45882588f93bd410de4f3d8caa8670734c",
+      "recipient": "0:3333333333333333333333333333333333333333333333333333333333333333",
+      "relayer": "0:4444444444444444444444444444444444444444444444444444444444444444",
+      "root": "0x44608f385129f80bad64d9b6d3921924b19966f22cda12c212f56c127cd3c4ec",
+      "root_after_deposits": 3,
+      "tree": "fake_note(0), fake_note(1), fake_note(0)"
     }
   ],
   "pool": "0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152",
