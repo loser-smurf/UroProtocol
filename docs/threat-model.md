@@ -259,3 +259,10 @@ Mutation tests regenerate the proofs for every mutant.
 | R4  | Same message relayed twice (two relayers) pays twice            | As R1                                                                                     | Test: identical bodies, all interleavings                                                  |
 | R5  | Losing side of a race loses its value                           | `AlreadySpent` refunds its sender                                                         | Tests; mutation (AlreadySpent pays out) fails                                              |
 | R6  | Duplicate commitment lets a note be withdrawn through each leaf | Nullifier hash does not depend on the leaf index                                          | Tests: both orders and all interleavings of the two leaves                                 |
+
+## Balance invariant (step 7.9)
+
+| #   | Attack / failure                                                  | Mitigation                                                               | Covered by                                                                          |
+| --- | ----------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| B1  | A sequence of individually safe operations drains pooled funds    | Each handler keeps the previous balance or pays exactly one denomination | Property test: invariant after every one of 600 random operations; 5 mutations fail |
+| B2  | A note is paid without being marked, or marked without being paid | Payout only on `SpentOk` from the nullifier that just marked it          | Property test: payouts == spent nullifiers after every operation                    |

@@ -396,3 +396,18 @@ The withdraw gas depends on `historySize` (all roots are unpacked and scanned) a
 **Duplicate commitment (§11).** Equal commitments at two leaves open with two different Merkle paths but one note, hence one `nullifierHash` (`H(nullifier, 0)`, independent of the leaf). Withdrawing through either leaf works once; the other is refused with `AlreadySpent`, in either order and in every interleaving. The duplicate's denomination stays locked in the pool forever (as §11 says).
 
 New proof cases: `SameNote` (note 0 with other bound fields) and two `DuplicateLeaf` cases (note 0 through leaves 0 and 2 of the tree `fake_note(0), fake_note(1), fake_note(0)`).
+
+## 20. Balance invariant, property test (step 7.9, 2026-11-23)
+
+`tests/pool_invariant.test.tolk` runs 12 random sequences of 50 operations (fixed seeds, reproducible) against the canonical test pool. Operations: deposit (FAKE notes first, then random commitments), deposit with a wrong value, withdraw (value = minimum, 0.2 TON or minimum − 1), repeat of a spent note, withdraw whose `MarkSpent` bounces (real action-phase failure), withdraw whose nullifier runs out of gas, two withdrawals interleaved in a random one of the 20 orders, forged `SpentOk` / `AlreadySpent` from a stranger.
+
+A model predicts each operation's payouts (root known, value ≥ minimum, note not yet spent). Payouts are counted independently of the pool, from the balances of the payout addresses. After **every** operation:
+
+1. `balance ≥ denomination × (deposits − withdrawals) + reserve`, with `reserve = balance after Init + deposits × (depositFee − 0.15 TON)` (§10; no storage time passes in the emulator);
+2. payouts so far = nullifiers marked spent, slot by slot equal to the model: no nullifier is paid twice, and none is marked without a payout;
+3. the operation paid exactly what the model predicts, and the balance dropped by at most one denomination per payout;
+4. `nextIndex` = accepted deposits.
+
+Last run: 600 operations (159 deposits, 46 rejected deposits, 143 withdrawals, 48 repeats, 57 bounces, 41 out-of-gas, 53 races, 53 forgeries). Each of these mutants breaks it: the nullifier never remembers, `AlreadySpent` pays out, a bounce pays out, a payout takes two denominations, the `SpentOk` sender check throws a different code.
+
+**Limits.** Random sequences cover only the proofs that exist (5 withdrawable cases, 4 notes), one pool, no storage time and one gas price outside the bounce operations. It is a test, not a proof.
