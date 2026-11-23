@@ -8,7 +8,7 @@ declare const process: { env: Record<string, string | undefined> };
 /** Optional indexer, fixed at build time (it is part of the CSP and so of the build hash). */
 const INDEXER = process.env.VITE_INDEXER_URL ?? '';
 /** Where the app is served: wallets fetch the TON Connect manifest from there. */
-const APP_URL = (process.env.APP_URL ?? 'http://localhost:4173').replace(/\/$/, '');
+const APP_URL = (process.env.APP_URL ?? 'http://127.0.0.1:4173').replace(/\/$/, '');
 
 export default defineConfig({
     root: fileURLToPath(new URL('.', import.meta.url)),
