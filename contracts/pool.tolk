@@ -28,7 +28,14 @@ enum PoolErrors {
     BadParams = 404
     /// Deposit commitment is not a canonical field element (>= r).
     CommitmentNotCanonical = 405
+    /// Deposit value is not exactly `denomination + depositFee`.
+    WrongDepositValue = 406
+    /// Extra currencies attached; the pool takes native TON only.
+    ExtraCurrenciesNotAccepted = 407
 }
+
+/// Largest value a message can carry: `coins` is VarUInteger 16 (120 bits).
+const MAX_COINS = (1 << 120) - 1
 
 contract Pool {
     description: "UroProtocol privacy pool for native TON (skeleton, testnet only)"
@@ -74,9 +81,19 @@ fun parseDeposit(body: slice): Deposit {
 
 fun checkPoolParams(st: PoolStorage) {
     assert (st.denomination > 0) throw PoolErrors.BadParams;
+    // Otherwise no message could carry a deposit and the pool would be unusable.
+    assert (st.denomination + st.depositFee <= MAX_COINS) throw PoolErrors.BadParams;
     assert (st.depth >= 1 && st.depth <= MERKLE_MAX_DEPTH) throw PoolErrors.BadParams;
     assert (st.historySize >= 1 && st.historySize <= 255) throw PoolErrors.BadParams;
     assert (st.levelsPerStep >= 1 && st.levelsPerStep <= st.depth) throw PoolErrors.BadParams;
+}
+
+/// A deposit must carry exactly `denomination + depositFee` nanoton and nothing else. Any other
+/// amount is rejected (a bounceable message gets it back), never kept or partly refunded:
+/// a refund would be a second message whose amount differs per user (fingerprint).
+fun checkDepositValue(st: PoolStorage, valueCoins: coins, valueExtra: ExtraCurrenciesMap) {
+    assert (valueExtra.isEmpty()) throw PoolErrors.ExtraCurrenciesNotAccepted;
+    assert (valueCoins == st.denomination + st.depositFee) throw PoolErrors.WrongDepositValue;
 }
 
 fun onInternalMessage(in: InMessage) {

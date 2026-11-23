@@ -150,7 +150,7 @@ Profile of one hash: the modular multiplications themselves are 828 × 26 gas �
 
 | field           | type          | rule (checked by `Init`)                                |
 | --------------- | ------------- | ------------------------------------------------------- |
-| `denomination`  | `coins`       | `> 0`                                                   |
+| `denomination`  | `coins`       | `> 0`; `denomination + depositFee ≤ 2^120 − 1`          |
 | `depositFee`    | `coins`       | not checked yet (meaning and bounds belong to #5)       |
 | `depth`         | `uint8`       | `1 ..= 32`                                              |
 | `historySize`   | `uint8`       | `1 ..= 255`                                             |
@@ -164,6 +164,8 @@ Profile of one hash: the modular multiplications themselves are 828 × 26 gas �
 **Dispatch.** The whole body is parsed strictly. Empty body (plain transfer) → 401; text comment, unknown opcode or short body → 63; `Init` with trailing data fails; second `Init` → 402. Nothing changes state before all checks pass. No `onBouncedMessage` yet: the skeleton sends no messages.
 
 **Deposit body** (step 6.2): `op 0x55524f44 (32 bits) | commitment (uint256)`, exactly 288 bits and no refs; `commitment < r`, otherwise `CommitmentNotCanonical` (405). Fixed shape, so all deposit messages look alike (no comments, no free-form fields). Parsed by `parseDeposit`; the dispatcher will accept `Deposit` only together with the amount check and insertion.
+
+**Deposit value** (step 6.3): exactly `denomination + depositFee` nanoton, no extra currencies; otherwise `WrongDepositValue` (406) or `ExtraCurrenciesNotAccepted` (407) and the message bounces. No partial refund: a refund message would carry a per-user amount. `Init` additionally requires `denomination + depositFee ≤ 2^120 − 1` (largest `coins` value). The checked value is `in.valueCoins`, the amount attached to the message; the sender's forward fee is not part of it. Whether `depositFee` covers the whole insertion gas and the storage reserve is still decision #5.
 
 **Getters:** `getDenomination`, `getDepositFee`, `getRoot`, `getNextIndex`, `isKnownRoot(root)` (0 is never a known root).
 
