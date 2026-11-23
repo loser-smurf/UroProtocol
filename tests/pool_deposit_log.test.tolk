@@ -12,6 +12,7 @@ import "@contracts/merkle_tree"
 import "@contracts/pool"
 import "@contracts/poseidon_constants"
 import "@wrappers/Pool.gen"
+import "@tests/lib/refund"
 
 const DENOMINATION = 10000000000 // 10 TON
 const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10 (depth 20)
@@ -174,7 +175,8 @@ get fun `test one log per deposit even with continuations`() {
         7,
         { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
     );
-    expect(res.size()).toEqual(4);
+    expect(res.size()).toEqual(5); // 4 steps + the depositor's refund
+    expectOneRefund(res, pool.address, sender.address);
     val logs = externals(res);
     expect(logs.size()).toEqual(1);
     expect(checkLogMessage(logs.get(0), pool).hash()).toEqual(expectedBody(7, 0).hash());
@@ -196,7 +198,8 @@ get fun `test rejected deposit emits no log`() {
 
     val poorPool = Pool.fromStorage({
         denomination: DENOMINATION,
-        depositFee: 1,
+        // Just above the storage share (Init accepts it), far below one step's gas.
+        depositFee: grams("0.01") + 1,
         depth: 4,
         historySize: 5,
         levelsPerStep: 4,
@@ -209,7 +212,11 @@ get fun `test rejected deposit emits no log`() {
         body: Init {},
     });
     net.send(testing.treasury("deployer").address, deployMessage);
-    res = poorPool.sendDeposit(sender.address, 1, { value: DENOMINATION + 1, bounce: true });
+    res = poorPool.sendDeposit(
+        sender.address,
+        1,
+        { value: DENOMINATION + grams("0.01") + 1, bounce: true },
+    );
     expect(res).toHaveTx({ from: poorPool.address, to: sender.address, bounced: true });
     expect(externals(res).size()).toEqual(0);
     expect(poorPool.getNextIndex()).toEqual(0);

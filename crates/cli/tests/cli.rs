@@ -42,6 +42,8 @@ fn addr(b: u8) -> TonAddress {
 
 /// A pool as the fake chain shows it.
 struct Fake {
+    /// The pool account the getters answer for.
+    address: TonAddress,
     txs: Vec<Tx>,
     next_index: u128,
     root: Fr,
@@ -56,6 +58,7 @@ impl Fake {
     /// Pool with these deposits, all inserted.
     fn with(commitments: &[Fr]) -> Fake {
         let mut f = Fake {
+            address: pool(),
             txs: vec![],
             next_index: 0,
             root: Fr::from(0u64),
@@ -136,7 +139,7 @@ impl Chain for Fake {
 
     fn get_method(&self, account: &TonAddress, method: &str, args: &[[u8; 32]]) -> Result<Vec<Num>, CliError> {
         self.requests.borrow_mut().push(format!("{method} {}", to_raw(account)));
-        if *account != pool() {
+        if *account != self.address {
             return Err(CliError::new("no such account"));
         }
         Ok(vec![match method {
@@ -464,7 +467,10 @@ fn sync_on_the_real_testnet_history() {
     assert_eq!(txs.len(), 11);
     let root = Num::parse("0x6a41a81b5141fcacfd908eff0ee152d8e385d691d3a45a05eee33404c41f19c9").unwrap();
     let root = common::field::from_be_bytes(&root.magnitude).unwrap();
+    // The first testnet pool (code before spec §26): its own address, not today's canonical one.
+    let v1 = common::ton_address::parse_address("kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB").unwrap().address;
     let chain = Fake {
+        address: v1,
         txs,
         next_index: 1,
         root,
@@ -473,7 +479,7 @@ fn sync_on_the_real_testnet_history() {
         snapshot: None,
         requests: RefCell::new(vec![]),
     };
-    let s = sync(&chain, &pool()).unwrap();
+    let s = sync(&chain, &v1).unwrap();
     assert_eq!((s.deposits.len(), s.completed, s.spent.len()), (1, 1, 1));
     assert_eq!(s.root, root);
     // The depositor is the deployer wallet (public: it sent the deposit).
@@ -481,7 +487,7 @@ fn sync_on_the_real_testnet_history() {
         common::ton_address::parse_address("kQAn6hashDlFNWD3rgnSx0WS8VSwgbmyVhyvObze2F1Nqh9z").unwrap().address;
     assert_eq!(s.deposits[0].depositor, Some(deployer));
     // The spent hash's nullifier is the account that sent SpentOk in the real history.
-    let nullifier = nullifier_address(&nullifier_code(), &pool(), &to_be_bytes(&s.spent[0]));
+    let nullifier = nullifier_address(&nullifier_code(), &v1, &to_be_bytes(&s.spent[0]));
     assert!(chain.txs.iter().any(|t| t.in_msg.as_ref().and_then(|m| m.source) == Some(nullifier)));
 }
 

@@ -96,11 +96,14 @@ mod tests {
     use common::ton_address::{base64_decode, parse_address};
 
     #[test]
-    fn testnet_pool_is_canonical() {
-        // The pool deployed on 2026-11-23 (spec §22).
-        let deployed = parse_address("kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB").unwrap().address;
-        assert_eq!(canonical_address(1_000_000_000, 300_000_000), deployed);
-        assert_ne!(canonical_address(1_000_000_000, 300_000_001), deployed);
+    fn the_first_testnet_pool_is_no_longer_accepted() {
+        // The pool deployed on 2026-11-23 (spec §22) runs the code before the fee refund
+        // (spec §26): it is not the canonical pool of this client any more, so the client
+        // refuses it (CL4). It holds no unspent notes.
+        let v1 = parse_address("kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB").unwrap().address;
+        assert_ne!(canonical_address(1_000_000_000, 300_000_000), v1);
+        // The canonical address still depends on every parameter.
+        assert_ne!(canonical_address(1_000_000_000, 300_000_000), canonical_address(1_000_000_000, 300_000_001));
     }
 
     #[test]

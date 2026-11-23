@@ -236,7 +236,7 @@ get fun `test withdraw on a pool that was never initialised is rejected`() {
         bounce: false,
         value: grams("1"),
         dest: { workchain: BASECHAIN, stateInit: pool.stateInit! },
-        body: ContinueInsert {},
+        body: ContinueInsert { refundTo: testing.treasury("deployer").address },
     });
     net.send(testing.treasury("deployer").address, deployMessage);
     expectExit(pool, body(fx.cases.get(0)), WITHDRAW_VALUE, PoolErrors.NotInitialized as int);

@@ -102,7 +102,20 @@ get fun `test Init rejects a sum that no message can carry`() {
     val (bad, badRes) = deploy(storage(maxCoins, 1));
     expect(badRes).toHaveFailedTx({ to: bad.address, exitCode: PoolErrors.BadParams as int });
     // Sum = maxCoins: still fine.
-    val (good, goodRes) = deploy(storage(maxCoins - 1, 1));
+    val share = grams("0.01") + 1;
+    val (good, goodRes) = deploy(storage(maxCoins - share, share));
     expect(goodRes).toHaveSuccessfulDeploy({ to: good.address });
-    expect(good.getDenomination()).toEqual(maxCoins - 1);
+    expect(good.getDenomination()).toEqual(maxCoins - share);
+}
+
+/// spec §26: a deposit fee that cannot even cover the storage share is refused at Init.
+get fun `test Init rejects a deposit fee not above the storage share`() {
+    val (atShare, atShareRes) = deploy(storage(grams("1"), grams("0.01")));
+    expect(
+        atShareRes,
+    ).toHaveFailedTx({ to: atShare.address, exitCode: PoolErrors.BadParams as int });
+    val (zero, zeroRes) = deploy(storage(grams("1"), 0));
+    expect(zeroRes).toHaveFailedTx({ to: zero.address, exitCode: PoolErrors.BadParams as int });
+    val (ok, okRes) = deploy(storage(grams("1"), grams("0.01") + 1));
+    expect(okRes).toHaveSuccessfulDeploy({ to: ok.address });
 }

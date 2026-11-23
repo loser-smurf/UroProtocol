@@ -13,6 +13,7 @@ import "@acton/types/big_array"
 import "@contracts/merkle_tree"
 import "@contracts/pool"
 import "@wrappers/Pool.gen"
+import "@tests/lib/refund"
 
 const DENOMINATION = 10000000000 // 10 TON
 const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10 (depth 20)
@@ -88,7 +89,9 @@ get fun `test second deposit with the same commitment is accepted as a new leaf`
     );
     // Accepted: no uniqueness check on chain (spec §11).
     expect(res2).toHaveSuccessfulTx<Deposit>({ from: bob.address, to: pool.address });
-    expect(res2).toNotHaveTx({ from: pool.address, to: bob.address });
+    // Not bounced: only the unspent fee comes back, as for any deposit (spec §26).
+    expect(res2).toNotHaveTx({ from: pool.address, to: bob.address, bounced: true });
+    expectOneRefund(res2, pool.address, bob.address);
     expect(pool.getNextIndex()).toEqual(2);
 
     // Two distinct leaves with the same value; each deposit logged its own index.

@@ -207,7 +207,7 @@ The worst case is the **first** leaf, not the last: a left child also writes its
 
 **Consequences.**
 
-- The reserve has no owner and no withdrawal path (invariant 6): surplus fees stay locked in the pool forever.
+- The reserve has no owner and no withdrawal path (invariant 6). _Superseded by §26: the surplus above `DEPOSIT_STORAGE_SHARE` now goes back to the depositor; the pool keeps 0.01 TON per deposit._
 - If gas prices rise above about 2× the emulator's, a deposit's continuation stops; the next depositor is blocked until anyone pays a `ContinueInsert` (S7). The deposit itself is never lost.
 - The initial balance sent with `Init` pays storage until the first deposits; 1 TON covers about 100 years at current prices.
 
@@ -437,6 +437,8 @@ Last run: 600 operations (159 deposits, 46 rejected deposits, 143 withdrawals, 4
 
 **INSECURE: the verifier uses the fixed-seed test setup; anyone can forge proofs. Testnet value only.**
 
+**Superseded (2026-11-23):** this pool runs the code before the fee refund (§26), so it is no longer the canonical pool of the client and the indexer. It holds no unspent notes (2 deposits, 2 withdrawals). The pool with the current code is not deployed yet.
+
 | field              | value                                                                                    |
 | ------------------ | ---------------------------------------------------------------------------------------- |
 | address            | `kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB`                                       |
@@ -565,3 +567,22 @@ No browser automation was available here, so the browser and phone rows wait for
 **Withdraw only against the current root** (IX2, applies to both sources): a list behind the contract still has a known root, but a proof against it would let whoever served the shortened list recognise the withdrawal. `withdraw` now refuses unless the rebuilt root equals `getRoot`.
 
 Checked on testnet (2026-11-23): the indexer built a snapshot of the real pool (2 deposits, 1 spent); `tonpool sync` through it dropped the snapshot because the second deposit's insertion was still pending (question 58) and synced from the full history; the root matched the pool.
+
+## 26. Deposit fee refund (2026-11-23, resolves question 36)
+
+**Decision (owner):** what the insertion does not spend of `depositFee` goes back to the depositor; the pool keeps `DEPOSIT_STORAGE_SHARE` = 0.01 TON per deposit for its storage (§10: about 0.009 TON a year). Threat model RF1–RF8.
+
+**How.**
+
+- `ContinueInsert` carries `refundTo: address` (it was payload-free). The tree step still reads everything from storage, so the result never depends on the body (spec #2).
+- The deposit transaction reserves `balance before + denomination + DEPOSIT_STORAGE_SHARE` and passes the rest on with `refundTo` = the depositor.
+- Each continuation step reserves the balance before its message. If levels remain, it sends the rest to itself with the same `refundTo`. On the last step it sends the rest to `refundTo`: non-bounceable, no body, `CARRY_ALL_BALANCE | IGNORE_ERRORS`. If the refund cannot be paid (less than its forward fee), the step and the new root stand and the rest stays in the pool.
+- `refundTo` is believed only in a message from the pool itself. A `ContinueInsert` from anyone else refunds that sender, from that sender's own value (resuming a stalled insertion costs the resumer only the gas).
+- A `ContinueInsert` from the pool that finds nothing pending (a stranger finished the insertion first) refunds its value to its `refundTo` instead of failing, so the depositor still gets the rest. From anyone else it still fails with `NoPendingInsert` and bounces.
+- `Init` requires `depositFee > DEPOSIT_STORAGE_SHARE`.
+
+**Measured** (emulator, depth 20, leaf 0): refund 0.1465 TON, insertion cost 0.1435 TON (5 steps + log + forward fees). The depositor pays 1.1535 TON for a 1 TON note instead of 1.3 TON; the deposit message itself is still exactly `denomination + depositFee`.
+
+**Anonymity.** The refund goes to the depositor, who is already public in the deposit transaction. Its amount depends on the leaf path (public through the log) and the network's prices, not on anything the user chooses. Nothing on the withdraw side changes.
+
+**Consequence.** The pool code changed, so the canonical address changed: the §22 pool is superseded and needs a new deploy. The new canonical testnet pool (1 TON, fee 0.3 TON, 20/30/4) will be at `kQCd6Nadh4nfnspAwGFLHvCKVWq1wFe__Oo_aNh52LWeO4i_` (computed by `scripts/deploy_pool.tolk` in emulation; not deployed).

@@ -12,10 +12,11 @@
 //   trailing data throws before any state change, so a bounceable message gets its value back
 //   (P4).
 // - Deposit: exact body, canonical commitment, exact value; the leaf is inserted over several
-//   transactions (spec #2) through payload-free `ContinueInsert` self-messages that anyone may
-//   also send. Every transaction that runs a step reserves the pool's previous balance (plus
-//   the denomination for a deposit), so gas is always paid from the incoming message, never from
-//   pooled funds (threat model S1).
+//   transactions (spec #2) through `ContinueInsert` self-messages that anyone may also send.
+//   Every transaction that runs a step reserves the pool's previous balance (plus the
+//   denomination and the storage share for a deposit), so gas is always paid from the incoming
+//   message, never from pooled funds (threat model S1). The last step refunds what is left to
+//   whoever funded the chain (spec §26, threat model RF1-RF8).
 // - Each accepted deposit emits one external log: topic DEPOSIT_LOG_TOPIC in the destination,
 //   body `commitment | leafIndex` and nothing else (no sender, no time, no amount; L1-L4).
 //
@@ -118,10 +119,19 @@ struct (0x55524f44) Deposit {
     commitment: uint256
 }
 
-/// Runs the next step of the pending insertion. No payload: the step reads everything from
-/// storage, so any sender gets the same deterministic result (spec #2). Sent by the pool to
-/// itself, and accepted from anyone to resume a stuck insertion.
-struct (0x55524f43) ContinueInsert {}
+/// Runs the next step of the pending insertion. The step reads everything from storage, so any
+/// sender gets the same deterministic tree result (spec #2). Sent by the pool to itself, and
+/// accepted from anyone to resume a stuck insertion. `refundTo` gets what the last step leaves
+/// unspent, but only in a message from the pool itself; from anyone else it is ignored and the
+/// sender is refunded (spec §26, threat model RF2).
+struct (0x55524f43) ContinueInsert {
+    refundTo: address
+}
+
+/// Part of each deposit's `depositFee` the pool keeps for its own storage (spec §26: the pool's
+/// state costs about 0.009 TON a year, spec §10). The rest of what the insertion does not spend
+/// goes back to the depositor.
+const DEPOSIT_STORAGE_SHARE = grams("0.01")
 
 /// Fields bound into the proof through `extDataHash`. In a ref: the whole withdraw body does
 /// not fit one cell.
@@ -176,21 +186,24 @@ fun checkPoolParams(st: PoolStorage) {
     assert (st.depth >= 1 && st.depth <= MERKLE_MAX_DEPTH) throw PoolErrors.BadParams;
     assert (st.historySize >= 1 && st.historySize <= 255) throw PoolErrors.BadParams;
     assert (st.levelsPerStep >= 1 && st.levelsPerStep <= st.depth) throw PoolErrors.BadParams;
+    // Every deposit keeps the storage share; a smaller fee could never pay a deposit (spec §26).
+    assert (st.depositFee > DEPOSIT_STORAGE_SHARE) throw PoolErrors.BadParams;
 }
 
 /// A deposit must carry exactly `denomination + depositFee` nanoton and nothing else. Any other
 /// amount is rejected (a bounceable message gets it back), never kept or partly refunded:
-/// a refund would be a second message whose amount differs per user (fingerprint).
+/// a refund of a user-chosen excess would differ per user (fingerprint). The refund of the
+/// unspent insertion gas (spec §26) depends only on the leaf path and the network's prices.
 fun checkDepositValue(st: PoolStorage, valueCoins: coins, valueExtra: ExtraCurrenciesMap) {
     assert (valueExtra.isEmpty()) throw PoolErrors.ExtraCurrenciesNotAccepted;
     assert (valueCoins == st.denomination + st.depositFee) throw PoolErrors.WrongDepositValue;
 }
 
-/// Hashes the next `levelsPerStep` levels, saves the state and, if levels remain, sends the
-/// pool a `ContinueInsert` carrying everything above `keep`. `keep` is the balance the pool must
-/// hold after this transaction; the reserve fails the transaction (and bounces a bounceable
-/// message) if the incoming value did not cover this step's gas.
-fun runInsertStep(mutate st: PoolStorage, keep: coins) {
+/// Hashes the next `levelsPerStep` levels, saves the state and sends everything above `keep`:
+/// to the pool as the next `ContinueInsert` if levels remain, else to `refundTo`. `keep` is the
+/// balance the pool must hold after this transaction; the reserve fails the transaction (and
+/// bounces a bounceable message) if the incoming value did not cover this step's gas.
+fun runInsertStep(mutate st: PoolStorage, keep: coins, refundTo: address) {
     var tree = st.tree!;
     val done = tree.continueInsert(st.depth, st.historySize, st.levelsPerStep);
     st.tree = tree;
@@ -201,14 +214,32 @@ fun runInsertStep(mutate st: PoolStorage, keep: coins) {
             bounce: false,
             value: 0,
             dest: contract.getAddress(),
-            body: ContinueInsert {},
+            body: ContinueInsert { refundTo },
         });
         // SAFETY: the reserve above keeps `keep` (the balance before this message, plus the
-        // denomination for a deposit) on the pool and bounces the transaction if it cannot, so
-        // this send carries only the unspent part of the incoming value. The destination is
-        // the pool itself and the message is non-bounceable: nothing leaves the pool.
+        // denomination and the storage share for a deposit) on the pool and bounces the
+        // transaction if it cannot, so this send carries only the unspent part of the incoming
+        // value. The destination is the pool itself and the message is non-bounceable: nothing
+        // leaves the pool.
         continueMessage.send(SEND_MODE_CARRY_ALL_BALANCE);
+    } else {
+        refundUnspent(refundTo);
     }
+}
+
+/// Sends everything above the reserve already set in this transaction to `refundTo`:
+/// non-bounceable, no body. If it cannot be sent the step still stands and the rest stays in
+/// the pool (threat model RF4, RF5).
+fun refundUnspent(refundTo: address) {
+    val refund = createMessage({
+        bounce: false,
+        value: 0,
+        dest: refundTo,
+    });
+    // SAFETY: the caller reserved the pool's balance before this message (plus the
+    // denomination and storage share for a deposit), so only the unspent part of the incoming
+    // value leaves (RF1). IGNORE_ERRORS: a refund that cannot be paid never undoes the step.
+    refund.send(SEND_MODE_CARRY_ALL_BALANCE | SEND_MODE_IGNORE_ERRORS);
 }
 
 /// Pays a spent note out: `denomination - fee` to the recipient and `fee` to the relayer,
@@ -296,12 +327,28 @@ fun onInternalMessage(in: InMessage) {
             });
             // Its forward fee is covered by the deposit fee: the reserve below is absolute.
             depositLog.send(SEND_MODE_REGULAR | SEND_MODE_BOUNCE_ON_ACTION_FAIL);
-            runInsertStep(mutate st, balanceBeforeMessage(in.valueCoins) + st.denomination);
+            runInsertStep(
+                mutate st,
+                balanceBeforeMessage(in.valueCoins) + st.denomination + DEPOSIT_STORAGE_SHARE,
+                in.senderAddress,
+            );
         }
         ContinueInsert => {
             assert (st.tree != null) throw PoolErrors.NotInitialized;
+            val fromPool = in.senderAddress == contract.getAddress();
+            // Only the pool's own chain may name the refund address (RF2).
+            val refundTo = fromPool ? msg.refundTo : in.senderAddress;
+            if (fromPool && !st.tree.isInsertPending()) {
+                // A stranger finished the insertion first: give this chain's value back (RF3).
+                reserveGramsOnBalance(
+                    balanceBeforeMessage(in.valueCoins),
+                    RESERVE_MODE_EXACT_AMOUNT | RESERVE_MODE_BOUNCE_ON_ACTION_FAIL,
+                );
+                refundUnspent(refundTo);
+                return;
+            }
             // Throws NoPendingInsert if nothing is pending.
-            runInsertStep(mutate st, balanceBeforeMessage(in.valueCoins));
+            runInsertStep(mutate st, balanceBeforeMessage(in.valueCoins), refundTo);
         }
         Withdraw => {
             val ext = checkWithdraw(st, msg, in.valueCoins);

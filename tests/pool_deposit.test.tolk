@@ -14,6 +14,7 @@ import "@contracts/merkle_tree"
 import "@contracts/pool"
 import "@contracts/poseidon_constants"
 import "@wrappers/Pool.gen"
+import "@tests/lib/refund"
 import "@tests/lib/vectors"
 
 const MERKLE4_BIN = "crates/common/vectors/merkle_depth4.bin"
@@ -21,6 +22,8 @@ const MERKLE20_BIN = "crates/common/vectors/merkle_depth20.bin"
 
 const DENOMINATION = 10000000000 // 10 TON
 const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10 (depth 20)
+/// Kept by the pool per deposit (`DEPOSIT_STORAGE_SHARE`, spec §26).
+const STORAGE_SHARE = 10000000
 /// Each step must stay under half of the 1M transaction gas limit (spec.md #2).
 const MAX_STEP_GAS = 500000
 
@@ -103,19 +106,20 @@ fun replay(file: string, depth: int, historySize: int, levelsPerStep: int): (Poo
         val before = balance(pool);
         val res = deposit(pool, sender.address, commitment, DENOMINATION + DEPOSIT_FEE);
         expect(res).toHaveSuccessfulTx<Deposit>({ from: sender.address, to: pool.address });
-        // No message leaves the pool except to itself.
-        expect(res).toNotHaveTx({ from: pool.address, to: sender.address });
+        // Only the unspent fee leaves the pool: one non-bounceable refund to the depositor.
+        expectOneRefund(res, pool.address, sender.address);
         val (count, maxGas, _) = stepStats(res);
-        expect(count).toEqual(steps);
+        expect(count).toEqual(steps + 1); // + the depositor's refund transaction
         expect(maxGas < MAX_STEP_GAS).toBeTrue();
         maxStepGas = max(maxStepGas, maxGas);
 
         expect(pool.getRoot()).toEqual(rootAfter);
         expect(pool.getNextIndex()).toEqual(i + 1);
-        // Conservation: the pool kept the denomination and at most the fee on top.
+        // Conservation: the pool kept exactly the denomination and the storage share (minus the
+        // storage fee of these few seconds), the rest went back (RF1, RF6).
         val gained = balance(pool) - before;
-        expect(gained >= DENOMINATION).toBeTrue();
-        expect(gained <= DENOMINATION + DEPOSIT_FEE).toBeTrue();
+        expect(gained <= DENOMINATION + STORAGE_SHARE).toBeTrue();
+        expect(gained >= DENOMINATION + STORAGE_SHARE - grams("0.0001")).toBeTrue();
 
         roots.push(rootAfter);
         val n = roots.size();
@@ -252,7 +256,11 @@ get fun `test ContinueInsert with nothing pending is rejected`() {
     val pool = livePool();
     val before = dataHash(pool.address);
     val stranger = testing.treasury("stranger");
-    val res = pool.sendContinueInsert(stranger.address, { value: grams("1"), bounce: true });
+    val res = pool.sendContinueInsert(
+        stranger.address,
+        stranger.address,
+        { value: grams("1"), bounce: true },
+    );
     expect(res).toHaveFailedTx({
         to: pool.address,
         exitCode: MerkleErrors.NoPendingInsert as int,
@@ -264,12 +272,16 @@ get fun `test ContinueInsert with nothing pending is rejected`() {
 // --------------------------------------------- gas is paid by the message, not the pool (S1)
 
 get fun `test fee too small for one step fails and the pool pays nothing`() {
-    // 1 nanoton of fee: the step's gas would have to come from pooled funds.
-    val pool = deployPool(4, 5, 4, 1);
+    // 1 nanoton above the storage share: the step's gas would have to come from pooled funds.
+    val pool = deployPool(4, 5, 4, STORAGE_SHARE + 1);
     val sender = testing.treasury("sender");
     val before = dataHash(pool.address);
     val balanceBefore = balance(pool);
-    val res = pool.sendDeposit(sender.address, 1, { value: DENOMINATION + 1, bounce: true });
+    val res = pool.sendDeposit(
+        sender.address,
+        1,
+        { value: DENOMINATION + STORAGE_SHARE + 1, bounce: true },
+    );
     expect(res).toHaveTx({ from: pool.address, to: sender.address, bounced: true });
     expect(dataHash(pool.address)).toEqual(before);
     expect(pool.getNextIndex()).toEqual(0);
@@ -282,7 +294,7 @@ get fun `test fee too small for one step fails and the pool pays nothing`() {
 
 /// Fee that pays the first step but leaves too little for the next one.
 fun oneStepFee(): int {
-    return calculateGasFee(BASECHAIN, MAX_STEP_GAS) + grams("0.002");
+    return calculateGasFee(BASECHAIN, MAX_STEP_GAS) + grams("0.002") + STORAGE_SHARE;
 }
 
 get fun `test stuck insertion blocks deposits and anyone can finish it`() {
@@ -316,14 +328,22 @@ get fun `test stuck insertion blocks deposits and anyone can finish it`() {
     // A stranger with too little value cannot advance it at the pool's expense.
     val stranger = testing.treasury("stranger");
     val poorBalance = balance(pool);
-    pool.sendContinueInsert(stranger.address, { value: grams("0.001"), bounce: true });
+    pool.sendContinueInsert(
+        stranger.address,
+        stranger.address,
+        { value: grams("0.001"), bounce: true },
+    );
     expect(dataHash(pool.address)).toEqual(pendingHash);
     expect(balance(pool) >= poorBalance).toBeTrue();
 
     // A stranger who pays for one step gets exactly one step: the following self-continuation
     // must not run on pooled funds, so the insertion is still pending afterwards.
     val oneStepBalance = balance(pool);
-    val resOne = pool.sendContinueInsert(stranger.address, { value: fee, bounce: true });
+    val resOne = pool.sendContinueInsert(
+        stranger.address,
+        stranger.address,
+        { value: fee, bounce: true },
+    );
     expect(resOne).toHaveSuccessfulTx<ContinueInsert>({
         from: stranger.address,
         to: pool.address,
@@ -333,7 +353,11 @@ get fun `test stuck insertion blocks deposits and anyone can finish it`() {
     expect(balance(pool) >= oneStepBalance).toBeTrue();
 
     // A stranger who pays finishes it with the exact Rust root.
-    val res3 = pool.sendContinueInsert(stranger.address, { value: grams("1"), bounce: true });
+    val res3 = pool.sendContinueInsert(
+        stranger.address,
+        stranger.address,
+        { value: grams("1"), bounce: true },
+    );
     expect(res3).toHaveSuccessfulTx<ContinueInsert>({ from: stranger.address, to: pool.address });
     expect(pool.getRoot()).toEqual(rootAfter);
     expect(pool.getNextIndex()).toEqual(1);

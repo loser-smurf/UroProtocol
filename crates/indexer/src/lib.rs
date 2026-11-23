@@ -33,6 +33,12 @@ pub const MAX_AGE_SECS: u32 = 10;
 /// root (threat model IX9).
 pub fn build_snapshot(chain: &dyn Chain, pool: &TonAddress) -> Result<String, CliError> {
     verify_pool(chain, pool)?;
+    snapshot_of(chain, pool)
+}
+
+/// The snapshot of `pool` if its lists give the pool's current root. Does not check that the
+/// pool is canonical: [`build_snapshot`] does.
+pub fn snapshot_of(chain: &dyn Chain, pool: &TonAddress) -> Result<String, CliError> {
     let state = sync_direct(chain, pool, None)?;
     if !state.current {
         return Err(CliError::new("the pool got new deposits during the sync; will retry"));
@@ -42,7 +48,11 @@ pub fn build_snapshot(chain: &dyn Chain, pool: &TonAddress) -> Result<String, Cl
 
 /// Rebuilds the snapshot; on any error keeps serving the last good one.
 pub fn refresh(chain: &dyn Chain, pool: &TonAddress, published: &Published) -> Result<(), CliError> {
-    let json = build_snapshot(chain, pool)?;
+    publish(published, build_snapshot(chain, pool)?)
+}
+
+/// Replaces the served snapshot.
+pub fn publish(published: &Published, json: String) -> Result<(), CliError> {
     *published.write().map_err(|_| CliError::new("snapshot lock poisoned"))? = Some(Bytes::from(json));
     Ok(())
 }

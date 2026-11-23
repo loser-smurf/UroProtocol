@@ -28,8 +28,8 @@ import "@wrappers/Pool.gen"
 import "@tests/lib/vectors"
 import "@tests/lib/withdraw_fixture"
 
-/// Spec §10: a deposit costs at most 0.1431 TON of its depositFee; the rest stays as reserve.
-const DEPOSIT_COST_BOUND = 150000000 // 0.15 TON
+/// Kept by the pool per deposit (`DEPOSIT_STORAGE_SHARE`, spec §26); the rest is refunded.
+const STORAGE_SHARE = 10000000
 /// Extra deposits (random commitments) after the 8 FAKE ones: keeps every proof's root in the
 /// history of 30 roots.
 const MAX_EXTRA_DEPOSITS = 20
@@ -383,7 +383,7 @@ fun runSequence(
         expect(m.paid).toEqual(spentCount);
         // 1. Balance never below the deposits still owed plus the reserve.
         val owed = DENOMINATION * (m.deposits - m.paid);
-        val reserve = initialBalance + m.deposits * (DEPOSIT_FEE - DEPOSIT_COST_BOUND);
+        val reserve = initialBalance + m.deposits * STORAGE_SHARE - grams("0.001");
         expect(balance >= owed + reserve).toBeTrue();
         // At most one denomination per payout leaves in any operation.
         expect(balance >= balanceBefore - DENOMINATION * paidOps).toBeTrue();

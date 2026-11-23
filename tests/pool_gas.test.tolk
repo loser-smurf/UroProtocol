@@ -17,6 +17,7 @@ import "@acton/types/big_array"
 import "@contracts/merkle_tree"
 import "@contracts/pool"
 import "@wrappers/Pool.gen"
+import "@tests/lib/refund"
 
 const DENOMINATION = 10000000000 // 10 TON
 const DEPTH = 20
@@ -45,7 +46,7 @@ fun deployPlanted(nextIndex: int, depositFee: int): Pool {
         bounce: false,
         value: grams("1"),
         dest: { workchain: BASECHAIN, stateInit: pool.stateInit! },
-        body: ContinueInsert {},
+        body: ContinueInsert { refundTo: testing.treasury("deployer").address },
     });
     net.send(testing.treasury("deployer").address, deployMessage);
     expect(pool.getNextIndex()).toEqual(nextIndex);
@@ -62,11 +63,9 @@ struct DepositCost {
 
 fun measure(pool: Pool, commitment: int, fee: int): DepositCost {
     val before = testing.getAccountBalance(pool.address);
-    val res = pool.sendDeposit(
-        testing.treasury("sender").address,
-        commitment,
-        { value: DENOMINATION + fee, bounce: true },
-    );
+    val sender = testing.treasury("sender").address;
+    val res = pool.sendDeposit(sender, commitment, { value: DENOMINATION + fee, bounce: true });
+    val refund = expectOneRefund(res, pool.address, sender);
     var maxStepGas = 0;
     var totalGas = 0;
     var i = 0;
@@ -78,10 +77,10 @@ fun measure(pool: Pool, commitment: int, fee: int): DepositCost {
     }
     val gained = testing.getAccountBalance(pool.address) - before;
     return {
-        steps: res.size(),
+        steps: res.size() - 1, // the last transaction is the depositor's refund
         maxStepGas,
         totalGas,
-        totalCost: DENOMINATION + fee - gained,
+        totalCost: DENOMINATION + fee - gained - refund,
     };
 }
 
@@ -145,8 +144,8 @@ get fun `test measure storage fee of a live pool`() {
 
 /// depositFee from spec §10 for depth 20.
 const DEPOSIT_FEE = 300000000 // 0.3 TON
-/// Upper bound on one deposit's total cost at depth 20 (measured worst 0.1431 TON, leaf 0).
-const MAX_DEPOSIT_COST = 150000000 // 0.15 TON
+/// Kept by the pool per deposit (`DEPOSIT_STORAGE_SHARE`, spec §26).
+const STORAGE_SHARE = 10000000
 const INITIAL_BALANCE = 1000000000 // 1 TON sent with Init
 const SECONDS_PER_MONTH = 2592000
 
@@ -188,15 +187,16 @@ get fun `test balance after K deposits covers K denominations plus the reserve`(
         );
         expect(res).toHaveSuccessfulTx<Deposit>({ from: sender.address, to: pool.address });
         expect(pool.getNextIndex()).toEqual(i + 1);
-        // Each deposit adds the denomination and at least fee - max cost to the reserve, minus
-        // the month of storage charged in this transaction.
+        // Each deposit adds the denomination and the storage share to the reserve, minus the
+        // month of storage charged in this transaction; the unspent rest goes back (spec §26).
         val gained = testing.getAccountBalance(pool.address) - before;
-        expect(gained >= DENOMINATION + DEPOSIT_FEE - MAX_DEPOSIT_COST - grams("0.01")).toBeTrue();
+        expect(gained >= DENOMINATION + STORAGE_SHARE - grams("0.01")).toBeTrue();
+        expect(gained <= DENOMINATION + STORAGE_SHARE).toBeTrue();
         i += 1;
     }
     val balance = testing.getAccountBalance(pool.address);
     val reserve = balance - k * DENOMINATION;
-    val reserveBound = afterInit + k * (DEPOSIT_FEE - MAX_DEPOSIT_COST) - storagePaidBound;
+    val reserveBound = afterInit + k * STORAGE_SHARE - storagePaidBound;
     println("after {} deposits, one month apart: balance {} nanoton", k, balance);
     println("reserve {} (bound {}), storage paid <= {}", reserve, reserveBound, storagePaidBound);
     expect(balance >= k * DENOMINATION + reserveBound).toBeTrue();

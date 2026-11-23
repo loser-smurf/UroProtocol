@@ -11,6 +11,7 @@ import "@acton/types/transaction"
 import "@contracts/merkle_tree"
 import "@contracts/pool"
 import "@wrappers/Pool.gen"
+import "@tests/lib/refund"
 
 const DENOMINATION = 10000000000 // 10 TON
 const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10 (depth 20)
@@ -92,8 +93,8 @@ fun fillAndOverflow(levelsPerStep: int) {
             { value: DENOMINATION + DEPOSIT_FEE, bounce: true },
         );
         expect(res).toHaveSuccessfulTx<Deposit>({ from: sender.address, to: pool.address });
-        expect(res).toNotHaveTx({ from: pool.address, to: sender.address });
-        expect(res.size()).toEqual(steps);
+        expectOneRefund(res, pool.address, sender.address);
+        expect(res.size()).toEqual(steps + 1); // + the depositor's refund
         expect(pool.getNextIndex()).toEqual(i + 1);
         expect(pool.getRoot()).toEqual(roots.get(i));
         expect(testing.getAccountBalance(pool.address) - before >= DENOMINATION).toBeTrue();
@@ -155,7 +156,11 @@ get fun `test full tree rejects every further deposit`() {
         expect(dataHash(pool.address)).toEqual(poolHash);
     }
     // ContinueInsert on a full tree with nothing pending changes nothing either.
-    val res = pool.sendContinueInsert(sender.address, { value: grams("1"), bounce: true });
+    val res = pool.sendContinueInsert(
+        sender.address,
+        sender.address,
+        { value: grams("1"), bounce: true },
+    );
     expect(res).toHaveFailedTx({
         to: pool.address,
         exitCode: MerkleErrors.NoPendingInsert as int,

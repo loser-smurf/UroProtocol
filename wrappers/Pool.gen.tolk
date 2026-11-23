@@ -77,12 +77,17 @@ fun Pool.sendDeposit(
     return net.send(from, genericMsg);
 }
 
-fun Pool.sendContinueInsert(self, from: address, config: SendParams = {}): SendResultList {
+fun Pool.sendContinueInsert(
+    self,
+    from: address,
+    refundTo: address,
+    config: SendParams = {},
+): SendResultList {
     val genericMsg = createMessage({
         bounce: config.bounce,
         value: config.value,
         dest: self.address,
-        body: ContinueInsert {},
+        body: ContinueInsert { refundTo },
     });
     return net.send(from, genericMsg);
 }

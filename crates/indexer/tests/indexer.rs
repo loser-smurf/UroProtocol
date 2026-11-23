@@ -11,13 +11,15 @@ use cli::pool::canonical_address;
 use cli::sync::{Source, sync, sync_direct};
 use common::field::{from_be_bytes, to_be_bytes};
 use common::note::TonAddress;
-use indexer::{Published, build_snapshot, refresh};
+use indexer::{Published, build_snapshot, publish, refresh, snapshot_of};
 
 const DENOMINATION: u128 = 1_000_000_000;
 const FEE: u128 = 300_000_000;
 
+/// The first testnet pool, whose real history the fixture holds (code before spec §26, so not
+/// canonical for this client any more).
 fn pool() -> TonAddress {
-    canonical_address(DENOMINATION, FEE)
+    common::ton_address::parse_address("kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB").unwrap().address
 }
 
 fn num(v: u128) -> Num {
@@ -59,8 +61,7 @@ impl Chain for RealPool {
         Ok(t)
     }
 
-    fn get_method(&self, account: &TonAddress, method: &str, args: &[[u8; 32]]) -> Result<Vec<Num>, CliError> {
-        assert_eq!(*account, pool());
+    fn get_method(&self, _: &TonAddress, method: &str, args: &[[u8; 32]]) -> Result<Vec<Num>, CliError> {
         Ok(vec![match method {
             "getDenomination" => num(DENOMINATION),
             "getDepositFee" => num(self.deposit_fee),
@@ -110,8 +111,8 @@ fn serves_the_whole_snapshot_and_nothing_else() {
     assert_eq!(get(&format!("{url}/v1/snapshot")).0, 503);
 
     let chain = RealPool::new();
-    refresh(&chain, &pool(), &published).unwrap();
-    let expected = build_snapshot(&chain, &pool()).unwrap();
+    let expected = snapshot_of(&chain, &pool()).unwrap();
+    publish(&published, expected.clone()).unwrap();
     let mut r = agent().get(format!("{url}/v1/snapshot")).call().unwrap();
     assert_eq!(r.status().as_u16(), 200);
     assert_eq!(r.headers()["content-type"], "application/json");
@@ -145,21 +146,28 @@ fn publishes_only_a_snapshot_that_matches_the_contract() {
     // IX9: a lying or lagging source never replaces the last good snapshot.
     let published: Published = Arc::new(RwLock::new(None));
     let good = RealPool::new();
-    refresh(&good, &pool(), &published).unwrap();
+    let json = snapshot_of(&good, &pool()).unwrap();
+    // The real history: one deposit, one withdrawal whose SpentOk came from its nullifier.
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!((v["deposits"].as_array().unwrap().len(), v["spent"].as_array().unwrap().len()), (1, 1));
+    publish(&published, json).unwrap();
     let served = published.read().unwrap().clone().unwrap();
 
     let mut wrong_root = RealPool::new();
     wrong_root.root = Fr::from(5u64);
-    assert!(refresh(&wrong_root, &pool(), &published).unwrap_err().0.contains("differs"));
+    assert!(snapshot_of(&wrong_root, &pool()).unwrap_err().0.contains("differs"));
     let mut behind = RealPool::new();
     behind.next_index = 2;
-    assert!(refresh(&behind, &pool(), &published).is_err());
+    assert!(snapshot_of(&behind, &pool()).is_err());
     let mut missing = RealPool::new();
     missing.txs.retain(|t| !t.out_msgs.iter().any(|m| m.destination.is_none()));
-    assert!(refresh(&missing, &pool(), &published).is_err());
+    assert!(snapshot_of(&missing, &pool()).is_err());
+    // `refresh` publishes only the canonical pool: the old testnet pool is refused outright.
+    assert!(refresh(&good, &pool(), &published).unwrap_err().0.contains("not a pool this client accepts"));
+    // ...and so is any other parameter set at the canonical code's address.
     let mut not_canonical = RealPool::new();
     not_canonical.deposit_fee = FEE + 1;
-    assert!(refresh(&not_canonical, &pool(), &published).unwrap_err().0.contains("not a pool this client accepts"));
+    assert!(build_snapshot(&not_canonical, &canonical_address(DENOMINATION, FEE)).is_err());
 
     assert_eq!(published.read().unwrap().clone().unwrap(), served);
 }
@@ -168,8 +176,9 @@ fn publishes_only_a_snapshot_that_matches_the_contract() {
 fn the_client_uses_the_snapshot_and_checks_it() {
     let published: Published = Arc::new(RwLock::new(None));
     let url = start(published.clone());
-    refresh(&RealPool::new(), &pool(), &published).unwrap();
+    publish(&published, snapshot_of(&RealPool::new(), &pool()).unwrap()).unwrap();
     let direct = sync_direct(&RealPool::new(), &pool(), None).unwrap();
+    assert_eq!(direct.spent.len(), 1);
 
     let client = WithIndexer { chain: RealPool::new(), indexer: IndexerClient::new(&url).unwrap() };
     let s = sync(&client, &pool()).unwrap();
