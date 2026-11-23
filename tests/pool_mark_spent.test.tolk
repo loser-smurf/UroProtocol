@@ -2,7 +2,7 @@
 // message to its nullifier contract: canonical StateInit, address computed from the pool's
 // address and the proven nullifier hash, body `MarkSpent { nullifierHash, payout }` with
 // payout = recipient | relayer | fee | origin (= sender of the withdraw). Checked bit for bit.
-// The reply handling (payout) is step 7.5: until then the pool rejects the reply.
+// The payout on the reply is tested in pool_payout.test.tolk.
 // Threat model M1-M6. INSECURE setup, FAKE notes.
 
 import "@acton/build"
@@ -103,12 +103,13 @@ get fun `test MarkSpent goes to the computed nullifier with the canonical StateI
             return v > WITHDRAW_MIN_VALUE - grams("0.03") && v < WITHDRAW_MIN_VALUE;
         },
     });
-    expect(res).toNotHaveTx({ from: pool.address, to: relayerWallet });
-    expect(res).toNotHaveTx({ from: pool.address, to: c.recipient });
-    expect(res).toNotHaveTx({ from: pool.address, to: c.relayer });
-    // The pool writes nothing and keeps all pooled funds.
+    // The withdraw transaction itself sends exactly this one message (the payouts come later,
+    // from the SpentOk transaction).
+    expect(res.at(0).outMessages.size()).toEqual(1);
+    // The pool writes nothing; across the whole trace exactly one denomination leaves it (the
+    // payout from the SpentOk transaction, step 7.5).
     expect(dataHash(pool.address)).toEqual(poolData);
-    expect(testing.getAccountBalance(pool.address) >= poolBalance).toBeTrue();
+    expect(testing.getAccountBalance(pool.address)).toEqual(poolBalance - DENOMINATION);
     // The nullifier is now spent.
     expect(wrapper.isSpent()).toBeTrue();
     println("withdraw tx incl. verify and MarkSpent: {} gas", res.at(0).gasUsed);
@@ -138,9 +139,8 @@ get fun `test nullifier reply carries the payout back to the pool`() {
         body: reply(SPENT_OK_OP, c, relayerWallet),
         bounce: false,
     });
-    // Until step 7.5 the pool does not handle the reply: it is rejected (non-bounceable, so the
-    // value stays in the pool) and nothing is paid. Never deploy this intermediate version.
-    expect(res).toHaveFailedTx({ from: nullifier, to: pool.address, exitCode: 63 });
+    // The pool accepts it and pays out (step 7.5, pool_payout.test.tolk).
+    expect(res).toHaveSuccessfulTx({ from: nullifier, to: pool.address });
 }
 
 get fun `test second withdraw of the same note sends MarkSpent again and gets AlreadySpent`() {

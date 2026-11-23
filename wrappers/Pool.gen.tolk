@@ -6,6 +6,7 @@
 import "@acton/build"
 import "@acton/emulation/network"
 import "@acton/testing/assert"
+import "@contracts/nullifier_types"
 import "@contracts/pool"
 
 /// Storage `PoolStorage` is defined in `@contracts/pool`
@@ -104,6 +105,25 @@ fun Pool.sendWithdraw(
             root,
             nullifierHash,
             ext: ext.toCell(),
+        },
+    });
+    return net.send(from, genericMsg);
+}
+
+fun Pool.sendSpentOk(
+    self,
+    from: address,
+    nullifierHash: uint256,
+    payout: NullifierPayout,
+    config: SendParams = {},
+): SendResultList {
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: SpentOk {
+            nullifierHash,
+            payout: payout.toCell(),
         },
     });
     return net.send(from, genericMsg);

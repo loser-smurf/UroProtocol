@@ -1,7 +1,8 @@
 // Privacy pool for native TON. Implemented: storage, deploy, opcode dispatch, deposit
-// (steps 6.1-6.8), the withdraw checks (7.3) and `MarkSpent` to the nullifier (7.4).
-// NOT YET IMPLEMENTED: handling the nullifier's reply (payout) and the bounce of `MarkSpent`.
-// Until then a valid withdraw marks the nullifier spent and pays nothing: never deploy this
+// (steps 6.1-6.8), the withdraw checks (7.3), `MarkSpent` to the nullifier (7.4) and the
+// payout on `SpentOk` (7.5).
+// NOT YET IMPLEMENTED: `AlreadySpent` (refund to origin) and the bounce of `MarkSpent`. Until
+// then their value stays in the pool and the sender loses its gas: never deploy this
 // intermediate version.
 //
 // - All parameters come from the StateInit. There is no admin, owner, setter or upgrade path.
@@ -59,6 +60,8 @@ enum PoolErrors {
     WrongProof = 413
     /// Network config param 19 (global id) is missing.
     NoGlobalId = 414
+    /// A nullifier reply not sent by the nullifier contract of the hash it names.
+    NotNullifier = 415
 }
 
 /// Smallest value a withdraw message must carry (gas for the checks and the proof
@@ -126,7 +129,7 @@ struct (0x55524f57) Withdraw {
     ext: Cell<WithdrawExt>
 }
 
-type PoolMessage = Init | Deposit | ContinueInsert | Withdraw
+type PoolMessage = Init | Deposit | ContinueInsert | Withdraw | SpentOk
 
 /// Topic of the deposit log, carried in the external destination (`ExtOutLogBucket`), so the
 /// body holds only protocol data. Future withdraw logs get their own topic.
@@ -192,6 +195,43 @@ fun runInsertStep(mutate st: PoolStorage, keep: coins) {
         // the pool itself and the message is non-bounceable: nothing leaves the pool.
         continueMessage.send(SEND_MODE_CARRY_ALL_BALANCE);
     }
+}
+
+/// Pays a spent note out: `denomination - fee` to the recipient and `fee` to the relayer,
+/// both non-bounceable, then the rest of the reply's value to `origin`. Exactly `denomination`
+/// leaves the pooled funds; every forward fee comes from the reply's value (the reserve keeps
+/// the pool's previous balance minus the denomination). Zero amounts are not sent.
+fun payOut(p: NullifierPayout, denomination: coins, replyValue: coins) {
+    reserveGramsOnBalance(
+        balanceBeforeMessage(replyValue) - denomination,
+        RESERVE_MODE_EXACT_AMOUNT,
+    );
+    val toRecipient = denomination - p.fee;
+    if (toRecipient > 0) {
+        val recipientPayout = createMessage({
+            bounce: BounceMode.NoBounce,
+            value: toRecipient,
+            dest: p.recipient,
+        });
+        recipientPayout.send(SEND_MODE_PAY_FEES_SEPARATELY);
+    }
+    if (p.fee > 0) {
+        val relayerPayout = createMessage({
+            bounce: BounceMode.NoBounce,
+            value: p.fee as coins,
+            dest: p.relayer,
+        });
+        relayerPayout.send(SEND_MODE_PAY_FEES_SEPARATELY);
+    }
+    val leftover = createMessage({
+        bounce: BounceMode.NoBounce,
+        value: 0,
+        dest: p.origin,
+    });
+    // SAFETY: the reserve above keeps the pool's balance before this reply minus exactly one
+    // denomination, so this message carries only what is left of the reply's value after the
+    // payouts and their fees. IGNORE_ERRORS: if nothing is left, the payouts still go through.
+    leftover.send(SEND_MODE_CARRY_ALL_BALANCE | SEND_MODE_IGNORE_ERRORS);
 }
 
 /// Balance the pool held before a message carrying `valueCoins` was credited.
@@ -265,6 +305,17 @@ fun onInternalMessage(in: InMessage) {
             // its storage reserve and the reply). It goes to the nullifier computed from this
             // pool's address and the proven nullifier hash.
             markSpent.send(SEND_MODE_CARRY_ALL_BALANCE | SEND_MODE_BOUNCE_ON_ACTION_FAIL);
+        }
+        SpentOk => {
+            // The only check: the reply must come from the nullifier contract of the hash it
+            // names. A forged reply throws here and pays nothing (threat model Y1).
+            assert (
+                in.senderAddress == nullifierAddressFor(contract.getAddress(), msg.nullifierHash)
+            ) throw PoolErrors.NotNullifier;
+            // From here on nothing may fail: the note is already spent and the reply is
+            // non-bounceable (spec §16). The payout cell was built by this pool in `Withdraw`
+            // and echoed unchanged, and fee <= denomination was checked there.
+            payOut(msg.payout.load(), st.denomination, in.valueCoins);
         }
     }
 }

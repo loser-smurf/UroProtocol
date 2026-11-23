@@ -303,7 +303,7 @@ There is no explicit "domain field" to compare: the domain is bound by computing
 
 ## 15. MarkSpent from the pool (step 7.4, 2026-11-23)
 
-**Status:** implemented. The reply handling (payout on `SpentOk`, refund on `AlreadySpent`) and the bounce of `MarkSpent` are the next steps. **Until they exist a valid withdraw marks the nullifier spent and pays nothing: this intermediate version must never be deployed.**
+**Status:** implemented. Payout on `SpentOk`: §16. Still missing: refund on `AlreadySpent` and the bounce of `MarkSpent` (their value stays in the pool; do not deploy before they exist).
 
 **Flow.** After every check of §14 passes, the pool writes nothing and sends exactly one message:
 
@@ -317,3 +317,16 @@ There is no explicit "domain field" to compare: the domain is bound by computing
 **Why the pool keeps no spent set.** Uniqueness comes only from the nullifier contract (inv. 2); Groth16 proofs are re-randomisable, so the pool never keys anything on proof bytes. A second withdraw of the same note sends `MarkSpent` again and receives `AlreadySpent` (tested).
 
 **Measured:** withdraw transaction incl. verification and `MarkSpent` ≈ 132 900 gas.
+
+## 16. Payout on SpentOk (step 7.5, 2026-11-23)
+
+**Rule.** Once the nullifier replies `SpentOk`, the note is spent and the reply is non-bounceable: if the handler failed, the note would be burnt without a payout. So the handler has exactly one check, which only a forgery fails, and nothing after it can throw.
+
+1. **Sender check:** `in.senderAddress == nullifierAddressFor(pool, nullifierHash from the body)`, otherwise `NotNullifier` (415) and nothing is paid. Only this pool's nullifier for that hash can send it, and only in reply to the pool's own `MarkSpent`, so the payout cell is the one the pool built from the proven fields.
+2. **Reserve** `balance before the reply − denomination`: exactly one denomination leaves the pooled funds; every forward fee is paid from the reply's value (the rest of the withdraw value).
+3. **Payouts, non-bounceable, empty body, fees paid separately:** `denomination − fee` to `recipient` (skipped if 0), `fee` to `relayer` (skipped if 0). Recipients need not exist: a non-bounceable message to an unused address creates it uninitialised with the value.
+4. **Leftover** of the reply's value to `origin` (`CARRY_ALL_BALANCE | IGNORE_ERRORS`): if nothing is left, the payouts still go through.
+
+`fee ≤ denomination` was checked at withdraw time, so `denomination − fee ≥ 0`. `WITHDRAW_MIN_VALUE` (0.2 TON) leaves about 0.18 TON in the reply, far more than the payouts' forward fees (tested with a masterchain recipient, the most expensive case).
+
+**Measured:** withdraw 133 200 gas, nullifier 3 740, `SpentOk` handler 9 276; a full withdrawal is 6 transactions (withdraw, MarkSpent, SpentOk, recipient, relayer, origin). The pool balance drops by exactly one denomination per spent note.
