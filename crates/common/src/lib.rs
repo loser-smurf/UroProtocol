@@ -13,4 +13,5 @@ pub mod field;
 pub mod merkle;
 pub mod note;
 pub mod poseidon;
+pub mod ton_cell;
 pub mod vectors;

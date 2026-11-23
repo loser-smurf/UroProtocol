@@ -388,6 +388,7 @@ pub fn all_files() -> Vec<(String, Vec<u8>)> {
     let p = poseidon_vectors();
     let m = merkle_vectors(VECTOR_DEPTH, VECTOR_ROOT_HISTORY);
     let e = ext_data_vectors();
+    let n = nullifier_address_vectors();
     let deep = merkle_vectors_prefix(DEEP_VECTOR_DEPTH, DEEP_VECTOR_ROOT_HISTORY, DEEP_VECTOR_COUNT);
     let merkle_name = format!("merkle_depth{VECTOR_DEPTH}");
     vec![
@@ -399,7 +400,99 @@ pub fn all_files() -> Vec<(String, Vec<u8>)> {
         (format!("merkle_depth{DEEP_VECTOR_DEPTH}.bin"), merkle_bin(&deep)),
         ("ext_data.json".into(), to_json(&e).into_bytes()),
         ("ext_data.bin".into(), ext_data_bin(&e)),
+        ("nullifier_address.json".into(), to_json(&n).into_bytes()),
+        ("nullifier_address.bin".into(), nullifier_address_bin(&n)),
     ]
+}
+
+/// Nullifier contract addresses (spec §13): code hash of the committed nullifier code and,
+/// per case, the pool, the nullifier hash and the expected address.
+#[derive(Serialize)]
+pub struct NullifierAddressVectors {
+    format_version: u8,
+    description: &'static str,
+    /// Representation hash of `vectors/nullifier_code.boc`, computed by `ton_cell`.
+    code_hash: String,
+    cases: Vec<NullifierAddressCase>,
+}
+
+#[derive(Serialize)]
+struct NullifierAddressCase {
+    pool: String,
+    nullifier_hash: String,
+    address: String,
+}
+
+/// Builds the nullifier address vectors: both workchains, boundary nullifier hashes.
+pub fn nullifier_address_vectors() -> NullifierAddressVectors {
+    use crate::ton_cell::{nullifier_address, nullifier_code};
+    let code = nullifier_code();
+    let mut seq = [0u8; 32];
+    for (i, b) in seq.iter_mut().enumerate() {
+        *b = (i as u8).wrapping_mul(7).wrapping_add(3);
+    }
+    let r_minus_1: [u8; 32] = to_be_bytes(&(Fr::ZERO - Fr::ONE));
+    let mut one = [0u8; 32];
+    one[31] = 1;
+    let pools = [
+        TonAddress { workchain: 0, hash: [0x11; 32] },
+        TonAddress { workchain: 0, hash: seq },
+        TonAddress { workchain: -1, hash: [0xff; 32] },
+        TonAddress { workchain: 0, hash: [0x00; 32] },
+    ];
+    let hashes = [[0u8; 32], one, r_minus_1, seq];
+    let mut cases = Vec::new();
+    for pool in &pools {
+        for nh in &hashes {
+            let a = nullifier_address(&code, pool, nh);
+            let mut nullifier_hash = String::from("0x");
+            push_hex(&mut nullifier_hash, nh);
+            cases.push(NullifierAddressCase { pool: raw_addr(pool), nullifier_hash, address: raw_addr(&a) });
+        }
+    }
+    let mut code_hash = String::from("0x");
+    push_hex(&mut code_hash, &code.hash());
+    NullifierAddressVectors {
+        format_version: FORMAT_VERSION,
+        description: "address = workchain(pool) : hash(StateInit{code: nullifier_code.boc, data: pool | nullifierHash:uint256 | spent:0}).",
+        code_hash,
+        cases,
+    }
+}
+
+/// Binary companion of [`nullifier_address_vectors`].
+///
+/// ```text
+/// u8 format_version | u8[32] code_hash | u8 n
+/// n * { i8 pool_wc, u8[32] pool_hash, u8[32] nullifier_hash, i8 addr_wc, u8[32] addr_hash }
+/// ```
+pub fn nullifier_address_bin(v: &NullifierAddressVectors) -> Vec<u8> {
+    use crate::ton_cell::{nullifier_address, nullifier_code};
+    let code = nullifier_code();
+    let mut b = Bin(Vec::new());
+    b.u8(v.format_version.into());
+    b.0.extend_from_slice(&code.hash());
+    b.u8(v.cases.len());
+    for c in &v.cases {
+        let pool = parse_raw_addr(&c.pool);
+        let mut nh = [0u8; 32];
+        crate::field::decode_hex(c.nullifier_hash.trim_start_matches("0x"), &mut nh).expect("own hex");
+        let a = nullifier_address(&code, &pool, &nh);
+        assert_eq!(raw_addr(&a), c.address, "binary and JSON vectors agree");
+        b.0.push(pool.workchain as u8);
+        b.0.extend_from_slice(&pool.hash);
+        b.0.extend_from_slice(&nh);
+        b.0.push(a.workchain as u8);
+        b.0.extend_from_slice(&a.hash);
+    }
+    b.0
+}
+
+fn parse_raw_addr(s: &str) -> TonAddress {
+    let (wc, hex) = s.split_once(':').expect("raw address");
+    let mut hash = [0u8; 32];
+    crate::field::decode_hex(hex, &mut hash).expect("own hex");
+    TonAddress { workchain: wc.parse().expect("own workchain"), hash }
 }
 
 /// `extDataHash` vectors: encodings and their hashes.

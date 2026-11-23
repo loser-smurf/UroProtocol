@@ -15,6 +15,8 @@
 //   pool's bounceable `MarkSpent` comes back.
 // - Replies are non-bounceable: the nullifier never has to undo `spent = true`.
 
+import "@contracts/nullifier_types"
+
 enum NullifierErrors {
     /// `MarkSpent` not sent by the pool.
     NotPool = 501
@@ -30,28 +32,6 @@ contract Nullifier {
     description: "UroProtocol nullifier record (one per nullifier hash)"
     storage: NullifierStorage
     incomingMessages: NullifierMessage
-}
-
-struct NullifierStorage {
-    /// The only address allowed to send `MarkSpent`.
-    pool: address
-    /// The nullifier hash this contract records.
-    nullifierHash: uint256
-    /// Whether the note was withdrawn. `false` in the canonical StateInit.
-    spent: bool
-}
-
-/// From the pool: mark the nullifier as spent. No payload.
-struct (0x55524f4d) MarkSpent {}
-
-/// To the pool: the nullifier was unspent and is now spent.
-struct (0x55524f53) SpentOk {
-    nullifierHash: uint256
-}
-
-/// To the pool: the nullifier was already spent; nothing changed.
-struct (0x55524f41) AlreadySpent {
-    nullifierHash: uint256
 }
 
 type NullifierMessage = MarkSpent

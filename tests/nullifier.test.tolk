@@ -8,6 +8,7 @@ import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@acton/types/transaction"
 import "@contracts/nullifier"
+import "@contracts/nullifier_types"
 import "@wrappers/Nullifier.gen"
 
 const SECONDS_PER_YEAR = 31536000

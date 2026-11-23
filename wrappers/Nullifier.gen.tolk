@@ -6,9 +6,9 @@
 import "@acton/build"
 import "@acton/emulation/network"
 import "@acton/testing/assert"
-import "@contracts/nullifier"
+import "@contracts/nullifier_types"
 
-/// Storage `NullifierStorage` is defined in `@contracts/nullifier`
+/// Storage `NullifierStorage` is defined in `@contracts/nullifier_types`
 struct Nullifier {
     address: address
     stateInit: ContractState? = null

@@ -255,3 +255,16 @@ The worst case is the **first** leaf, not the last: a left child also writes its
 - **Accepted risk:** a storage price rise shortens the horizon proportionally (10× → about 155 years). Shrinking the code (e.g. a library cell) would lengthen it; not done (open question 38).
 
 **Gas:** `MarkSpent` with deploy uses a few thousand gas (printed by the test); negligible next to the Groth16 verifier.
+
+## 13. Nullifier address in the pool and in the client (step 7.2, 2026-11-23)
+
+**Function.** `nullifierAddressFor(pool, nullifierHash)` in `contracts/pool.tolk`: workchain of the pool, hash of the StateInit `{ code: Nullifier, data: pool | nullifierHash:uint256 | spent:0 }` (no split depth, no special flags, no libraries; StateInit bits `00110`, refs `[code, data]`). The pool embeds the nullifier code through Acton `depends` (`gen/Nullifier.code.tolk`, generated at build time). `nullifierAddress(nullifierHash)` applies it to the pool's own address.
+
+**Client.** `crates/common/src/ton_cell.rs` computes the same address in Rust without new dependencies: representation hashes of ordinary cells, a fail-closed BOC parser and `state_init_address`. The nullifier code comes from the committed `crates/common/vectors/nullifier_code.boc` (`npm run gen:nullifier-code` rebuilds it and the vectors).
+
+**Agreement (tested).** Rust's hash of the committed code equals Acton's `build("Nullifier")` and the code embedded in the pool (`0x5d4abe81…`). On 16 vectors (4 pools in both workchains × 4 nullifier hashes incl. `0`, `1`, `r − 1`) the Tolk function, Acton's wrapper address and the Rust client agree; a nullifier deployed with the canonical StateInit lands at the computed address. A change to the nullifier contract fails the code-hash test until the client's copy is regenerated.
+
+**Anonymity rule: no get-method, no remote "is it spent?" query before withdrawing.** Asking a node for the account state at a specific nullifier address before withdrawing links the asker (IP, timing) to the nullifier hash, which becomes public at withdrawal. The client therefore:
+
+- computes nullifier addresses locally (never asks a node for them; the pool has no get-method for it);
+- learns whether a note is spent only from the full list of spent nullifiers (downloaded whole, like the deposit list), or after its own withdrawal, when the hash is public anyway.

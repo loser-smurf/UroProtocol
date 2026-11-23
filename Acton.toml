@@ -16,7 +16,7 @@ depends = []
 [contracts.Pool]
 display-name = "UroProtocol Pool"
 src = "contracts/pool.tolk"
-depends = []
+depends = ["Nullifier"]
 
 # One contract per nullifier hash; only the pool stored in its data may mark it spent.
 [contracts.Nullifier]

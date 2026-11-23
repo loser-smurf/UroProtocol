@@ -22,7 +22,9 @@
 // assumptions, not approved choices.
 
 import "@contracts/merkle_tree"
+import "@contracts/nullifier_types"
 import "@contracts/poseidon_constants"
+import "@gen/Nullifier.code"
 
 enum PoolErrors {
     /// The message has no body (plain transfer).
@@ -189,6 +191,30 @@ fun onInternalMessage(in: InMessage) {
             runInsertStep(mutate st, balanceBeforeMessage(in.valueCoins));
         }
     }
+}
+
+/// Address of the nullifier contract for `nullifierHash` under `pool`: the canonical StateInit
+/// `{ code: Nullifier, data: { pool, nullifierHash, spent: false } }` in the pool's workchain.
+/// Must match the client's computation (crates/common/src/ton_cell.rs) bit for bit.
+fun nullifierAddressFor(pool: address, nullifierHash: int): address {
+    val data = NullifierStorage {
+        pool,
+        nullifierHash,
+        spent: false,
+    }.toCell();
+    return AutoDeployAddress {
+        workchain: pool.getWorkchain(),
+        stateInit: ContractState {
+            code: nullifierCompiledCode(),
+            data,
+        },
+    }.calculateAddress();
+}
+
+/// Address of this pool's nullifier contract for `nullifierHash`. Deliberately not exposed as a
+/// get-method: a client asking a remote node for it would reveal its nullifier hash.
+fun nullifierAddress(nullifierHash: int): address {
+    return nullifierAddressFor(contract.getAddress(), nullifierHash);
 }
 
 /// Storage of an initialised pool; throws `NotInitialized` otherwise.
