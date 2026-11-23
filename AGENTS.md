@@ -45,6 +45,9 @@ npx prettier --check .
 acton script scripts/deploy_pool.tolk               # deploy in emulation (nothing sent)
 acton script scripts/deploy_pool.tolk --net testnet # testnet deploy; ask first
 cargo run -p cli --bin tonpool -- <command>          # CLI: note new, deposit, sync, status, withdraw
+npm run gen:wasm-proof   # WASM prover (nodejs build) proves for the e2e vectors -> wasm_withdraw.boc
+npm run build:web        # benchmark page with the WASM prover in a Web Worker -> web/dist
+npm run serve:web        # serve web/dist (only that directory) on the LAN for phone timing
 acton script scripts/send_to_pool.tolk --net testnet <nanoton> <body hex>  # send a CLI body from deployer-v5
 ```
 

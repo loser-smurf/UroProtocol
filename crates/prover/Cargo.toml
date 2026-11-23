@@ -1,9 +1,35 @@
 [package]
 name = "prover"
 version = "0.1.0"
+description = "Client-side prover: notes, tree, Groth16 withdraw proofs; builds for wasm32-unknown-unknown (INSECURE setup)."
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
+ark-bls12-381.workspace = true
+ark-groth16.workspace = true
+ark-serialize.workspace = true
+ark-snark.workspace = true
+ark-std.workspace = true
+common = { path = "../common" }
+getrandom.workspace = true
+sha2.workspace = true
+withdraw = { path = "../../circuits/withdraw", default-features = false }
+zeroize.workspace = true
+
+[features]
+# Multi-threaded proving for native callers (the CLI). Off for wasm32: no threads there.
+parallel = ["withdraw/parallel"]
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+wasm-bindgen.workspace = true
+
+[package.metadata.wasm-pack.profile.release]
+# The binary is built from our sources only; skip downloading binaryen at build time.
+wasm-opt = false

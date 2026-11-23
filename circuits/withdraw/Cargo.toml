@@ -19,3 +19,9 @@ ark-snark.workspace = true
 ark-std.workspace = true
 common = { path = "../../crates/common" }
 serde_json.workspace = true
+sha2.workspace = true
+
+[features]
+# Multi-threaded proving for native builds. The WASM prover depends on `withdraw` without it.
+default = ["parallel"]
+parallel = ["ark-groth16/parallel"]

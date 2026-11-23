@@ -13,12 +13,9 @@ path = "src/main.rs"
 
 [dependencies]
 ark-bls12-381.workspace = true
-ark-groth16.workspace = true
-ark-serialize.workspace = true
-ark-std.workspace = true
 common = { path = "../common" }
+prover = { path = "../prover", features = ["parallel"] }
 getrandom.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
-withdraw = { path = "../../circuits/withdraw" }
 zeroize.workspace = true

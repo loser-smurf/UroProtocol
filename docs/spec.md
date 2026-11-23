@@ -501,3 +501,43 @@ Deployed with `acton script scripts/deploy_pool.tolk --net testnet` (wallet `dep
 | `withdraw` + send   | proof in 1.35 s CPU (with the setup); all four warnings shown (same wallet, recipient = depositor, < 24 h, set of 1); 0.0431 TON sent, 6 transactions |
 | `status` afterwards | "Spent: yes"; a second `withdraw` refused locally                                                                                                     |
 | balances            | wallet 0.5933 → 1.5720 TON; pool 0.354 TON (initial 0.197 + deposit-fee remainder)                                                                    |
+
+## 24. WASM prover (step 10, 2026-11-23)
+
+**INSECURE setup.** `crates/prover` builds for `wasm32-unknown-unknown` with `wasm-pack` 0.15.1 (`wasm-bindgen` 0.2.130). The same Rust core also serves the CLI.
+
+**JavaScript API.**
+
+- `generateNote(pool, denomination)` → note string (testnet; `crypto.getRandomValues`);
+- `buildTree(commitments)` → root (`0x`-hex);
+- `new ProvingKey(bytes)` refuses a key whose SHA-256 is not the pinned one;
+- `prove(key, note, commitments, recipient, relayer, fee)` → JSON `{ body, root, nullifierHash, leaf }`, where `body` is the base64 `Withdraw` BOC. The proof is verified locally before it is returned.
+
+**Proving key** (10.2). `withdraw-export pk` (part of `gen:withdraw`) writes `withdraw_pk.bin`: 3 352 368 bytes, arkworks uncompressed. It also writes `withdraw_pk.sha256` = `4dcbc545…a1830f`.
+
+- The hash is compiled into the prover. `load_proving_key` compares the hash first and only then deserializes, without point checks (the hash fixes every byte).
+- The key is deterministic, so CI regenerates it and diffs.
+- A substituted key could break the proof's zero-knowledge, which is why it is pinned (PV1).
+
+**Threads.** `ark-groth16`'s default `parallel` feature would bring rayon into the WASM build. rayon cannot build a thread pool there, so proving panics. Now `withdraw` turns on `parallel` only for native builds; the prover enables it only through its own `parallel` feature, which the CLI uses.
+
+**Timings** (10.3, Apple M1 Pro, single-threaded WASM):
+
+| runtime                            | key hash + load | tree (12 leaves) | proof                    |
+| ---------------------------------- | --------------- | ---------------- | ------------------------ |
+| Node 26.13 (V8), `--target nodejs` | 210 ms          | —                | 1 547 ms (3 runs, ±1 ms) |
+| Node 26.13, `--target web` build   | —               | —                | 1 534 ms                 |
+| native, 8 threads (step 3)         | —               | —                | 137 ms                   |
+| browser (laptop), Web Worker       | not measured    |                  |                          |
+| phone, Web Worker                  | not measured    |                  |                          |
+
+The benchmark page is built with `npm run build:web` and served with `npm run serve:web`:
+
+- the output goes to `web/dist`, the only directory served;
+- the page runs the prover in a module Web Worker on the FAKE e2e note and shows each phase.
+
+No browser automation was available here, so the browser and phone rows wait for a manual run (question 21).
+
+**Test 10.4.** `npm run gen:wasm-proof` builds the Node package and proves with WASM for the e2e vectors (FAKE note of deposit 7 of 12, fresh recipient and relayer). It checks that the WASM tree root equals Rust's and that a tampered key is refused, then writes `wasm_withdraw.boc`. The Acton test `proof from the WASM prover is accepted by the pool` makes the same 12 deposits, sends that body and checks the payouts; a later withdrawal of the same note gets `AlreadySpent`. CI makes a fresh WASM proof and runs this test on every push (job `wasm`).
+
+**CLI.** `tonpool withdraw` now calls the same prover with the pinned key embedded in the binary, instead of rebuilding the key from the seed (question 54).

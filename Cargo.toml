@@ -12,7 +12,9 @@ rust-version = "1.85"
 ark-bls12-381 = "=0.6.0"
 ark-crypto-primitives = { version = "=0.6.0", default-features = false, features = ["std", "sponge"] }
 ark-ff = "=0.6.0"
-ark-groth16 = "=0.6.0"
+# Without the default `parallel` (rayon threads do not exist on wasm32); `withdraw` turns it
+# back on for native builds through its own `parallel` feature.
+ark-groth16 = { version = "=0.6.0", default-features = false, features = ["std"] }
 ark-r1cs-std = "=0.6.0"
 ark-relations = "=0.6.0"
 ark-serialize = "=0.6.0"
@@ -23,6 +25,8 @@ proptest = "=1.11.0"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 sha2 = { version = "=0.10.9", default-features = false }
+# Prover only (step 10): JS bindings for the browser build. In the approved stack (AGENTS.md).
+wasm-bindgen = "=0.2.130"
 # CLI only (step 9): blocking HTTP to toncenter, rustls, no async runtime. Never in the prover.
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
 zeroize = { version = "=1.9.2", features = ["alloc"] }

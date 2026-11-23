@@ -39,3 +39,6 @@ global.wallets.toml
 
 # Deposit notes (secret): never in the repository
 *.note
+
+# Built benchmark page (npm run build:web)
+web/dist/

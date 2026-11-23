@@ -10,3 +10,7 @@ circuits/*/artifacts
 
 # Generated test vectors, checked byte-for-byte by crates/common/tests/vectors.rs
 crates/common/vectors/
+
+# wasm-pack output and the built benchmark page
+crates/prover/pkg-*
+web/dist

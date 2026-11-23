@@ -6,10 +6,9 @@ use std::io::{Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
-use ark_std::rand::{SeedableRng, rngs::StdRng};
-use common::ext_data::ExtData;
+use ark_bls12_381::Fr;
 use common::field::to_hex;
-use common::messages::{ProofBytes, deposit_body, withdraw_body};
+use common::messages::deposit_body;
 use common::note::{Network, Note, NoteEnvelope, TonAddress};
 use common::ton_address::{base64_encode, parse_address, to_friendly, to_raw};
 use common::ton_cell::serialize_boc;
@@ -17,8 +16,11 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::CliError;
 use crate::chain::Chain;
-use crate::pool::{DEPTH, PoolInfo, ton, transfer_link, verify_pool};
+use crate::pool::{PoolInfo, ton, transfer_link, verify_pool};
 use crate::sync::{PoolState, sync};
+
+/// The proving key, checked against the pinned hash on every use (`prover::load_proving_key`).
+const PROVING_KEY: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/withdraw_pk.bin");
 
 /// The only network this CLI works on.
 pub const NETWORK: Network = Network::Testnet;
@@ -214,31 +216,17 @@ pub fn withdraw(
         return Err(CliError::new("the deposit's insertion is still running; try again in a minute"));
     }
 
-    let tree = state.tree()?;
-    let root = tree.root();
-    if root != state.root {
-        return Err(CliError::new("internal: tree root mismatch"));
+    // The shared prover (crates/prover, also the WASM build): pinned proving key, CSPRNG
+    // blinding, local verification.
+    let leaves: Vec<Fr> = state.deposits[..state.completed].iter().map(|d| d.commitment).collect();
+    let note_text = env.to_note_string().map_err(|e| CliError::new(e.to_string()))?;
+    let key = prover::load_proving_key(PROVING_KEY).map_err(|e| CliError::new(e.0))?;
+    let rcp = to_raw(&recipient);
+    let out = prover::prove(&key, &note_text, &leaves, &rcp, &rcp, 0).map_err(|e| CliError::new(e.0))?;
+    if out.root != state.root || out.leaf != leaf || out.nullifier_hash != nullifier_hash {
+        return Err(CliError::new("internal: the proof is not for the synced tree"));
     }
-    let ext =
-        ExtData::new(NETWORK, info.address, recipient, recipient, 0).map_err(|e| CliError::new(format!("{e:?}")))?;
-    let public = withdraw::PublicInputs { root, nullifier_hash, ext_data_hash: ext.hash() };
-    let private = withdraw::PrivateInputs {
-        nullifier: env.note.nullifier(),
-        secret: env.note.secret(),
-        path: tree.path(leaf as u64).map_err(|_| CliError::new("no Merkle path for the leaf"))?,
-    };
-    let (pk, vk) = withdraw::insecure_setup(DEPTH).map_err(|_| CliError::new("setup failed"))?;
-    // Proof blinding: ChaCha seeded from the OS CSPRNG (never a fixed seed).
-    let mut seed = Zeroizing::new([0u8; 32]);
-    getrandom::fill(seed.as_mut()).map_err(|_| CliError::new("random number generator failed"))?;
-    let mut rng = StdRng::from_seed(*seed);
-    let proof = withdraw::prove(&pk, DEPTH, public, private, &mut rng).map_err(|_| CliError::new("proving failed"))?;
-    if !withdraw::verify(&vk, &public, &proof).map_err(|_| CliError::new("verification failed"))? {
-        return Err(CliError::new("internal: the proof does not verify"));
-    }
-    let points = proof_bytes(&proof)?;
-    let body = withdraw_body(&points, &root, &nullifier_hash, &recipient, &recipient, 0);
-    let boc = serialize_boc(&body);
+    let boc = out.body_boc;
     let min = match chain.get_method(&info.address, "getWithdrawMinValue", &[])?.as_slice() {
         [n] => n.as_u128()?,
         _ => return Err(CliError::new("getWithdrawMinValue returned an unexpected stack")),
@@ -276,22 +264,4 @@ pub fn withdraw(
         base64_encode(&boc, false),
     ));
     Ok((out, boc))
-}
-
-fn proof_bytes(proof: &ark_groth16::Proof<ark_bls12_381::Bls12_381>) -> Result<ProofBytes, CliError> {
-    use ark_serialize::CanonicalSerialize;
-    let ser = |p: &dyn Fn(&mut Vec<u8>) -> Result<(), ark_serialize::SerializationError>| -> Result<Vec<u8>, CliError> {
-        let mut v = Vec::new();
-        p(&mut v).map_err(|_| CliError::new("proof serialization failed"))?;
-        Ok(v)
-    };
-    let a = ser(&|v| proof.a.serialize_compressed(v))?;
-    let b = ser(&|v| proof.b.serialize_compressed(v))?;
-    let c = ser(&|v| proof.c.serialize_compressed(v))?;
-    let bad = |_| CliError::new("unexpected proof point size");
-    Ok(ProofBytes {
-        a: a.as_slice().try_into().map_err(bad)?,
-        b: b.as_slice().try_into().map_err(bad)?,
-        c: c.as_slice().try_into().map_err(bad)?,
-    })
 }

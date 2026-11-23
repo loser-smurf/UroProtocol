@@ -8,7 +8,12 @@
         "gen:toy": "cargo run -q -p toy-multiply --bin toy-export -- circuits/toy-multiply/artifacts && export-ton-verifier circuits/toy-multiply/artifacts/vk.json contracts/toy_multiply_verifier.tolk --force && acton wrapper ToyMultiplyVerifier",
         "gen:vectors": "cargo run -q -p common --bin gen-vectors -- crates/common/vectors contracts/poseidon_constants.tolk",
         "gen:nullifier-code": "acton build Nullifier && node -e \"require('fs').writeFileSync('crates/common/vectors/nullifier_code.boc', Buffer.from(require('./build/Nullifier.json').code_boc64, 'base64'))\" && npm run gen:vectors",
-        "gen:withdraw": "cargo run -q --release -p withdraw --bin withdraw-export -- vk circuits/withdraw/artifacts && export-ton-verifier circuits/withdraw/artifacts/vk.json contracts/withdraw_verifier.tolk --force && acton build Pool && node -e \"require('fs').writeFileSync('circuits/withdraw/artifacts/pool_code.boc', Buffer.from(require('./build/Pool.json').code_boc64, 'base64'))\" && cargo run -q --release -p withdraw --bin withdraw-export -- proofs circuits/withdraw/artifacts circuits/withdraw/artifacts/pool_code.boc && cargo run -q --release -p withdraw --bin e2e-export -- circuits/withdraw/artifacts circuits/withdraw/artifacts/pool_code.boc 12 7"
+        "gen:withdraw": "cargo run -q --release -p withdraw --bin withdraw-export -- vk circuits/withdraw/artifacts && cargo run -q --release -p withdraw --bin withdraw-export -- pk circuits/withdraw/artifacts && export-ton-verifier circuits/withdraw/artifacts/vk.json contracts/withdraw_verifier.tolk --force && acton build Pool && node -e \"require('fs').writeFileSync('circuits/withdraw/artifacts/pool_code.boc', Buffer.from(require('./build/Pool.json').code_boc64, 'base64'))\" && cargo run -q --release -p withdraw --bin withdraw-export -- proofs circuits/withdraw/artifacts circuits/withdraw/artifacts/pool_code.boc && cargo run -q --release -p withdraw --bin e2e-export -- circuits/withdraw/artifacts circuits/withdraw/artifacts/pool_code.boc 12 7",
+        "build:prover-node": "wasm-pack build crates/prover --release --target nodejs --out-dir pkg-node --no-pack",
+        "build:prover-web": "wasm-pack build crates/prover --release --target web --out-dir pkg-web --no-pack",
+        "gen:wasm-proof": "npm run build:prover-node && node web/node/wasm_e2e.mjs",
+        "build:web": "npm run build:prover-web && node web/build.mjs",
+        "serve:web": "python3 -m http.server 8000 --bind 0.0.0.0 --directory web/dist"
     },
     "devDependencies": {
         "export-ton-verifier": "3.0.3",

@@ -1,6 +1,8 @@
 //! Writes the INSECURE withdraw artifacts for the Acton tests (depth 20, FAKE notes).
 //!
 //! - `withdraw-export vk <out_dir>`: `vk.json`, the input for `export-ton-verifier`.
+//! - `withdraw-export pk <out_dir>`: `withdraw_pk.bin` (the proving key, arkworks uncompressed
+//!   serialization) and `withdraw_pk.sha256` (its hash, pinned into `crates/prover`).
 //! - `withdraw-export proofs <out_dir> <pool_code.boc>`: `withdraw_proofs.{json,bin}`, real
 //!   proofs bound (through `extDataHash`) to the canonical test pool whose address is computed
 //!   from `pool_code.boc` and the parameters below.
@@ -87,6 +89,23 @@ fn write_vk(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let doc = json!({ "curve": "bls12_381", "vk": hex(&point_bytes(&vk)?)[2..] });
     fs::write(out.join("vk.json"), serde_json::to_string_pretty(&doc)? + "\n")?;
     println!("wrote {}/vk.json (INSECURE setup, depth {DEPTH})", out.display());
+    Ok(())
+}
+
+fn write_pk(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    use ark_serialize::CanonicalSerialize;
+    use sha2::{Digest, Sha256};
+    let (pk, _) = insecure_setup(DEPTH)?;
+    let mut bytes = Vec::new();
+    pk.serialize_uncompressed(&mut bytes)?;
+    let digest = Sha256::digest(&bytes);
+    fs::write(out.join("withdraw_pk.bin"), &bytes)?;
+    fs::write(out.join("withdraw_pk.sha256"), format!("{}\n", &hex(&digest)[2..]))?;
+    println!(
+        "wrote {}/withdraw_pk.{{bin,sha256}}: {} bytes (INSECURE setup, depth {DEPTH})",
+        out.display(),
+        bytes.len()
+    );
     Ok(())
 }
 
@@ -277,13 +296,14 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let usage = "usage: withdraw-export vk <out_dir> | proofs <out_dir> <pool_code.boc>";
+    let usage = "usage: withdraw-export vk <out_dir> | pk <out_dir> | proofs <out_dir> <pool_code.boc>";
     let mut args = std::env::args().skip(1);
     let cmd = args.next().ok_or(usage)?;
     let out: PathBuf = args.next().ok_or(usage)?.into();
     fs::create_dir_all(&out)?;
     match cmd.as_str() {
         "vk" => write_vk(&out),
+        "pk" => write_pk(&out),
         "proofs" => write_proofs(&out, Path::new(&args.next().ok_or(usage)?)),
         _ => Err(usage.into()),
     }

@@ -385,14 +385,11 @@ name = "cli"
 version = "0.1.0"
 dependencies = [
  "ark-bls12-381",
- "ark-groth16",
- "ark-serialize",
- "ark-std",
  "common",
  "getrandom 0.4.3",
+ "prover",
  "serde_json",
  "ureq",
- "withdraw",
  "zeroize",
 ]
 
@@ -930,6 +927,19 @@ dependencies = [
 [[package]]
 name = "prover"
 version = "0.1.0"
+dependencies = [
+ "ark-bls12-381",
+ "ark-groth16",
+ "ark-serialize",
+ "ark-snark",
+ "ark-std",
+ "common",
+ "getrandom 0.4.3",
+ "sha2",
+ "wasm-bindgen",
+ "withdraw",
+ "zeroize",
+]
 
 [[package]]
 name = "quick-error"
@@ -1744,6 +1754,7 @@ dependencies = [
  "ark-std",
  "common",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

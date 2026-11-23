@@ -368,3 +368,38 @@ get fun `test root out of the history after history more deposits is rejected`()
     expect(pool.isKnownRoot(v.root)).toBeFalse();
     expectRejected(pool, v.proofs.get(E2E_VALID), PoolErrors.UnknownRoot as int);
 }
+
+// ------------------------------------------------------------------ step 10.4: WASM prover
+
+const WASM_WITHDRAW_BOC = "circuits/withdraw/artifacts/wasm_withdraw.boc"
+
+get fun `test proof from the WASM prover is accepted by the pool`() {
+    // Made by crates/prover built with wasm-pack (`npm run gen:wasm-proof`) for the FAKE note
+    // of deposit k; recipient and relayer are fresh addresses used nowhere else.
+    val (pool, v) = e2ePool(DENOMINATION);
+    val body = boc.decode(fs.readBytes(WASM_WITHDRAW_BOC)!)!;
+    val msg = Withdraw.fromCell(body);
+    val ext = msg.ext.load();
+    expect(msg.root).toEqual(v.root);
+    expect(msg.nullifierHash).toEqual(v.proofs.get(E2E_VALID).nullifierHash);
+    expect(testing.getAccountState(ext.recipient) == null).toBeTrue();
+    val poolBefore = balanceOf(pool.address);
+    val res = pool.sendAny(
+        testing.treasury("relayer-wallet").address,
+        body,
+        { value: pool.getWithdrawMinValue(), bounce: true },
+    );
+    expect(res).toHaveSuccessfulTx({ to: pool.address, opcode: SPENT_OK_OP });
+    expect(res).toHaveTx({ from: pool.address, to: ext.recipient, value: (DENOMINATION -
+            ext.fee) as coins });
+    expect(res).toHaveTx({ from: pool.address, to: ext.relayer, value: ext.fee as coins });
+    expect(balanceOf(pool.address)).toEqual(poolBefore - DENOMINATION);
+    // The same note through the Rust proof is now spent.
+    val again = withdrawFrom(
+        pool,
+        testing.treasury("relayer-wallet").address,
+        v.proofs.get(E2E_VALID),
+        WITHDRAW_VALUE,
+    );
+    expect(again).toHaveSuccessfulTx({ to: pool.address, opcode: ALREADY_SPENT_OP });
+}

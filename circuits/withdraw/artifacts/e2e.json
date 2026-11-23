@@ -76,5 +76,6 @@
   ],
   "root": "0x33e1be2123eba63ee8d0b1b661c7affbada3f9853e9fed19f7ebcdde68605c0b",
   "warning": "INSECURE fixed-seed setup and FAKE notes. Test data only.",
-  "withdrawn_deposit": 7
+  "withdrawn_deposit": 7,
+  "withdrawn_note_FAKE": "tonpool-v1-testnet-0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152-10000000000-fa4e000000000000000000000000000000000000000000000000000000006b5ec7000000000000000000000000000000000000000000000000000000006ba7f91b1d"
 }

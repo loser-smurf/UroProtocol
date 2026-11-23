@@ -28,7 +28,7 @@ use ark_std::rand::{SeedableRng, rngs::StdRng};
 use common::ext_data::ExtData;
 use common::merkle::MerkleTree;
 use common::messages::{ProofBytes, deposit_body, withdraw_body};
-use common::note::{Network, TonAddress};
+use common::note::{Network, NoteEnvelope, TonAddress};
 use common::ton_cell::{PoolParams, parse_boc, pool_address, serialize_boc};
 use common::vectors::fake_note;
 use serde_json::json;
@@ -165,6 +165,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "deposits": n,
         "withdrawn_deposit": k,
         "notes": format!("fake_note({NOTE_OFFSET} + i) for i in 0..{n}"),
+        // FAKE note of deposit k as a note string, for the WASM prover test (step 10.4).
+        "withdrawn_note_FAKE": NoteEnvelope {
+            network: Network::Testnet,
+            pool,
+            denomination: POOL.denomination,
+            note: fake_note(NOTE_OFFSET + k as u8),
+        }
+        .to_note_string()?
+        .as_str(),
         "commitments": leaves.iter().map(|l| hex(&fr_bytes(l))).collect::<Vec<_>>(),
         "root": hex(&fr_bytes(&tree.root())),
         "proofs": json_proofs,

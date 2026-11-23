@@ -1,0 +1,10 @@
+{
+  "warning": "INSECURE setup, FAKE note. Proof made by the WASM prover for the e2e vectors.",
+  "pool": "0:dc49d7f1bff17800b2f6aa91ef0c58c756755da0eb64d6169f69ee89186e1152",
+  "recipient": "0:e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3",
+  "relayer": "0:e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4",
+  "fee": "100000000",
+  "root": "0x33e1be2123eba63ee8d0b1b661c7affbada3f9853e9fed19f7ebcdde68605c0b",
+  "nullifier_hash": "0x3d3092affedae64eaa576aba4ad87c0b4988aca1e1ca5d2a9b59525176c0ac33",
+  "leaf": 7
+}
