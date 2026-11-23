@@ -1,0 +1,38 @@
+# cargo deny (open question 4, step 14): advisories, licences and sources of every Rust
+# dependency. `cargo deny check` runs in CI.
+
+[graph]
+all-features = false
+
+[advisories]
+# No ignores: the two advisories that .cargo/audit.toml ignores are for crates that are not in
+# the compiled graph, so cargo deny does not see them at all.
+ignore = []
+
+[licenses]
+# Permissive licences only; anything else fails until reviewed. The workspace's own crates are
+# MIT OR Apache-2.0 (LICENSING.md).
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# crates.io only: no git dependencies, no other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

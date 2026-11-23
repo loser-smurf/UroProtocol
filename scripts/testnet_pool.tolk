@@ -17,7 +17,7 @@ const TESTNET_GLOBAL_ID = -3
 const DENOMINATION = 1000000000 // 1 TON
 const DEPOSIT_FEE = 300000000 // 0.3 TON, spec §10
 
-/// The canonical testnet pool (`kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB`).
+/// The canonical testnet pool v2 (`kQCd6Nadh4nfnspAwGFLHvCKVWq1wFe__Oo_aNh52LWeO4i_`, spec §26).
 fun testnetPool(): Pool {
     return Pool.fromStorage({
         denomination: DENOMINATION,

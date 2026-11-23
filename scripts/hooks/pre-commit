@@ -1,0 +1,5 @@
+#!/bin/sh
+# Refuses a commit whose staged changes contain a secret (open question 52).
+# Install: git config core.hooksPath scripts/hooks
+command -v gitleaks >/dev/null 2>&1 || { echo "pre-commit: gitleaks is not installed (brew install gitleaks)"; exit 1; }
+exec gitleaks git --pre-commit --staged --redact --no-banner .

@@ -22,19 +22,29 @@ Removed on 2026-11-22 with the move to Acton: `@ton/blueprint`, `@ton/sandbox`, 
 
 ## Testnet
 
-| Item            | Value                                                              |
-| --------------- | ------------------------------------------------------------------ |
-| Pool (spec §22) | `kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB`                 |
-| Deployer wallet | Acton wallet `deployer-v5` (W5, `v5r1`), local store               |
-| API             | toncenter v2 testnet; key in `.env` as `TONCENTER_TESTNET_API_KEY` |
+| Item            | Value                                                                          |
+| --------------- | ------------------------------------------------------------------------------ |
+| Pool v2 (§26)   | `kQCd6Nadh4nfnspAwGFLHvCKVWq1wFe__Oo_aNh52LWeO4i_` (v1 `kQCYWc_g…` superseded) |
+| Deployer wallet | Acton wallet `deployer-v5` (W5, `v5r1`), local store                           |
+| API             | toncenter v2 testnet; key in `.env` as `TONCENTER_TESTNET_API_KEY`             |
 
-Prover (`crates/prover`, step 10): `wasm-bindgen` 0.2.130 (wasm32 only); tool `wasm-pack` 0.15.1 (`cargo install --locked`), which fetches the matching `wasm-bindgen-cli`. `ark-groth16` is used without default features; `withdraw/parallel` turns rayon on for native builds only.
+Prover (`crates/prover`, step 10): `wasm-bindgen` 0.2.130 (wasm32 only); tool `wasm-pack` 0.15.1 (`cargo install --locked`), which uses `wasm-bindgen-cli` 0.2.130 (CI builds it from source with `cargo install --locked`, question 57). `ark-groth16` is used without default features; `withdraw/parallel` turns rayon on for native builds only.
 
-Web client (`app/`, approved 2026-11-23, step 12), npm dev dependencies, exact versions, each released at least two weeks before it was added: `vite` 8.3.6, `svelte` 5.57.3, `@sveltejs/vite-plugin-svelte` 7.3.1, `typescript` 5.9.3 (not 7.x: `svelte-check` supports TypeScript up to 6), `svelte-check` 4.7.8, `@tonconnect/sdk` 5.0.0 (with `@tonconnect/protocol` 3.0.0 and its isomorphic fetch/eventsource shims), `@playwright/test` 1.65.0 (Chromium headless shell 158 for tests). Only Svelte's runtime and `@tonconnect/sdk` end up in the bundle. The SDK's analytics (`analytics.ton.org`) are turned off and its wallets list (`config.ton.org`) is replaced by `app/public/wallets.json`. `npm audit`: 3 high, all through `export-ton-verifier` → `snarkjs` → `bfj` (dev tool for the verifier, not in the app).
+Web client (`app/`, approved 2026-11-23, step 12), npm dev dependencies, exact versions, each released at least two weeks before it was added: `vite` 8.3.6, `svelte` 5.57.3, `@sveltejs/vite-plugin-svelte` 7.3.1, `typescript` 5.9.3 (not 7.x: `svelte-check` supports TypeScript up to 6), `svelte-check` 4.7.8, `@tonconnect/sdk` 5.0.0 (with `@tonconnect/protocol` 3.0.0 and its isomorphic fetch/eventsource shims), `@playwright/test` 1.65.0 (Chromium headless shell 158 for tests). Only Svelte's runtime and `@tonconnect/sdk` end up in the bundle. The SDK's analytics (`analytics.ton.org`) are turned off and its wallets list (`config.ton.org`) is replaced by `app/public/wallets.json`. `npm audit`: 0 since 2026-11-23 (`npm audit fix` moved snarkjs's `bfj` to 7.0.2 within its `^7.0.2` range, which drops `jsonpath` and the vulnerable `underscore`; generated artifacts byte-identical).
 
 Indexer (`crates/indexer`, approved 2026-11-23, step 11): `axum` 0.8.9 with `default-features = false`, features `http1` and `tokio` only (no `tracing`, `json`, `query`, `form`), and `tokio` 1.54.1 with `rt-multi-thread` and `net`. Only the indexer depends on them; the CLI, `common` and the prover do not. CI checks that the HTTP stack pulls in no logging crate.
 
 CLI (`crates/cli`, approved 2026-11-23): `ureq` 3.5.2, `default-features = false`, `rustls` only (no gzip, no native-tls). It pulls in, among others, `rustls` 0.23.46, `ring` 0.17.14, `rustls-webpki` 0.103.17, `webpki-roots` 1.0.12, `http` 1.5.0, `httparse` 1.10.1, `ureq-proto` 0.7.1 and `base64` 0.23.1 (exact set in `Cargo.lock`). The prover and `common` do not depend on it.
+
+## Security tools (2026-11-23, questions 4 and 52)
+
+| Tool        | Version | Use                                                                                                                    |
+| ----------- | ------- | ---------------------------------------------------------------------------------------------------------------------- |
+| cargo-audit | 0.23.0  | `cargo audit --deny warnings`; justified ignores in `.cargo/audit.toml`                                                |
+| cargo-deny  | 0.22.0  | `cargo deny check` (`deny.toml`: permissive licences, crates.io only)                                                  |
+| gitleaks    | 8.30.1  | whole history in CI (binary pinned by SHA-256); `scripts/hooks/pre-commit` (`git config core.hooksPath scripts/hooks`) |
+
+ESLint is not added: `svelte-check` (strict TypeScript) and Prettier cover the app, and ESLint would add about a hundred dev packages for no security check we lack.
 
 ## CI actions (pinned by commit SHA, `.github/workflows/ci.yml`)
 

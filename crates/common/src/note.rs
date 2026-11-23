@@ -75,6 +75,16 @@ impl core::fmt::Display for NoteError {
 
 impl std::error::Error for NoteError {}
 
+/// A commitment equal to the empty leaf ([`crate::merkle::ZERO_LEAF`] = 0) would be accepted by
+/// the pool but could never be told apart from an empty slot (open question 32). Reachable only
+/// with a Poseidon preimage of 0, so a note that hashes to it is refused as broken randomness.
+pub fn check_commitment(commitment: &Fr) -> Result<(), NoteError> {
+    if *commitment == crate::merkle::ZERO_LEAF {
+        return Err(NoteError::DegenerateRandomness);
+    }
+    Ok(())
+}
+
 /// Secret part of a deposit. Zeroized on drop; `Debug` does not print the contents.
 /// Deliberately not `Clone` or `Copy`, to keep the number of copies in memory small.
 pub struct Note {
@@ -104,7 +114,7 @@ impl Note {
         if self.nullifier == [0; SECRET_LEN] || self.secret == [0; SECRET_LEN] {
             return Err(NoteError::DegenerateRandomness);
         }
-        Ok(())
+        check_commitment(&self.commitment())
     }
 
     /// Nullifier as a field element (big-endian, always `< 2^248 < r`).
@@ -331,6 +341,14 @@ mod tests {
         let mut s = [0x22u8; SECRET_LEN];
         s[0] = 0xfe;
         Note::from_bytes(n, s).unwrap()
+    }
+
+    #[test]
+    fn commitment_equal_to_the_empty_leaf_is_refused() {
+        // Question 32: the pool would insert 0 as a leaf indistinguishable from an empty one.
+        assert_eq!(check_commitment(&crate::merkle::ZERO_LEAF), Err(NoteError::DegenerateRandomness));
+        assert_eq!(check_commitment(&Fr::from(1u64)), Ok(()));
+        assert_eq!(check_commitment(&fake_note().commitment()), Ok(()));
     }
 
     fn fake_envelope() -> NoteEnvelope {

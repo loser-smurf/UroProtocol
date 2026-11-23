@@ -20,3 +20,6 @@ app/dist
 app/**/*.svelte
 test-results
 playwright-report
+
+# local editor settings (globally git-ignored)
+.claude/

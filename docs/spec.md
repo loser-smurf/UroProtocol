@@ -479,7 +479,7 @@ Deployed with `acton script scripts/deploy_pool.tolk --net testnet` (wallet `dep
 
 **Network requests** are only `getTransactions(pool)` and the pool's getters. A test records every request of every command and checks that each one is about the pool (CL9).
 
-**Self-withdrawal.** `relayer = recipient`, `fee = 0` (question 18 still open). Proof blinding comes from ChaCha (`StdRng`) seeded with 32 bytes of `getrandom`. Warnings:
+**Self-withdrawal.** `relayer = recipient`, `fee = 0` (question 18, decided: clients only, not enforced on chain). Proof blinding comes from ChaCha (`StdRng`) seeded with 32 bytes of `getrandom`. Warnings:
 
 - the sending wallet becomes public as the sender (origin);
 - the recipient is the depositor (known from the deposit transaction);
@@ -525,20 +525,20 @@ Deployed with `acton script scripts/deploy_pool.tolk --net testnet` (wallet `dep
 
 **Timings** (10.3, Apple M1 Pro, single-threaded WASM):
 
-| runtime                            | key hash + load | tree (12 leaves) | proof                    |
-| ---------------------------------- | --------------- | ---------------- | ------------------------ |
-| Node 26.13 (V8), `--target nodejs` | 210 ms          | —                | 1 547 ms (3 runs, ±1 ms) |
-| Node 26.13, `--target web` build   | —               | —                | 1 534 ms                 |
-| native, 8 threads (step 3)         | —               | —                | 137 ms                   |
-| browser (laptop), Web Worker       | not measured    |                  |                          |
-| phone, Web Worker                  | not measured    |                  |                          |
+| runtime                            | key hash + load | tree (12 leaves) | proof                     |
+| ---------------------------------- | --------------- | ---------------- | ------------------------- |
+| Node 26.13 (V8), `--target nodejs` | 210 ms          | —                | 1 547 ms (3 runs, ±1 ms)  |
+| Node 26.13, `--target web` build   | —               | —                | 1 534 ms                  |
+| native, 8 threads (step 3)         | —               | —                | 137 ms                    |
+| Chromium 158 headless, Web Worker  | 207 ms          | 8 ms             | 1 491 ms (3 runs, median) |
+| phone, Web Worker                  | not measured    |                  |                           |
 
 The benchmark page is built with `npm run build:web` and served with `npm run serve:web`:
 
 - the output goes to `web/dist`, the only directory served;
 - the page runs the prover in a module Web Worker on the FAKE e2e note and shows each phase.
 
-No browser automation was available here, so the browser and phone rows wait for a manual run (question 21).
+The Chromium row was measured on 2026-11-23 with Playwright on the same page (served from `web/dist` on 127.0.0.1): the browser is as fast as Node. The phone row waits for a manual run on the owner's phone (question 21). The 32.7 s seen in the testnet E2E was the whole withdraw phase (sync through toncenter, proof, sending), not the proof.
 
 **Test 10.4.** `npm run gen:wasm-proof` builds the Node package and proves with WASM for the e2e vectors (FAKE note of deposit 7 of 12, fresh recipient and relayer). It checks that the WASM tree root equals Rust's and that a tampered key is refused, then writes `wasm_withdraw.boc`. The Acton test `proof from the WASM prover is accepted by the pool` makes the same 12 deposits, sends that body and checks the payouts; a later withdrawal of the same note gets `AlreadySpent`. CI makes a fresh WASM proof and runs this test on every push (job `wasm`).
 
@@ -635,3 +635,20 @@ Checked on testnet (2026-11-23): the indexer built a snapshot of the real pool (
 - Web: `VITE_RELAYERS` (comma-separated) at build time adds each relayer to the CSP and to the Withdraw screen. Picking one reads its terms, adds the warning that the relayer sees the IP, proves through WASM `proveWithdrawVia` and submits; no wallet is needed, so a fresh empty address can receive.
 
 **Tests:** 6 relayer tests with real proofs (INSECURE key, FAKE notes): a valid body is sent once with the pool's minimum; a second copy and a re-randomized proof of the same note are refused while in flight; a substituted recipient, a proof made for another fee, another relayer, a spent nullifier, an unknown root, an unreachable chain, malformed bodies and non-curve points are all refused and nothing is sent; the HTTP surface (413, 405, 404, 503, CORS); the CLI client against a live relayer. 7 mutations (each check removed) are caught.
+
+## 29. Decisions of the open-questions pass (2026-11-23)
+
+The owner's instruction: decide every open question for security and speed first, with scaling in mind. The full list is in `resolved-questions.md`. What changes the design:
+
+- **#6 decided: depth 20, root history 30, 4 levels per step.** These are the values of both testnet pools; the reasons are in question 16. The earlier "working assumption" notes in §7, §9 and §10 now refer to these approved values.
+- **Self-withdrawal is `relayer = recipient`, `fee = 0`.** The clients set it; the contract does not enforce it (question 18).
+- **Measured on testnet with `scripts/testnet_config.tolk`:** gas, storage and forward prices, and the freeze and delete limits, are identical to the emulator's config (questions 26, 33, 38).
+- **A delayed continuation** leaves withdrawals working and the pending insertion intact (`tests/pool_pending_insert.test.tolk`, question 58). The app re-syncs and refuses to send a deposit while an insertion runs.
+- **The client refuses a note whose commitment is the empty leaf** (question 32).
+
+**Pool v3 (queued; needs a deploy, question 65).** Both changes alter the canonical address, so they ship together:
+
+1. `checkCommitment` also refuses `commitment == 0` (`ZERO_LEAF`), before any state is touched. New negative test: a deposit of 0 is bounced and the state is unchanged.
+2. `depositFee = 0.5 TON`, about 3.5× the measured worst case (was 0.3 TON, 2.1×). Since §26 the surplus is refunded, so the margin costs nothing. It raises the gas price increase the pool survives before insertions stall.
+
+Until v3 is deployed, the code and the app stay on v2. The client already refuses commitment 0, so v2 is safe for every deposit made through our clients.

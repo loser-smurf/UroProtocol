@@ -1,0 +1,10 @@
+# cargo audit (open question 4). Every ignored advisory says why it does not reach our code.
+[advisories]
+ignore = [
+    # derivative 2.2.0 is unmaintained: a proc-macro of ark-crypto-primitives, runs only at
+    # compile time and puts no code of its own into the prover, CLI or services.
+    "RUSTSEC-2024-0388",
+    # chrono is unmaintained: listed in Cargo.lock only through ark-serialize's optional
+    # `serde_with` feature, which nothing enables, so it is never compiled.
+    "RUSTSEC-2026-0543",
+]

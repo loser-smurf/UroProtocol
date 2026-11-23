@@ -62,6 +62,9 @@ npm run test:app-testnet # Playwright full cycle on testnet (sends ~1.3 TON from
 npm run check:app-repro  # rebuild HEAD in a fresh worktree and compare SHA256SUMS
 RELAYER_ADDRESS=<deployer-v5> cargo run -p relayer --bin tonpool-relayer  # relayer on 127.0.0.1:8788 (sends through Acton; ask first)
 acton script scripts/send_to_pool.tolk --net testnet <nanoton> <body hex>  # send a CLI body from deployer-v5
+acton script scripts/testnet_config.tolk --net testnet  # read-only: testnet prices vs the emulator's config
+cargo audit --deny warnings && cargo deny check     # dependency advisories, licences, sources
+git config core.hooksPath scripts/hooks              # once: gitleaks pre-commit hook (brew install gitleaks)
 ```
 
 Acton lives in `~/.acton/bin` (`export PATH="$HOME/.acton/bin:$PATH"`). Testnet wallets are kept by `acton wallet` (never in `.env` or the repo); the toncenter key goes in `.env` as `TONCENTER_TESTNET_API_KEY`.

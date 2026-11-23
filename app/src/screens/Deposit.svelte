@@ -86,6 +86,15 @@
         error = '';
         sending = true;
         try {
+            // The pool inserts one deposit at a time and refuses (bounces) a deposit sent while
+            // another insertion runs (open question 58). Check a fresh state before signing.
+            if (!synced.checked.complete || Date.now() - syncedAt > 60_000) await refresh();
+            if (!synced?.checked.complete) {
+                throw new Error(
+                    'The pool is still inserting the previous deposit. A deposit sent now would be refused and ' +
+                        'returned minus gas: wait a minute and try again.',
+                );
+            }
             const body = await prover.call('depositBody', [current.note]);
             await send(synced.poolFriendly, amount, body);
             follow();
