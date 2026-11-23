@@ -11,6 +11,10 @@ export default defineConfig({
     workers: 1,
     reporter: [['list']],
     use: { baseURL: 'http://127.0.0.1:4173', acceptDownloads: true, trace: 'off', screenshot: 'off', video: 'off' },
-    webServer: { command: 'node scripts/serve.mjs 4173', url: 'http://127.0.0.1:4173', reuseExistingServer: !process.env.CI },
+    webServer: {
+        command: 'node scripts/serve.mjs 4173',
+        url: 'http://127.0.0.1:4173',
+        reuseExistingServer: !process.env.CI,
+    },
     projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });

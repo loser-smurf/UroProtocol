@@ -13,14 +13,14 @@
 
 #![forbid(unsafe_code)]
 
-use ark_bls12_381::{Bls12_381, Fr};
+use ark_bls12_381::{Bls12_381, Fr, G1Affine, G2Affine};
 use ark_groth16::{Groth16, PreparedVerifyingKey, Proof, ProvingKey};
 use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
 use ark_snark::SNARK;
 use ark_std::rand::{SeedableRng, rngs::StdRng};
 use common::ext_data::ExtData;
 use common::merkle::MerkleTree;
-use common::messages::{ProofBytes, withdraw_body};
+use common::messages::{ParsedWithdraw, ProofBytes, withdraw_body};
 use common::note::{Network, Note, NoteEnvelope, TonAddress};
 use common::ton_address::parse_address;
 use common::ton_cell::serialize_boc;
@@ -175,6 +175,23 @@ fn proof_bytes(proof: &Proof<Bls12_381>) -> Result<ProofBytes, ProverError> {
         b: b.as_slice().try_into().map_err(size)?,
         c: c.as_slice().try_into().map_err(size)?,
     })
+}
+
+/// Verifies a finished `Withdraw` body for `pool` on testnet, as the pool's verifier would:
+/// the points must be valid compressed curve points in the right subgroups, and the proof must
+/// verify for `[root, nullifierHash, extDataHash(testnet, pool, recipient, relayer, fee)]`.
+/// The relayer runs this before paying gas (threat model RL1, RL3).
+pub fn verify_withdraw(key: &LoadedKey, w: &ParsedWithdraw, pool: &TonAddress) -> Result<bool, ProverError> {
+    let bad = |_| ProverError::new("proof points are not valid curve points");
+    let proof = Proof::<Bls12_381> {
+        a: G1Affine::deserialize_compressed(&w.a[..]).map_err(bad)?,
+        b: G2Affine::deserialize_compressed(&w.b[..]).map_err(bad)?,
+        c: G1Affine::deserialize_compressed(&w.c[..]).map_err(bad)?,
+    };
+    let ext = ExtData::new(NETWORK, *pool, w.recipient, w.relayer, w.fee)
+        .map_err(|e| ProverError::new(format!("ext data: {e:?}")))?;
+    Groth16::<Bls12_381>::verify_with_processed_vk(&key.pvk, &[w.root, w.nullifier_hash, ext.hash()], &proof)
+        .map_err(|_| ProverError::new("verification failed"))
 }
 
 /// Address helper re-exported for callers that need to compare.

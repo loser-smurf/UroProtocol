@@ -14,6 +14,8 @@ export const POOLS: PoolChoice[] = [{ denomination: '1000000000', depositFee: '3
 
 export const TONCENTER_API = `${TONCENTER}/api/v2`;
 export const INDEXER_URL: string = __INDEXER__;
+/** Relayers of this build (13.5); the CSP allows exactly these. */
+export const RELAYERS: string[] = __RELAYERS__;
 /** TON Connect chain id of testnet. */
 export const TESTNET_CHAIN = '-3';
 /** Anonymity rules shared with the CLI (poolsync::client). */

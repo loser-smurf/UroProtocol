@@ -16,6 +16,7 @@ Privacy pool for native TON (Tornado Cash-style), written from scratch. The task
 | `crates/prover`   | Proving and client logic; must build for `wasm32-unknown-unknown`                         |
 | `crates/cli`      | `tonpool` CLI: notes, deposit, sync, status, withdraw (testnet)                           |
 | `crates/indexer`  | `tonpool-indexer`: serves the whole deposit list as one snapshot                          |
+| `crates/relayer`  | `tonpool-relayer`: checks a finished withdrawal like the pool, then sends it              |
 | `crates/poolsync` | Pool history, snapshots, root checks without network: CLI, indexer and WASM               |
 | `app/`            | Web client: Svelte 5 + Vite, strict CSP, TON Connect, Playwright tests                    |
 | `circuits/`       | arkworks circuits, one crate per circuit                                                  |
@@ -59,6 +60,7 @@ npm run serve:app        # serve app/dist with the security headers on 127.0.0.1
 npm run test:app         # Playwright, mocked chain: CSP, allowed hosts, no note leaks
 npm run test:app-testnet # Playwright full cycle on testnet (sends ~1.3 TON from deployer-v5; ask first)
 npm run check:app-repro  # rebuild HEAD in a fresh worktree and compare SHA256SUMS
+RELAYER_ADDRESS=<deployer-v5> cargo run -p relayer --bin tonpool-relayer  # relayer on 127.0.0.1:8788 (sends through Acton; ask first)
 acton script scripts/send_to_pool.tolk --net testnet <nanoton> <body hex>  # send a CLI body from deployer-v5
 ```
 

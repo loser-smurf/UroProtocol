@@ -279,6 +279,40 @@ pub fn proveWithdraw(
     rootHex: &str,
     recipient: &str,
 ) -> Result<String, JsError> {
+    prove_checked(key, note, snapshotJson, pool, nextIndex, rootHex, recipient, None, "0")
+}
+
+/// Proof for a withdrawal through a relayer (13.5): `relayer` and its published `fee` are
+/// bound into the proof; the recipient gets `denomination - fee`. Same checks as
+/// [`proveWithdraw`].
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)] // flat arguments are the simplest JS API
+pub fn proveWithdrawVia(
+    key: &ProvingKey,
+    note: &str,
+    snapshotJson: &str,
+    pool: &str,
+    nextIndex: &str,
+    rootHex: &str,
+    recipient: &str,
+    relayer: &str,
+    fee: &str,
+) -> Result<String, JsError> {
+    prove_checked(key, note, snapshotJson, pool, nextIndex, rootHex, recipient, Some(relayer), fee)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prove_checked(
+    key: &ProvingKey,
+    note: &str,
+    snapshotJson: &str,
+    pool: &str,
+    nextIndex: &str,
+    rootHex: &str,
+    recipient: &str,
+    relayer: Option<&str>,
+    fee: &str,
+) -> Result<String, JsError> {
     let pool_addr = addr(pool, "pool")?;
     let env = testnet_note(note)?;
     let h = history_arg(snapshotJson, &pool_addr)?;
@@ -299,7 +333,11 @@ pub fn proveWithdraw(
     }
     let leaves: Vec<Fr> = h.deposits[..c.completed].iter().map(|d| d.commitment).collect();
     let rcp = to_raw(&addr(recipient, "recipient")?);
-    let out = crate::prove(&key.0, note, &leaves, &rcp, &rcp, 0).map_err(err)?;
+    let rel = match relayer {
+        Some(r) => to_raw(&addr(r, "relayer")?),
+        None => rcp.clone(),
+    };
+    let out = crate::prove(&key.0, note, &leaves, &rcp, &rel, amount(fee, "fee")?).map_err(err)?;
     if out.root != c.root {
         return Err(JsError::new("internal: the proof is not for the checked root"));
     }

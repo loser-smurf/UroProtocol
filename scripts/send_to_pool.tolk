@@ -17,6 +17,8 @@ import "@wrappers/Pool.gen"
 import "testnet_pool"
 
 const MAX_AMOUNT = 1500000000 // 1.5 TON
+/// Left for the wallet's own fees.
+const WALLET_FEE_RESERVE = 50000000 // 0.05 TON
 
 fun main(amount: coins, body: cell) {
     val pool = testnetPool();
@@ -30,6 +32,11 @@ fun main(amount: coins, body: cell) {
         pool.sendInit(scripts.wallet(DEPLOYER).address, { value: grams("0.05"), bounce: true });
     }
     val sender = scripts.wallet(DEPLOYER);
+    // A wallet without enough balance accepts the external message and sends nothing, which
+    // looks like a sent message to the caller (seen 2026-11-23). Refuse instead.
+    val balance = scripts.fetchAccountBalance(sender.address);
+    println("wallet balance {} nanoton", balance);
+    expect(balance >= amount + WALLET_FEE_RESERVE).toBeTrue();
     println("sending {} nanoton from {} to {}", amount, sender.address, pool.address);
     val res = net.send(
         sender.address,

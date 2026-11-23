@@ -421,7 +421,13 @@ fn withdraw_refuses_what_cannot_be_paid() {
     chain.add_deposit(env.note.commitment(), addr(0x77), 1_000);
     assert!(withdraw(&chain, &path, &recipient, None).unwrap_err().0.contains("still running"));
     chain.settle();
-    assert!(withdraw(&chain, &path, &recipient, Some("https://relayer")).unwrap_err().0.contains("step 13"));
+    // A relayer on plain HTTP elsewhere is refused before anything is proved or sent.
+    assert!(
+        withdraw(&chain, &path, &recipient, Some("http://relayer.example"))
+            .unwrap_err()
+            .0
+            .contains("--relayer must be")
+    );
     assert!(withdraw(&chain, &path, "1:00", None).is_err());
     let real = nullifier_address(&nullifier_code(), &pool(), &to_be_bytes(&env.note.nullifier_hash()));
     chain.spent_ok(env.note.nullifier_hash(), real);
@@ -686,5 +692,26 @@ fn indexer_url_must_not_leak_on_the_network() {
         "",
     ] {
         assert!(check_indexer_url(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn relayer_terms_are_parsed_strictly() {
+    use cli::relayer_client::parse_terms;
+    let good = format!(
+        r#"{{"network":"testnet","pool":"{}","relayer":"{}","fee":"50000000"}}"#,
+        to_raw(&pool()),
+        to_raw(&addr(0xee))
+    );
+    let t = parse_terms(&good).unwrap();
+    assert_eq!((t.pool, t.relayer, t.fee), (pool(), addr(0xee), 50_000_000));
+    for bad in [
+        good.replace("testnet", "mainnet"),
+        good.replace("50000000", "-1"),
+        good.replace("50000000", "5e7"),
+        good.replace(&to_raw(&addr(0xee)), "nope"),
+        "[]".to_string(),
+    ] {
+        assert!(parse_terms(&bad).is_err(), "{bad}");
     }
 }

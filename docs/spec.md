@@ -616,3 +616,22 @@ Checked on testnet (2026-11-23): the indexer built a snapshot of the real pool (
 **Tests** (12.8, Playwright, Chromium): `npm run test:app` (mocked chain, in CI): CSP enforced; every request of every screen goes to an allowed host; no request, URL or browser storage contains the note's secret; no CSP violations; the note must be saved before depositing. `npm run test:app-testnet` (by hand): the full cycle on the canonical testnet pool through the page, with a test-only injected TON Connect bridge that hands each transaction to Acton (deployer-v5).
 
 **Testnet pool v2** (deployed 2026-11-23 with `scripts/deploy_pool.tolk`): `kQCd6Nadh4nfnspAwGFLHvCKVWq1wFe__Oo_aNh52LWeO4i_`, the code of §26, 1 TON, fee 0.3 TON, 20/30/4, initial balance 0.2 TON (0.1969 after Init).
+
+## 28. Relayer (step 13, 2026-11-23)
+
+**Decisions (owner):** send through Acton (no key in the relayer); check what the pool will check, before sending; one fixed fee of 0.05 TON; the web client's relayers are fixed at build time, the CLI takes any by hand. Threat model RL1–RL11, questions 62–63.
+
+**`tonpool-relayer`** (`crates/relayer`, axum + tokio, no new crates; listens on `127.0.0.1:8788`):
+
+- `GET /v1/info` → `{ network: "testnet", pool, relayer, relayerFriendly, fee: "50000000" }`.
+- `POST /v1/withdraw` with `{ "body": "<base64 BOC>" }`, at most 4 KiB → `202 {status: "sent"}`, or `400` (malformed, wrong relayer or fee, the proof does not verify), `409` (unknown root, spent or in-flight nullifier), `503` (busy or the chain cannot be asked), `502` (sending failed). Error answers carry no request data. CORS `*` (no cookies, no credentials).
+- **Checks, in order** (`Relayer::check`): base64, BOC, the strict body parser `common::messages::parse_withdraw` (opcode, three points of exactly 48/96/48 bytes, canonical root and nullifier hash, the ext cell, no trailing data, workchains 0/−1); `relayer` = its own address and `fee` = its fee; `prover::verify_withdraw` (compressed points with subgroup checks, Groth16 with the pinned key, public inputs `[root, nullifierHash, extDataHash(testnet, pool, recipient, relayer, fee)]`); `isKnownRoot`; the nullifier account (computed locally) is not yet created. Then one in-flight withdrawal per nullifier hash for an hour (proofs are malleable, so never per proof bytes), and one send at a time. The exact checked cell is what is sent, with `getWithdrawMinValue`.
+- **Sending:** `acton script scripts/send_to_pool.tolk --net testnet <min> <hex>` from the repository root (wallet `deployer-v5`; `RELAYER_ADDRESS` must be its address). The script now refuses when the wallet's balance is below the amount plus 0.05 TON: a wallet without funds accepts the external message and sends nothing, which looked like a send (seen on 2026-11-23).
+- **No logs:** nothing is written per request; CI checks that the HTTP stack has no logging crate. **Onion:** run it as a Tor hidden service (`HiddenServiceDir …` / `HiddenServicePort 80 127.0.0.1:8788` in `torrc`); the CLI and the web build accept `http://….onion` relayer URLs (the CLI through `torsocks`).
+
+**Clients:**
+
+- CLI: `tonpool withdraw --note <file> --recipient <addr> --relayer <url>`: reads the terms, refuses another pool or a fee above the denomination, proves with `relayer` and `fee` bound, submits, prints what the recipient (`denomination − fee`) and the relayer get.
+- Web: `VITE_RELAYERS` (comma-separated) at build time adds each relayer to the CSP and to the Withdraw screen. Picking one reads its terms, adds the warning that the relayer sees the IP, proves through WASM `proveWithdrawVia` and submits; no wallet is needed, so a fresh empty address can receive.
+
+**Tests:** 6 relayer tests with real proofs (INSECURE key, FAKE notes): a valid body is sent once with the pool's minimum; a second copy and a re-randomized proof of the same note are refused while in flight; a substituted recipient, a proof made for another fee, another relayer, a spent nullifier, an unknown root, an unreachable chain, malformed bodies and non-curve points are all refused and nothing is sent; the HTTP surface (413, 405, 404, 503, CORS); the CLI client against a live relayer. 7 mutations (each check removed) are caught.

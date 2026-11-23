@@ -69,6 +69,16 @@ ctx.onmessage = async (e: MessageEvent<Request>) => {
             post({ id, ok: wasm.proveWithdraw(k, note!, snapshot!, pool!, nextIndex!, root!, recipient!) });
             return;
         }
+        if (method === 'proveWithdrawVia') {
+            const k = await loadKey(id);
+            post({ id, progress: { phase: 'prove' } });
+            const [note, snapshot, pool, nextIndex, root, recipient, relayer, fee] = args as string[];
+            post({
+                id,
+                ok: wasm.proveWithdrawVia(k, note!, snapshot!, pool!, nextIndex!, root!, recipient!, relayer!, fee!),
+            });
+            return;
+        }
         const f = CALLS[method];
         if (!f) throw new Error(`unknown method ${method}`);
         post({ id, ok: f(...(args as never[])) });

@@ -122,7 +122,10 @@ export const hasIndexer = INDEXER_URL !== '';
 
 /** The indexer's whole snapshot (step 11). */
 export async function indexerSnapshot(): Promise<string> {
-    const resp = await fetch(`${INDEXER_URL.replace(/\/$/, '')}/v1/snapshot`, { ...FETCH, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const resp = await fetch(`${INDEXER_URL.replace(/\/$/, '')}/v1/snapshot`, {
+        ...FETCH,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
     if (!resp.ok) throw new Error(`indexer answered HTTP ${resp.status}`);
     const text = await resp.text();
     if (text.length > 256 * 1024 * 1024) throw new Error('indexer snapshot too large');

@@ -7,18 +7,27 @@ export const BRIDGES = [
     'https://tonconnectbridge.mytonwallet.org',
     'https://connect.tonhubapi.com',
 ];
-/** Sources for connect-src. `indexer`: optional indexer URL (step 11), fixed at build time. */
-export function connectSources(indexer: string): string[] {
-    return ["'self'", TONCENTER, ...BRIDGES, ...(indexer ? [new URL(indexer).origin] : [])];
+/** Relayers (step 13) from VITE_RELAYERS: comma-separated URLs, fixed at build time. */
+export function parseRelayers(list: string): string[] {
+    return list
+        .split(',')
+        .map((s) => s.trim().replace(/\/$/, ''))
+        .filter(Boolean);
+}
+
+/** Sources for connect-src: the optional indexer (step 11) and relayers, fixed at build time. */
+export function connectSources(indexer: string, relayers: string[] = []): string[] {
+    const origins = [...(indexer ? [indexer] : []), ...relayers].map((u) => new URL(u).origin);
+    return ["'self'", TONCENTER, ...BRIDGES, ...origins];
 }
 
 /** The policy. `header` adds what only an HTTP header can carry (frame-ancestors). */
-export function csp(indexer: string, header: boolean): string {
+export function csp(indexer: string, header: boolean, relayers: string[] = []): string {
     const rules = [
         "default-src 'none'",
         "script-src 'self' 'wasm-unsafe-eval'",
         "worker-src 'self'",
-        `connect-src ${connectSources(indexer).join(' ')}`,
+        `connect-src ${connectSources(indexer, relayers).join(' ')}`,
         "img-src 'self'",
         "style-src 'self'",
         "font-src 'none'",

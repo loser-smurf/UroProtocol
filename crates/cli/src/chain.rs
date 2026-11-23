@@ -32,8 +32,13 @@ pub const MAX_SNAPSHOT_BYTES: u64 = 256 * 1024 * 1024;
 /// anything else on plain HTTP shows a network observer that the user syncs the pool and lets
 /// it swap the data (threat model IX12).
 pub fn check_indexer_url(url: &str) -> Result<String, CliError> {
+    check_service_url(url, "TONPOOL_INDEXER")
+}
+
+/// The same rule for any service URL (indexer, relayer); `what` names the setting in errors.
+pub fn check_service_url(url: &str, what: &str) -> Result<String, CliError> {
     let url = url.trim_end_matches('/');
-    let bad = || CliError::new("TONPOOL_INDEXER must be an https:// URL, or http:// to localhost / 127.0.0.1 / [::1]");
+    let bad = || CliError::new(format!("{what} must be an https:// URL, or http:// to localhost / 127.0.0.1 / [::1]"));
     let rest = if let Some(r) = url.strip_prefix("https://") {
         r
     } else if let Some(r) = url.strip_prefix("http://") {
@@ -42,7 +47,8 @@ pub fn check_indexer_url(url: &str) -> Result<String, CliError> {
             Some((h, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => h,
             _ => host,
         };
-        if !matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
+        // .onion: Tor carries and encrypts the connection (use torsocks for the CLI).
+        if !matches!(host, "localhost" | "127.0.0.1" | "[::1]") && !host.ends_with(".onion") {
             return Err(bad());
         }
         r
@@ -218,6 +224,14 @@ impl Chain for Toncenter {
 }
 
 impl Toncenter {
+    /// Account state as toncenter names it: `active`, `uninitialized` or `frozen`. Used by the
+    /// relayer for the nullifier account of a withdrawal it was asked to send (it knows that
+    /// nullifier anyway); the client never asks this (spec §13).
+    pub fn account_state(&self, account: &TonAddress) -> Result<String, CliError> {
+        let r = self.call("getAddressInformation", &[("address", to_raw(account))], None)?;
+        r["state"].as_str().map(str::to_string).ok_or_else(|| CliError::new("toncenter: no account state"))
+    }
+
     fn transactions_from(&self, account: &TonAddress, archival: bool) -> Result<Vec<Tx>, CliError> {
         const PAGE: usize = 50;
         let mut all: Vec<Tx> = Vec::new();

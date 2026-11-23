@@ -5,7 +5,8 @@
     // Relayers come with step 13.
     import { onDestroy, onMount } from 'svelte';
     import { decimal, getter } from '../lib/chain';
-    import { EXPLORER, type PoolChoice } from '../lib/config';
+    import { EXPLORER, RELAYERS, type PoolChoice } from '../lib/config';
+    import { submit, terms, type Terms } from '../lib/relayer';
     import PoolInfo from '../lib/PoolInfo.svelte';
     import { tonAmount } from '../lib/notefile';
     import { pickNote } from '../lib/pickNote';
@@ -33,6 +34,10 @@
     let recipientInfo: { raw: string; nonBounceable: string } | null = $state(null);
     let warnings: Warning[] = $state([]);
     let acknowledged = $state(false);
+    // 'wallet' = the user's own wallet sends; otherwise the URL of a relayer of this build.
+    let route: string = $state('wallet');
+    let relayerTerms: Terms | null = $state(null);
+    let relayerError = $state('');
     let progress: Progress | null = $state(null);
     let proof: { body: string } | null = $state(null);
     let minValue = $state('');
@@ -120,6 +125,26 @@
         checkRecipient();
     }
 
+    async function pickRoute() {
+        relayerTerms = null;
+        relayerError = '';
+        if (route !== 'wallet' && synced) {
+            try {
+                relayerTerms = await terms(route, synced.pool, synced.denomination);
+            } catch (err) {
+                relayerError = err instanceof Error ? err.message : String(err);
+            }
+        }
+        await checkRecipient();
+    }
+
+    const viaRelayer = $derived(route !== 'wallet');
+    function payoutOf(s: Synced | null, t: Terms | null, via: boolean): string {
+        if (!s) return '0';
+        return (BigInt(s.denomination) - BigInt(via && t ? t.fee : '0')).toString();
+    }
+    const payout = $derived(payoutOf(synced, relayerTerms, viaRelayer));
+
     async function checkRecipient() {
         const check = ++recipientCheck;
         link = '';
@@ -138,10 +163,15 @@
                 synced.nextIndex,
                 synced.root,
                 address.raw,
-                true,
+                !viaRelayer,
                 Math.floor(Date.now() / 1000),
             ]);
-            if (walletAddress) {
+            if (viaRelayer) {
+                w.unshift({
+                    code: 'relayer-sees-ip',
+                    text: 'The relayer sees your IP address and when you withdraw (not your deposit). Reach it through Tor if that matters.',
+                });
+            } else if (walletAddress) {
                 const own = await prover.json<{ raw: string }>('addressInfo', [walletAddress]);
                 if (own.raw === address.raw) {
                     w.push({
@@ -164,11 +194,15 @@
         progress = { phase: 'sync' };
         synced = await syncPool(choice);
         syncedAt = Date.now();
-        const p = await prover.json<{ body: string }>(
-            'proveWithdraw',
-            [note, synced.snapshot, synced.pool, synced.nextIndex, synced.root, recipientInfo.raw],
-            (x) => (progress = x),
-        );
+        const base = [note, synced.snapshot, synced.pool, synced.nextIndex, synced.root, recipientInfo.raw];
+        const p =
+            viaRelayer && relayerTerms
+                ? await prover.json<{ body: string }>(
+                      'proveWithdrawVia',
+                      [...base, relayerTerms.relayer, relayerTerms.fee],
+                      (x) => (progress = x),
+                  )
+                : await prover.json<{ body: string }>('proveWithdraw', base, (x) => (progress = x));
         minValue = decimal(await getter(synced.pool, 'getWithdrawMinValue'));
         return p;
     }
@@ -178,9 +212,11 @@
         busy = true;
         error = '';
         try {
+            if (viaRelayer && !relayerTerms) throw new Error('the relayer is not available');
             proof = await prove();
             progress = null;
-            await send(synced.poolFriendly, minValue, proof.body);
+            if (viaRelayer && relayerTerms) await submit(relayerTerms.url, proof.body);
+            else await send(synced.poolFriendly, minValue, proof.body);
             follow();
         } catch (err) {
             fail(err);
@@ -294,10 +330,15 @@
             </div>
             {#if recipient.trim() && !recipientInfo && !error}<p class="muted">Checking the address…</p>{/if}
             {#if recipientInfo}
-                <p>
-                    <strong>{tonAmount(synced.denomination)} TON</strong> goes to
-                    <span class="mono">{recipientInfo.nonBounceable}</span>. Your wallet pays about
-                    {minValue ? tonAmount(minValue) : '0.043'} TON for the withdrawal; what it does not use comes back.
+                <p data-testid="payout">
+                    <strong>{tonAmount(payout)} TON</strong> goes to
+                    <span class="mono">{recipientInfo.nonBounceable}</span>.
+                    {#if viaRelayer && relayerTerms}
+                        The relayer keeps {tonAmount(relayerTerms.fee)} TON and pays the gas; your wallet is not involved.
+                    {:else}
+                        Your wallet pays about {minValue ? tonAmount(minValue) : '0.043'} TON for the withdrawal; what it does
+                        not use comes back.
+                    {/if}
                 </p>
                 {#if warnings.length > 0}
                     <div class="warn">
@@ -314,24 +355,50 @@
                 {/if}
                 <fieldset>
                     <legend>Sent by</legend>
-                    <label class="check"><input type="radio" checked /> My connected wallet</label>
                     <label class="check"
-                        ><input type="radio" disabled /> A relayer (lets a fresh, empty address receive): not available yet
-                        (step 13)</label
+                        ><input type="radio" value="wallet" bind:group={route} onchange={pickRoute} disabled={busy} /> My connected
+                        wallet</label
                     >
+                    {#each RELAYERS as url (url)}
+                        <label class="check"
+                            ><input
+                                type="radio"
+                                value={url}
+                                bind:group={route}
+                                onchange={pickRoute}
+                                disabled={busy}
+                                data-testid="route-relayer"
+                            />
+                            Relayer {new URL(url).host} (a fresh, empty address can receive)</label
+                        >
+                    {/each}
+                    {#if RELAYERS.length === 0}
+                        <p class="muted">No relayer in this build (set VITE_RELAYERS when building).</p>
+                    {/if}
+                    {#if viaRelayer && relayerTerms}
+                        <p class="muted" data-testid="relayer-terms">
+                            Fee {tonAmount(relayerTerms.fee)} TON, relayer wallet
+                            <span class="mono">{relayerTerms.relayerFriendly}</span>
+                        </p>
+                    {/if}
+                    {#if relayerError}<p class="error" data-testid="relayer-error">{relayerError}</p>{/if}
                 </fieldset>
                 <div class="row">
                     <button
                         class="primary big"
                         onclick={withdraw}
-                        disabled={busy || !acknowledged || !connected}
-                        data-testid="withdraw">{busy ? 'Working…' : `Withdraw ${tonAmount(synced.denomination)} TON`}</button
+                        disabled={busy || !acknowledged || (viaRelayer ? !relayerTerms : !connected)}
+                        data-testid="withdraw">{busy ? 'Working…' : `Withdraw ${tonAmount(payout)} TON`}</button
                     >
-                    <button onclick={useLink} disabled={busy || !acknowledged} data-testid="withdraw-link"
-                        >Without a wallet: ton:// link</button
-                    >
+                    {#if !viaRelayer}
+                        <button onclick={useLink} disabled={busy || !acknowledged} data-testid="withdraw-link"
+                            >Without a wallet: ton:// link</button
+                        >
+                    {/if}
                 </div>
-                {#if !connected}<p class="muted">Connect a testnet wallet (top right) to withdraw with one button.</p>{/if}
+                {#if !viaRelayer && !connected}<p class="muted">
+                        Connect a testnet wallet (top right) to withdraw with one button, or pick a relayer.
+                    </p>{/if}
                 {#if progress}<p data-testid="progress">{progressText(progress)}</p>{/if}
                 {#if proof && !progress}<p class="ok" data-testid="proof-ready">Proof made and checked in this browser.</p>{/if}
                 {#if link}

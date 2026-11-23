@@ -2,11 +2,19 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { fileURLToPath } from 'node:url';
-import { csp } from './csp.config.ts';
+import { csp, parseRelayers } from './csp.config.ts';
 
 declare const process: { env: Record<string, string | undefined> };
 /** Optional indexer, fixed at build time (it is part of the CSP and so of the build hash). */
 const INDEXER = process.env.VITE_INDEXER_URL ?? '';
+/** Relayers offered by this build (they are in the CSP and the build hash). */
+const RELAYERS = parseRelayers(process.env.VITE_RELAYERS ?? '');
+for (const r of RELAYERS) {
+    const u = new URL(r);
+    if (u.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(u.hostname) && !u.hostname.endsWith('.onion')) {
+        throw new Error(`relayer ${r}: https only (or http to this machine or a .onion address)`);
+    }
+}
 /** Where the app is served: wallets fetch the TON Connect manifest from there. */
 const APP_URL = (process.env.APP_URL ?? 'http://127.0.0.1:4173').replace(/\/$/, '');
 
@@ -21,7 +29,7 @@ export default defineConfig({
             // it as a header with frame-ancestors (threat model FE2, FE10).
             name: 'uro-csp',
             transformIndexHtml(html) {
-                return html.replace('%CSP%', csp(INDEXER, false));
+                return html.replace('%CSP%', csp(INDEXER, false, RELAYERS));
             },
         },
         {
@@ -49,6 +57,6 @@ export default defineConfig({
         reportCompressedSize: false,
     },
     worker: { format: 'es' },
-    define: { __INDEXER__: JSON.stringify(INDEXER) },
+    define: { __INDEXER__: JSON.stringify(INDEXER), __RELAYERS__: JSON.stringify(RELAYERS) },
     server: { fs: { allow: ['..'] } },
 });

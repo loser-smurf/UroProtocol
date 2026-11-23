@@ -209,18 +209,16 @@ pub fn status(chain: &dyn Chain, note: &Path) -> Result<String, CliError> {
     Ok(out)
 }
 
-/// `withdraw --note <file> --recipient <address>` (step 9.6): a local proof, then the
-/// withdraw message as a link for the user's own wallet (with a warning), or the relayer path
-/// (step 13, not yet). Self-withdrawal: relayer = recipient, fee = 0 (question 18).
+/// `withdraw --note <file> --recipient <address> [--relayer <url>]` (steps 9.6, 13.5): a local
+/// proof, then either the withdraw message as a link for the user's own wallet (relayer =
+/// recipient, fee = 0, question 18), or the body handed to a relayer, bound to its address and
+/// its published fee (the recipient gets `denomination - fee`).
 pub fn withdraw(
     chain: &dyn Chain,
     note: &Path,
     recipient: &str,
     relayer: Option<&str>,
 ) -> Result<(String, Vec<u8>), CliError> {
-    if relayer.is_some() {
-        return Err(CliError::new("withdrawal through a relayer is not available yet (step 13)"));
-    }
     let recipient = parse_address(recipient).map_err(|e| CliError::new(format!("--recipient: {e}")))?.address;
     let (env, info, state) = note_state(chain, note)?;
     let commitment = env.note.commitment();
@@ -244,7 +242,25 @@ pub fn withdraw(
     let note_text = env.to_note_string().map_err(|e| CliError::new(e.to_string()))?;
     let key = prover::load_proving_key(PROVING_KEY).map_err(|e| CliError::new(e.0))?;
     let rcp = to_raw(&recipient);
-    let out = prover::prove(&key, &note_text, &leaves, &rcp, &rcp, 0).map_err(|e| CliError::new(e.0))?;
+    // Through a relayer: its terms first, checked against this pool (RL2, RL10).
+    let terms = match relayer {
+        Some(url) => {
+            let t = crate::relayer_client::terms(url)?;
+            if t.pool != info.address {
+                return Err(CliError::new("this relayer serves another pool"));
+            }
+            if t.fee > info.denomination {
+                return Err(CliError::new("this relayer's fee is larger than the denomination"));
+            }
+            Some((url, t))
+        }
+        None => None,
+    };
+    let (rel, fee) = match &terms {
+        Some((_, t)) => (to_raw(&t.relayer), t.fee),
+        None => (rcp.clone(), 0),
+    };
+    let out = prover::prove(&key, &note_text, &leaves, &rcp, &rel, fee).map_err(|e| CliError::new(e.0))?;
     if out.root != state.root || out.leaf != leaf || out.nullifier_hash != nullifier_hash {
         return Err(CliError::new("internal: the proof is not for the synced tree"));
     }
@@ -254,12 +270,19 @@ pub fn withdraw(
         _ => return Err(CliError::new("getWithdrawMinValue returned an unexpected stack")),
     };
 
-    let mut warnings = vec![
-        "The wallet that sends this message is public on chain as its sender. Sending it from your own wallet \
-         links that wallet to this withdrawal: use one with no connection to your deposit, or wait for the \
-         relayer (step 13)."
-            .to_string(),
-    ];
+    let mut warnings = Vec::new();
+    if terms.is_none() {
+        warnings.push(
+            "The wallet that sends this message is public on chain as its sender. Sending it from your own wallet \
+             links that wallet to this withdrawal: use one with no connection to your deposit, or a relayer \
+             (--relayer <url>)."
+                .to_string(),
+        );
+    } else {
+        warnings.push(
+            "The relayer sees your IP address and when you withdraw: reach it through Tor if that matters.".to_string(),
+        );
+    }
     let d = &state.deposits[leaf];
     if d.depositor == Some(recipient) {
         warnings.push("The recipient is the address that made the deposit: this links them directly.".into());
@@ -273,6 +296,20 @@ pub fn withdraw(
     let mut out = format!("{INSECURE}\n\nWarnings:\n");
     for w in &warnings {
         out.push_str(&format!("  - {w}\n"));
+    }
+    if let Some((url, t)) = terms {
+        crate::relayer_client::submit(url, &boc)?;
+        out.push_str(&format!(
+            "\nProof made locally and checked, and handed to the relayer, which sent it.\n\
+             Recipient {} ({}) gets {} TON; the relayer {} gets its fee of {} TON.\n\
+             Check it later with: tonpool status --note <file>\n",
+            to_friendly(&recipient, false, true),
+            to_raw(&recipient),
+            ton(info.denomination - t.fee),
+            to_friendly(&t.relayer, false, true),
+            ton(t.fee),
+        ));
+        return Ok((out, boc));
     }
     out.push_str(&format!(
         "\nProof made locally and checked. Recipient {} ({}) gets {} TON.\n\

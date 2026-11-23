@@ -13,6 +13,7 @@
 pub mod chain;
 pub mod commands;
 pub mod pool;
+pub mod relayer_client;
 pub mod snapshot;
 pub mod sync;
 
