@@ -10,7 +10,7 @@
     import { tonAmount } from '../lib/notefile';
     import { pickNote } from '../lib/pickNote';
     import { prover } from '../lib/prover';
-    import { forget, session, type SessionNote } from '../lib/session.svelte';
+    import { forget, forgetAll, session, type SessionNote } from '../lib/session.svelte';
     import { noteStatus, syncPool, type NoteStatus, type Synced } from '../lib/sync';
     import { ago, track } from '../lib/track';
     import type { Progress } from '../lib/worker';
@@ -50,14 +50,15 @@
     let walletAddress: string | null = $state(connector.wallet?.account.address ?? null);
     const abort = new AbortController();
 
-    const sessionNotes = $derived(session.notes.filter((n) => n.sent));
+    // Every note of this browser (this page, or the encrypted copy); not-sent ones are marked.
+    const sessionNotes = $derived(session.notes);
 
     onMount(() => {
         const off = connector.onStatusChange((w) => {
             connected = w !== null;
             walletAddress = w?.account.address ?? null;
         });
-        const last = initialNote ?? sessionNotes[sessionNotes.length - 1];
+        const last = initialNote ?? sessionNotes.filter((n) => n.sent).at(-1);
         if (last) load(last.note, last.choice);
         return off;
     });
@@ -263,9 +264,26 @@
         );
         if (t) {
             paid = true;
-            forget(n);
+            // A kept note links this withdrawal to its deposit (FE14): gone from memory and storage.
+            void forget(n);
             note = null;
         }
+    }
+
+    const DELETE_WARNING =
+        'Without its file, a deleted note can never be withdrawn. Anyone who gets this device could otherwise ' +
+        'see which deposit is yours.';
+
+    async function removeSaved(n: SessionNote) {
+        if (!confirm(`Delete the ${n.choice.label} note from this browser?\n\n${DELETE_WARNING}`)) return;
+        if (n.note === note) note = null;
+        await forget(n.note);
+    }
+
+    async function removeAllSaved() {
+        if (!confirm(`Delete all ${session.notes.length} notes from this browser?\n\n${DELETE_WARNING}`)) return;
+        note = null;
+        await forgetAll();
     }
 
     function progressText(p: Progress): string {
@@ -283,14 +301,23 @@
 <section class="card">
     <h2>Withdraw</h2>
     {#if sessionNotes.length > 0}
-        <p class="muted">Deposit from this page:</p>
+        <p class="muted">Notes kept in this browser (encrypted):</p>
         <div class="row">
             {#each sessionNotes as n, i (n.createdAt)}
-                <button onclick={() => load(n.note, n.choice)} disabled={busy || (sent && !paid)} class:active={n.note === note} data-testid={`session-note-${i}`}
-                    >{n.choice.label} · {new Date(n.createdAt).toLocaleTimeString()}</button
-                >
+                <span class="saved">
+                    <button onclick={() => load(n.note, n.choice)} disabled={busy || (sent && !paid)} class:active={n.note === note} data-testid={`session-note-${i}`}
+                        >{n.choice.label} · {new Date(n.createdAt).toLocaleString()}{n.sent ? '' : ' · not sent?'}</button
+                    >
+                    <button class="small" onclick={() => removeSaved(n)} disabled={busy || (sent && !paid)} title="Delete from this browser" data-testid={`forget-note-${i}`}>✕</button>
+                </span>
             {/each}
         </div>
+        <button class="small" onclick={removeAllSaved} disabled={busy || (sent && !paid)} data-testid="forget-all">Delete all notes from this browser</button>
+    {/if}
+    {#if session.unreadable > 0}
+        <p class="warn" data-testid="unreadable-notes">
+            {session.unreadable} stored note(s) could not be read here. Use the note file.
+        </p>
     {/if}
     <p class="muted">
         {sessionNotes.length > 0 ? 'Or pick a saved note file:' : 'Pick the note file you saved when depositing:'}
@@ -441,6 +468,14 @@
 </section>
 
 <style>
+    .saved {
+        display: inline-flex;
+        gap: 0.25rem;
+    }
+    button.small {
+        font-size: 0.85rem;
+        padding: 0.2rem 0.5rem;
+    }
     fieldset {
         border: 1px solid var(--line);
         border-radius: 8px;

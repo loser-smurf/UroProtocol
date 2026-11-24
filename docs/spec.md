@@ -651,6 +651,16 @@ Checked on testnet (2026-11-23): the indexer built a snapshot of the real pool (
 
 **Testnet pool v2** (deployed 2026-11-23 with `scripts/deploy_pool.tolk`): `kQCd6Nadh4nfnspAwGFLHvCKVWq1wFe__Oo_aNh52LWeO4i_`, the code of §26, 1 TON, fee 0.3 TON, 20/30/4, initial balance 0.2 TON (0.1969 after Init).
 
+**Notes kept in the browser** (owner's decision, 2026-11-24, branch `frontend`). Besides the downloaded file, each new note is stored in this browser so that a reload or a later visit finds it without the file:
+
+- IndexedDB database `uroprotocol-vault`. One AES-GCM 256 key per origin, made with `crypto.subtle.generateKey(..., extractable: false)`, stored in the same database.
+- A record is `{ id, iv, data }`: a random UUID, a fresh 96-bit IV, and the ciphertext of `{ note, denomination, createdAt, sent }`, with `uroprotocol-note-v1:<id>` as additional data. Nothing else is stored in the clear.
+- On load every record is decrypted and checked like a note file (WASM parser, canonical pool of the same denomination). Records that fail are counted and left alone.
+- A note is deleted from storage as soon as its withdrawal is seen on chain, and the user can delete one note or all of them.
+- The file stays mandatory: the deposit is enabled only after the file was downloaded and the user confirmed it is saved.
+
+What this does not protect: anyone who can run this browser profile can decrypt the notes (the key is next to them), and an injected script could read every stored note (threat model FE14, FE15).
+
 ## 28. Relayer (step 13, 2026-11-23)
 
 **Decisions (owner):** send through Acton (no key in the relayer); check what the pool will check, before sending; one fixed fee of 0.05 TON (since v2.1 the fee follows gas prices, §30); the web client's relayers are fixed at build time, the CLI takes any by hand. Threat model RL1–RL11, questions 62–63.

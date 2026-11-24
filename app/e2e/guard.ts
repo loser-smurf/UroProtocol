@@ -71,3 +71,44 @@ export async function storageDump(page: Page): Promise<string> {
 export function noteSecret(note: string): string {
     return note.slice(note.lastIndexOf('-') + 1);
 }
+
+/** The encrypted note records of the vault (FE4, FE14), and whether its key can be read. */
+export async function vaultDump(
+    page: Page,
+): Promise<{ records: string[]; keyExtractable: boolean | null; exportRefused: boolean | null }> {
+    return page.evaluate(async () => {
+        const hex = (b: ArrayBuffer | Uint8Array) =>
+            [...new Uint8Array(b instanceof Uint8Array ? b : new Uint8Array(b))]
+                .map((x) => x.toString(16).padStart(2, '0'))
+                .join('');
+        const db: IDBDatabase = await new Promise((res, rej) => {
+            const r = indexedDB.open('uroprotocol-vault');
+            r.onsuccess = () => res(r.result);
+            r.onerror = () => rej(r.error);
+        });
+        if (!db.objectStoreNames.contains('notes')) return { records: [], keyExtractable: null, exportRefused: null };
+        const get = <T>(store: string, op: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> =>
+            new Promise((res, rej) => {
+                const r = op(db.transaction(store).objectStore(store));
+                r.onsuccess = () => res(r.result);
+                r.onerror = () => rej(r.error);
+            });
+        const rows = await get<{ id: string; iv: Uint8Array; data: ArrayBuffer }[]>('notes', (s) => s.getAll());
+        const key = await get<CryptoKey | undefined>('keys', (s) => s.get('main'));
+        let exportRefused: boolean | null = null;
+        if (key) {
+            exportRefused = await crypto.subtle.exportKey('raw', key).then(
+                () => false,
+                () => true,
+            );
+        }
+        db.close();
+        return {
+            records: rows.map((r) =>
+                JSON.stringify({ keys: Object.keys(r).sort(), id: r.id, iv: hex(r.iv), data: hex(r.data) }),
+            ),
+            keyExtractable: key ? key.extractable : null,
+            exportRefused,
+        };
+    });
+}

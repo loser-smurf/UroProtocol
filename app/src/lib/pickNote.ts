@@ -1,15 +1,20 @@
-// A note file -> its pool choice (only pools this client offers, at their canonical address).
+// A note -> its pool choice (only pools this client offers, at their canonical address).
 import { POOLS, type PoolChoice } from './config';
 import { readNote } from './notefile';
 import { prover } from './prover';
 
-export async function pickNote(file: File): Promise<{ note: string; choice: PoolChoice; pool: string }> {
-    const note = await readNote(file);
+/** The pool choice of a note string, checked in WASM; throws for any other pool. */
+export async function choiceOf(note: string): Promise<{ choice: PoolChoice; pool: string }> {
     const info = await prover.json<{ pool: string; denomination: string }>('noteInfo', [note]);
     for (const choice of POOLS) {
         if (choice.denomination !== info.denomination) continue;
         const p = await prover.json<{ raw: string }>('canonicalPool', [choice.denomination]);
-        if (p.raw === info.pool) return { note, choice, pool: p.raw };
+        if (p.raw === info.pool) return { choice, pool: p.raw };
     }
     throw new Error('this note is for a pool this client does not accept');
+}
+
+export async function pickNote(file: File): Promise<{ note: string; choice: PoolChoice; pool: string }> {
+    const note = await readNote(file);
+    return { note, ...(await choiceOf(note)) };
 }

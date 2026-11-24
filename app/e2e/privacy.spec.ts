@@ -3,7 +3,7 @@
 // FE10, FE13).
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { cspViolations, expectClean, noteSecret, record, storageDump, watchCsp } from './guard';
+import { cspViolations, expectClean, noteSecret, record, storageDump, vaultDump, watchCsp } from './guard';
 
 /** An empty canonical pool v2.1: 1 TON, deposit value 1.227201356 TON at today's prices, no deposits. */
 const GETTERS: Record<string, string> = {
@@ -141,6 +141,77 @@ test('deposit, check and withdraw screens talk only to allowed hosts and never l
     expect(hosts).not.toContain('config.ton.org');
     expect(await storageDump(page)).not.toContain(noteSecret(note).slice(0, 16));
     expect(await cspViolations(page)).toEqual([]);
+});
+
+test('the browser keeps the note only encrypted, restores it after a reload and deletes it on request', async ({
+    page,
+}) => {
+    // FE4, FE14-FE17 (owner's decision 2026-11-24): an encrypted copy besides the file.
+    await setup(page);
+    await page.goto('/');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('generate').click()]);
+    const note = (await readFile((await download.path())!, 'utf8')).trim();
+    const secret = noteSecret(note);
+    const toHex = (t: string) => Buffer.from(t, 'utf8').toString('hex');
+
+    await expect.poll(async () => (await vaultDump(page)).records.length).toBe(1);
+    const v = await vaultDump(page);
+    // Only id, iv and ciphertext; neither the note, its secret nor the pool in the clear.
+    expect(JSON.parse(v.records[0]!).keys).toEqual(['data', 'id', 'iv']);
+    for (const plain of [note, secret, secret.slice(0, 16), '1000000000', 'tonpool-v1']) {
+        expect(v.records[0]).not.toContain(plain);
+        expect(v.records[0]).not.toContain(toHex(plain));
+    }
+    // The key cannot be read by page scripts.
+    expect(v.keyExtractable).toBe(false);
+    expect(v.exportRefused).toBe(true);
+    expect(await storageDump(page)).not.toContain(secret.slice(0, 16));
+
+    // A reload restores it; it is marked as not sent.
+    await page.reload();
+    await page.getByTestId('tab-withdraw').click();
+    await expect(page.getByTestId('session-note-0')).toContainText('not sent?');
+    await expect(page.getByTestId('session-note-1')).toHaveCount(0);
+
+    // A corrupted record is not shown and does not break the page.
+    await page.evaluate(async () => {
+        const db: IDBDatabase = await new Promise((res) => {
+            const r = indexedDB.open('uroprotocol-vault');
+            r.onsuccess = () => res(r.result);
+        });
+        const tx = db.transaction('notes', 'readwrite');
+        tx.objectStore('notes').put({ id: 'forged', iv: new Uint8Array(12), data: new Uint8Array(40).buffer });
+        await new Promise((res) => (tx.oncomplete = res));
+        db.close();
+    });
+    await page.reload();
+    await page.getByTestId('tab-withdraw').click();
+    await expect(page.getByTestId('session-note-0')).toBeVisible();
+    await expect(page.getByTestId('session-note-1')).toHaveCount(0);
+    await expect(page.getByTestId('unreadable-notes')).toContainText('1 stored note');
+    expect(await page.content()).not.toContain(secret);
+
+    // Delete asks first; cancelling keeps it, accepting removes it from the page and the storage.
+    page.once('dialog', (d) => d.dismiss());
+    await page.getByTestId('forget-note-0').click();
+    await expect(page.getByTestId('session-note-0')).toBeVisible();
+    page.once('dialog', (d) => d.accept());
+    await page.getByTestId('forget-note-0').click();
+    await expect(page.getByTestId('session-note-0')).toHaveCount(0);
+    expect((await vaultDump(page)).records.map((r) => JSON.parse(r).id)).toEqual(['forged']);
+
+    // "Delete all" clears what is left, including the unreadable record.
+    await page.reload();
+    await page.getByTestId('tab-withdraw').click();
+    await expect(page.getByTestId('unreadable-notes')).toBeVisible();
+    await page.getByTestId('tab-deposit').click();
+    const [d2] = await Promise.all([page.waitForEvent('download'), page.getByTestId('generate').click()]);
+    expect(d2.suggestedFilename()).toBe('uroprotocol-testnet-1TON.note');
+    await page.getByTestId('tab-withdraw').click();
+    page.once('dialog', (d) => d.accept());
+    await page.getByTestId('forget-all').click();
+    await expect(page.getByTestId('session-note-0')).toHaveCount(0);
+    await expect.poll(async () => (await vaultDump(page)).records.length).toBe(0);
 });
 
 test('an unavailable archive falls back immediately and a stalled response can be retried', async ({ page }) => {

@@ -1,5 +1,5 @@
 // Note files: saved by the browser's download, read back with a file picker. The note is never
-// put in the URL, in storage or in any request (FE4).
+// put in the URL or in any request; the browser keeps it only encrypted (vault.ts, FE4).
 
 /** Saves the note as a file. The file name carries no secret. */
 export function downloadNote(note: string, denominationLabel: string): void {

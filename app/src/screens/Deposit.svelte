@@ -4,7 +4,7 @@
     import PoolInfo from '../lib/PoolInfo.svelte';
     import { downloadNote, tonAmount } from '../lib/notefile';
     import { prover } from '../lib/prover';
-    import { session, type SessionNote } from '../lib/session.svelte';
+    import { addNote, markNoteSent, session, type SessionNote } from '../lib/session.svelte';
     import { syncPool, type NoteStatus, type Synced } from '../lib/sync';
     import { ago, track } from '../lib/track';
     import { connector, send } from '../lib/wallet';
@@ -66,14 +66,12 @@
         }
     }
 
-    /** A fresh note for this deposit, saved as a file right away. */
+    /** A fresh note for this deposit: saved as a file right away, and encrypted in this browser. */
     async function newNote(): Promise<SessionNote> {
         if (!synced) throw new Error('the pool is not synced yet');
         const note = await prover.call('generateNote', [synced.pool, choice.denomination]);
         downloadNote(note, choice.label);
-        const n: SessionNote = { note, choice, createdAt: Date.now(), sent: false };
-        session.notes = [...session.notes, n];
-        return n;
+        return addNote(note, choice);
     }
 
     async function prepareNote() {
@@ -130,8 +128,7 @@
 
     async function follow() {
         if (!current || sent) return;
-        current.sent = true;
-        session.notes = [...session.notes];
+        void markNoteSent(current);
         sent = true;
         sentAt = Date.now();
         const t = await track(
@@ -206,7 +203,8 @@
         {/if}
         <label class="check">
             <input type="checkbox" disabled={!current || sending} bind:checked={understood} data-testid="confirm-saved" />
-            I saved the note file. Without it I cannot recover the deposit after closing this page.
+            I saved the note file. This browser also keeps an encrypted copy, but clearing site data, a private
+            window or another device loses it: the file is the copy that lasts.
         </label>
         <div class="row">
             <button
@@ -220,6 +218,12 @@
             <button onclick={useLink} disabled={!current || !understood || sending || syncing} data-testid="show-link">Without a wallet: ton:// link</button>
         </div>
         {#if !connected}<p class="muted">Connect a testnet wallet (top right) to deposit with one button.</p>{/if}
+        {#if current && !session.stored}
+            <p class="warn" data-testid="no-browser-copy">
+                This browser cannot keep a copy of the note (private window or storage blocked): the file is the only
+                copy.
+            </p>
+        {/if}
         {#if current}
             <p class="muted" data-testid="note-saved">
                 Note file downloaded. <button onclick={() => current && downloadNote(current.note, choice.label)}

@@ -1,5 +1,6 @@
 <script lang="ts">
-    import type { SessionNote } from './lib/session.svelte';
+    import { onMount } from 'svelte';
+    import { loadSaved, type SessionNote } from './lib/session.svelte';
     import WalletBar from './lib/WalletBar.svelte';
     import Deposit from './screens/Deposit.svelte';
     import Withdraw from './screens/Withdraw.svelte';
@@ -11,6 +12,7 @@
         { id: 'check', label: 'Check a note' },
     ] as const;
     let selectedNote: SessionNote | null = $state(null);
+    onMount(() => void loadSaved());
     let tab: (typeof tabs)[number]['id'] = $state('deposit');
     function withdrawDeposit(note: SessionNote) {
         selectedNote = note;
@@ -40,7 +42,7 @@
         <Check />
     {/if}
     <footer class="muted">
-        Notes and proofs are made in this browser and never leave it. This page talks only to its own server, toncenter
+        Notes and proofs are made in this browser and never leave it; notes are kept here encrypted until withdrawn. This page talks only to its own server, toncenter
         testnet and your wallet's TON Connect bridge.
     </footer>
 </main>
