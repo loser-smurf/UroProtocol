@@ -72,7 +72,7 @@
         <div class="cards">
             {#each mod.cards as c, i (`${current}-${i}`)}
                 <section class={`card-item c${c.color ?? 0}`} class:wide={c.table !== undefined}>
-                    <h3>{#if c.icon}<span class="icon">{c.icon}</span>{/if}{c.title}</h3>
+                    <h3>{c.title}</h3>
                     {#each c.text ?? [] as t, j (j)}<p><Rich text={t} /></p>{/each}
                     {#if c.table}
                         <div class="scroll">
@@ -187,9 +187,6 @@
         display: flex;
         gap: 0.4rem;
         align-items: center;
-    }
-    .icon {
-        font-size: 1.2rem;
     }
     .card-item p {
         margin: 0 0 0.35rem;

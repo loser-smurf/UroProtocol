@@ -29,7 +29,7 @@
                 onclick={() => open(x.id)}
                 data-testid={`tab-${x.id}`}
             >
-                <span class="icon" aria-hidden="true">{x.icon}</span><span>{t(x.label)}</span>
+                {t(x.label)}
             </button>
         {/each}
     </nav>
@@ -165,16 +165,11 @@
             white-space: normal;
         }
         .tabs button {
-            flex-direction: column;
             justify-content: center;
-            gap: 0.1rem;
             padding: 7px 4px;
             font-size: 0.78rem;
             text-align: center;
             line-height: 1.2;
-        }
-        .tabs .icon {
-            font-size: 1.1rem;
         }
         .actions {
             flex-basis: 100%;

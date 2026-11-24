@@ -17,12 +17,11 @@ export interface Nav {
 export interface Action {
     id: string;
     label: Key;
-    icon: string;
     component: Component<{ nav: Nav }>;
 }
 
 export const ACTIONS: Action[] = [
-    { id: 'deposit', label: 'tab.deposit', icon: '📥', component: Deposit },
-    { id: 'withdraw', label: 'tab.withdraw', icon: '📤', component: Withdraw },
-    { id: 'check', label: 'tab.check', icon: '🔎', component: Check },
+    { id: 'deposit', label: 'tab.deposit', component: Deposit },
+    { id: 'withdraw', label: 'tab.withdraw', component: Withdraw },
+    { id: 'check', label: 'tab.check', component: Check },
 ];

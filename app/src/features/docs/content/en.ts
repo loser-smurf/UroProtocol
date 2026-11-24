@@ -11,15 +11,9 @@ export const en: Module[] = [
                 kind: 'flow',
                 title: 'The path of the money',
                 steps: [
+                    { title: 'Your wallet', text: 'Sends the deposit. In return you get a **note**.', color: 4 },
+                    { title: 'The pool', text: "Mixes everyone's deposits. There is no admin.", color: 3 },
                     {
-                        icon: '👛',
-                        title: 'Your wallet',
-                        text: 'Sends the deposit. In return you get a **note**.',
-                        color: 4,
-                    },
-                    { icon: '🏦', title: 'The pool', text: "Mixes everyone's deposits. There is no admin.", color: 3 },
-                    {
-                        icon: '📬',
                         title: 'A new address',
                         text: 'Receives the money by the note. No visible link to your wallet.',
                         color: 6,
@@ -30,7 +24,6 @@ export const en: Module[] = [
         ],
         cards: [
             {
-                icon: '⚠️',
                 title: 'Test network only',
                 text: [
                     'The keys of the circuit are test keys: anyone can forge a proof. **Never** put real money in.',
@@ -47,15 +40,13 @@ export const en: Module[] = [
             {
                 kind: 'flow',
                 steps: [
-                    { icon: '🏦', title: 'A shared pool', text: 'Many people put in **the same** amount.', color: 5 },
+                    { title: 'A shared pool', text: 'Many people put in **the same** amount.', color: 5 },
                     {
-                        icon: '🎫',
                         title: 'The note',
                         text: 'A secret receipt for one amount. Whoever holds it can take it out.',
                         color: 1,
                     },
                     {
-                        icon: '🧾',
                         title: 'The proof',
                         text: '"I hold the receipt of one of the deposits" — without saying which.',
                         color: 4,
@@ -65,7 +56,6 @@ export const en: Module[] = [
         ],
         cards: [
             {
-                icon: '🏦',
                 title: 'The pool',
                 text: [
                     'Many people put **the same** amount into it, for example 1 Gram each.',
@@ -75,7 +65,6 @@ export const en: Module[] = [
                 color: 5,
             },
             {
-                icon: '🎫',
                 title: 'The note: a secret receipt',
                 text: [
                     'Made when you deposit and kept **in your browser, encrypted**. The file is a backup copy.',
@@ -84,7 +73,6 @@ export const en: Module[] = [
                 color: 1,
             },
             {
-                icon: '🧾',
                 title: 'A proof instead of an ID',
                 text: [
                     'Your device builds a **mathematical proof** by itself.',
@@ -112,7 +100,6 @@ export const en: Module[] = [
         ],
         cards: [
             {
-                icon: '💾',
                 title: 'Download the note file',
                 text: [
                     'The "download file" button makes a copy that will not disappear.',
@@ -121,7 +108,6 @@ export const en: Module[] = [
                 color: 3,
             },
             {
-                icon: '⏳',
                 title: 'Why wait',
                 text: [
                     'Deposit and withdraw right away, and timing alone links the two.',
@@ -149,7 +135,6 @@ export const en: Module[] = [
         ],
         cards: [
             {
-                icon: '🚚',
                 title: 'Through a relayer',
                 text: [
                     'The relayer sends the withdrawal **at its own cost** and takes a fee from the amount.',
@@ -158,7 +143,6 @@ export const en: Module[] = [
                 color: 5,
             },
             {
-                icon: '👛',
                 title: 'With your own wallet',
                 text: [
                     'You get **1 Gram**; the wallet pays ≈ 0.04 to send.',
@@ -167,7 +151,6 @@ export const en: Module[] = [
                 color: 2,
             },
             {
-                icon: '🧹',
                 title: 'After the withdrawal',
                 text: [
                     'The note is **deleted from the browser** by itself: a kept note links the deposit and the withdrawal.',
@@ -183,24 +166,23 @@ export const en: Module[] = [
             {
                 kind: 'mix',
                 left: [
-                    { icon: '👩', title: 'Anna', text: 'deposits 1 Gram', color: 3 },
-                    { icon: '👨', title: 'Boris', text: 'deposits 1 Gram', color: 3 },
-                    { icon: '🧑', title: 'Vika', text: 'deposits 1 Gram', color: 3 },
-                    { icon: '👴', title: 'Gosha', text: 'deposits 1 Gram', color: 3 },
+                    { title: 'Anna', text: 'deposits 1 Gram', color: 3 },
+                    { title: 'Boris', text: 'deposits 1 Gram', color: 3 },
+                    { title: 'Vika', text: 'deposits 1 Gram', color: 3 },
+                    { title: 'Gosha', text: 'deposits 1 Gram', color: 3 },
                 ],
-                center: { icon: '🏦', title: 'Pool of 1 Gram', text: '4 identical coins', color: 3 },
+                center: { title: 'Pool of 1 Gram', text: '4 identical coins', color: 3 },
                 right: [
-                    { icon: '📬', title: 'Address A', text: 'got 0.95', color: 6 },
-                    { icon: '📬', title: 'Address B', text: 'got 0.95', color: 6 },
-                    { icon: '📬', title: 'Address C', text: 'got 0.95', color: 6 },
-                    { icon: '📬', title: 'Address D', text: 'got 0.95', color: 6 },
+                    { title: 'Address A', text: 'got 0.95', color: 6 },
+                    { title: 'Address B', text: 'got 0.95', color: 6 },
+                    { title: 'Address C', text: 'got 0.95', color: 6 },
+                    { title: 'Address D', text: 'got 0.95', color: 6 },
                 ],
                 hidden: 'who went where?',
             },
         ],
         cards: [
             {
-                icon: '👥',
                 title: 'The more people, the better',
                 text: [
                     'Anna could have received at any of the 4 addresses.',
@@ -219,39 +201,23 @@ export const en: Module[] = [
                 numbered: true,
                 steps: [
                     { title: 'Deposit', text: 'From any wallet.', color: 4 },
-                    { icon: '⏳', title: 'Wait', text: 'A day or more.', color: 3 },
-                    { icon: '🧅', title: 'Tor / VPN', text: 'So your IP is not seen.', color: 5 },
-                    { icon: '🚚', title: 'Relayer', text: 'Your wallet takes no part.', color: 6 },
-                    { icon: '📬', title: 'A new address', text: 'Not linked to the deposit.', color: 4 },
+                    { title: 'Wait', text: 'A day or more.', color: 3 },
+                    { title: 'Tor / VPN', text: 'So your IP is not seen.', color: 5 },
+                    { title: 'Relayer', text: 'Your wallet takes no part.', color: 6 },
+                    { title: 'A new address', text: 'Not linked to the deposit.', color: 4 },
                 ],
             },
         ],
         cards: [
+            { title: 'Do not rush', text: ['Deposit and withdraw at once → easy to link by time.'], color: 1 },
             {
-                icon: '⏳',
-                title: 'Do not rush',
-                text: ['Deposit and withdraw at once → easy to link by time.'],
-                color: 1,
-            },
-            {
-                icon: '🆕',
                 title: 'A new address',
                 text: ['Do not withdraw to the deposit wallet or anything linked to it.'],
                 color: 1,
             },
-            {
-                icon: '👥',
-                title: 'More people',
-                text: ['3 deposits in the pool — a 1 in 3 guess finds you.'],
-                color: 1,
-            },
-            {
-                icon: '💰',
-                title: 'Ordinary amounts',
-                text: ['An odd amount next to the deposit also helps link you.'],
-                color: 1,
-            },
-            { icon: '🧅', title: 'Tor / VPN', text: ['Services see your IP. For full privacy, use Tor.'], color: 1 },
+            { title: 'More people', text: ['3 deposits in the pool — a 1 in 3 guess finds you.'], color: 1 },
+            { title: 'Ordinary amounts', text: ['An odd amount next to the deposit also helps link you.'], color: 1 },
+            { title: 'Tor / VPN', text: ['Services see your IP. For full privacy, use Tor.'], color: 1 },
         ],
     },
     {
@@ -260,27 +226,16 @@ export const en: Module[] = [
         diagrams: [
             {
                 kind: 'fan',
-                from: { icon: '🙂', title: 'You', text: 'Deposit and withdraw.', color: 4 },
+                from: { title: 'You', text: 'Deposit and withdraw.', color: 4 },
                 to: [
                     {
-                        icon: '⛓',
                         title: 'The chain',
                         text: 'Sees the deposit and the withdrawal, but **not the link**.',
                         color: 6,
                     },
-                    {
-                        icon: '🚚',
-                        title: 'The relayer',
-                        text: 'Sees your IP and the time, **not the note**.',
-                        color: 5,
-                    },
-                    {
-                        icon: '🗂',
-                        title: 'History server',
-                        text: 'Sees that you downloaded the **whole** list.',
-                        color: 5,
-                    },
-                    { icon: '🔐', title: 'The note', text: 'Held **by you only**.', color: 1 },
+                    { title: 'The relayer', text: 'Sees your IP and the time, **not the note**.', color: 5 },
+                    { title: 'History server', text: 'Sees that you downloaded the **whole** list.', color: 5 },
+                    { title: 'The note', text: 'Held **by you only**.', color: 1 },
                 ],
                 labels: ['deposit and withdrawal', 'IP and time', 'IP', 'only yours'],
                 horizontal: true,
@@ -288,7 +243,6 @@ export const en: Module[] = [
         ],
         cards: [
             {
-                icon: '👀',
                 title: 'Who sees what',
                 table: {
                     head: ['Who', 'Sees', 'Does not see'],
@@ -314,39 +268,36 @@ export const en: Module[] = [
             {
                 kind: 'fan',
                 title: 'A deposit into the 1 Gram pool',
-                from: { icon: '👛', title: 'You send', text: '**1.2272 Gram**', color: 4 },
+                from: { title: 'You send', text: '**1.2272 Gram**', color: 4 },
                 to: [
-                    { icon: '🏦', title: '1.0000 — into the pool', text: 'Yours by the note.', color: 3 },
-                    { icon: '⛽', title: '≈ 0.14 — to the network', text: "For the pool's 5 steps.", color: 5 },
-                    { icon: '🏠', title: '0.01 — storage', text: 'Only the first 100 deposits.', color: 5 },
-                    { icon: '🔙', title: '≈ 0.07 — change', text: 'Comes straight back to you.', color: 4 },
+                    { title: '1.0000 — into the pool', text: 'Yours by the note.', color: 3 },
+                    { title: '≈ 0.14 — to the network', text: "For the pool's 5 steps.", color: 5 },
+                    { title: '0.01 — storage', text: 'Only the first 100 deposits.', color: 5 },
+                    { title: '≈ 0.07 — change', text: 'Comes straight back to you.', color: 4 },
                 ],
             },
             {
                 kind: 'fan',
                 title: 'A withdrawal through a relayer',
-                from: { icon: '🏦', title: 'From the pool', text: '**1 Gram**', color: 3 },
+                from: { title: 'From the pool', text: '**1 Gram**', color: 3 },
                 to: [
-                    { icon: '📬', title: '0.95 — to the recipient', text: 'To the new address.', color: 6 },
-                    { icon: '🚚', title: '0.05 — to the relayer', text: 'For sending the withdrawal.', color: 5 },
+                    { title: '0.95 — to the recipient', text: 'To the new address.', color: 6 },
+                    { title: '0.05 — to the relayer', text: 'For sending the withdrawal.', color: 5 },
                 ],
             },
         ],
         cards: [
             {
-                icon: '⛽',
                 title: 'Network fee',
                 text: ['The network charges for every action. This money goes to the **TON network**, not to us.'],
                 color: 5,
             },
             {
-                icon: '🔙',
                 title: 'Why there is change',
                 text: ['The pool takes **a margin** so a deposit never gets stuck, and returns the rest at once.'],
                 color: 5,
             },
             {
-                icon: '🏠',
                 title: 'Storage 0.01',
                 text: [
                     'Rent for data on the network. The first 100 deposits pay for ≈ 100 years; after that the 0.01 comes back.',
@@ -354,13 +305,11 @@ export const en: Module[] = [
                 color: 5,
             },
             {
-                icon: '🚚',
                 title: 'Relayer fee',
                 text: ['0.3 % of the amount, at least 0.05. If the network gets dearer, it rises a little.'],
                 color: 5,
             },
             {
-                icon: '🎭',
                 title: 'Everyone pays the same',
                 text: [
                     'Different amounts would give people away. A wrong amount is **returned** (minus the network fee).',
@@ -368,7 +317,6 @@ export const en: Module[] = [
                 color: 5,
             },
             {
-                icon: '🔐',
                 title: 'Nobody keeps any of it',
                 text: ['The pool **has no owner**. Money leaves only by a note.'],
                 color: 5,
@@ -393,7 +341,6 @@ export const en: Module[] = [
         ],
         cards: [
             {
-                icon: '🧮',
                 title: 'Total for 100 Gram',
                 table: {
                     head: ['', 'Through a relayer', 'With your own wallet'],
@@ -408,7 +355,6 @@ export const en: Module[] = [
                 color: 4,
             },
             {
-                icon: '⚖️',
                 title: 'All pools',
                 table: {
                     head: ['Pool', 'Deposit', 'Relayer', 'Cost', '%'],
@@ -431,16 +377,15 @@ export const en: Module[] = [
             {
                 kind: 'flow',
                 steps: [
-                    { icon: '🔐', title: 'In this browser', text: '**Encrypted**. The key cannot be read.', color: 4 },
-                    { icon: '💾', title: 'The file', text: 'A copy that **will not disappear**.', color: 3 },
-                    { icon: '🧹', title: 'After the withdrawal', text: 'The note is **deleted by itself**.', color: 6 },
+                    { title: 'In this browser', text: '**Encrypted**. The key cannot be read.', color: 4 },
+                    { title: 'The file', text: 'A copy that **will not disappear**.', color: 3 },
+                    { title: 'After the withdrawal', text: 'The note is **deleted by itself**.', color: 6 },
                 ],
                 labels: ['backup copy', 'after the withdrawal'],
             },
         ],
         cards: [
             {
-                icon: '⚠️',
                 title: 'Whoever gets the device',
                 text: [
                     'Can withdraw the stored notes and see which deposits are yours.',
@@ -449,7 +394,6 @@ export const en: Module[] = [
                 color: 1,
             },
             {
-                icon: '💾',
                 title: 'Without the file',
                 text: ['Clearing site data, a private window or a new device = **losing the deposit**.'],
                 color: 3,

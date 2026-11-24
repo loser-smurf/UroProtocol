@@ -6,7 +6,6 @@
 export type Color = 1 | 2 | 3 | 4 | 5 | 6;
 
 export interface Box {
-    icon?: string;
     title: string;
     text?: string;
     color?: Color;
@@ -26,7 +25,6 @@ export interface Table {
 }
 
 export interface Card {
-    icon?: string;
     title: string;
     text?: string[];
     table?: Table;

@@ -7,7 +7,6 @@
 <div class={`box c${box.color ?? 0}`} data-testid="docs-box">
     <div class="head">
         {#if num !== null}<span class="num">{num}</span>{/if}
-        {#if box.icon}<span class="icon">{box.icon}</span>{/if}
         <span class="title">{box.title}</span>
     </div>
     {#if box.text}<p><Rich text={box.text} /></p>{/if}
@@ -40,9 +39,6 @@
         background: var(--c-stroke, var(--accent));
         color: #fff;
         font-size: 0.85rem;
-    }
-    .icon {
-        font-size: 1.2rem;
     }
     p {
         margin: 0.35rem 0 0;

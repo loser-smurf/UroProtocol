@@ -28,7 +28,7 @@
 <div class="segmented actions" role="group" aria-label={t('pool.actions')}>
     {#each ACTIONS as a (a.id)}
         <button aria-pressed={action === a.id} onclick={() => pick(a.id)} data-testid={`tab-${a.id}`}>
-            <span class="icon" aria-hidden="true">{a.icon}</span><span>{t(a.label)}</span>
+                {t(a.label)}
         </button>
     {/each}
 </div>
@@ -46,21 +46,16 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 0.45rem;
         min-width: 0;
         padding: 0.75rem 0.5rem;
         font-size: 1rem;
     }
     @media (max-width: 560px) {
         .actions button {
-            flex-direction: column;
-            gap: 0.15rem;
-            font-size: 0.85rem;
+            padding: 0.7rem 0.35rem;
+            font-size: 0.88rem;
             line-height: 1.2;
             text-align: center;
-        }
-        .icon {
-            font-size: 1.15rem;
         }
     }
 </style>

@@ -7,11 +7,10 @@ import type { Key } from '../i18n/index.svelte';
 export interface Tab {
     id: string;
     label: Key;
-    icon: string;
     component: Component;
 }
 
 export const TABS: Tab[] = [
-    { id: 'pool', label: 'tab.pool', icon: '🏦', component: Pool },
-    { id: 'docs', label: 'tab.docs', icon: '📖', component: Docs },
+    { id: 'pool', label: 'tab.pool', component: Pool },
+    { id: 'docs', label: 'tab.docs', component: Docs },
 ];

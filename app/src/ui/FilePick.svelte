@@ -12,7 +12,7 @@
 
 <label class="pick" class:disabled>
     <input type="file" accept=".note,text/plain" {onchange} {disabled} data-testid={testid} />
-    <span aria-hidden="true">📄</span>{t('common.chooseFile')}
+    {t('common.chooseFile')}
 </label>
 
 <style>
