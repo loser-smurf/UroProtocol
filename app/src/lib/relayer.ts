@@ -12,7 +12,7 @@ export interface Terms {
 const FETCH: RequestInit = { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error' };
 
 /** `GET /v1/info`, accepted only for this pool on testnet with exactly the pool's relayer fee at
- * today's prices (0.3 %, at least the withdraw minimum + 15 %, spec §30): a relayer asking more
+ * today's prices (the withdraw minimum + 15 %, the same for every pool, spec §30): a relayer asking more
  * is refused, not shown. */
 export async function terms(url: string, poolRaw: string, relayerFee: string): Promise<Terms> {
     const resp = await fetch(`${url}/v1/info`, { ...FETCH, signal: AbortSignal.timeout(12_000) });

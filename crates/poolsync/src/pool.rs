@@ -44,17 +44,15 @@ pub const fn relayer_fee_floor(withdraw_min: u128) -> Option<u128> {
     Some((withdraw_min * 115).div_ceil(100 * RELAYER_FEE_STEP) * RELAYER_FEE_STEP)
 }
 
-/// The relayer fee of a pool (owner's decision, spec §30): 0.3 % of the denomination, at least
-/// [`relayer_fee_floor`] of the pool's current `getWithdrawMinValue`, never more than the
-/// denomination. The same for every withdrawal of one pool at the same prices, so it tells
-/// nothing about the user (RL10). `None` if the minimum is out of range.
+/// The relayer fee of a pool (owner's decision, spec §30, 2026-11-24): [`relayer_fee_floor`] of
+/// the pool's current `getWithdrawMinValue`, the same for every pool (0.05 TON at today's
+/// prices), never more than the denomination. The same for every withdrawal at the same
+/// prices, so it tells nothing about the user (RL10). `None` if the minimum is out of range.
 pub const fn relayer_fee(denomination: u128, withdraw_min: u128) -> Option<u128> {
     let Some(floor) = relayer_fee_floor(withdraw_min) else {
         return None;
     };
-    let share = denomination / 1000 * 3 + denomination % 1000 * 3 / 1000;
-    let fee = if share > floor { share } else { floor };
-    Some(if fee > denomination { denomination } else { fee })
+    Some(if floor > denomination { denomination } else { floor })
 }
 
 /// Denomination from the `TONPOOL_DENOMINATION` setting: nanoton, one of [`DENOMINATIONS`].
@@ -121,19 +119,19 @@ mod tests {
     const MIN_TODAY: u128 = 43_146_672;
 
     #[test]
-    fn relayer_fee_is_three_per_mille_with_a_floor() {
+    fn relayer_fee_is_the_floor_for_every_pool() {
         let ton = 1_000_000_000u128;
         let fee = |d| relayer_fee(d, MIN_TODAY).unwrap();
-        assert_eq!(fee(ton), 50_000_000); // 1 TON: 0.003 < floor 0.05
-        assert_eq!(fee(10 * ton), 50_000_000); // 10 TON: 0.03 < 0.05
-        assert_eq!(fee(50 * ton), 150_000_000); // 50 TON: 0.3 %
-        assert_eq!(fee(100 * ton), 300_000_000); // 100 TON: 0.3 %
-        assert_eq!(fee(1000 * ton), 3_000_000_000); // 1000 TON: 0.3 % = 3 TON
-        assert_eq!(fee(20 * ton), 60_000_000); // above the floor: exactly 0.3 %
+        // 0.05 TON at today's prices, whatever the denomination (no share of the amount).
+        for d in DENOMINATIONS {
+            assert_eq!(fee(d), 50_000_000, "{d}");
+        }
+        assert_eq!(fee(20 * ton), 50_000_000);
         assert_eq!(fee(10_000_000), 10_000_000); // never more than the denomination
         for d in DENOMINATIONS {
             for min in [1, MIN_TODAY, MAX_WITHDRAW_MIN] {
                 assert!(relayer_fee(d, min).unwrap() <= d);
+                assert_eq!(relayer_fee(d, min), relayer_fee_floor(min), "{d} {min}");
             }
         }
     }
@@ -156,8 +154,8 @@ mod tests {
         assert_eq!(relayer_fee(1_000_000_000, MIN_TODAY * 12 / 10), Some(60_000_000));
         // 3 times the prices (minimum 0.0683 TON in spec §18, about 0.129 here): 0.15 TON.
         assert_eq!(relayer_fee_floor(MIN_TODAY * 3), Some(150_000_000));
-        // The 0.3 % share of 100 TON stays above the floor until the minimum passes 0.26 TON.
-        assert_eq!(relayer_fee(100_000_000_000, MAX_WITHDRAW_MIN), Some(300_000_000));
+        // At the highest accepted minimum every pool pays the same 0.23 TON.
+        assert_eq!(relayer_fee(1_000_000_000_000, MAX_WITHDRAW_MIN), Some(230_000_000));
     }
 
     #[test]

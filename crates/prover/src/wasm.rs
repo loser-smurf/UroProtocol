@@ -157,7 +157,7 @@ pub fn canonicalPool(denomination: &str) -> Result<String, JsError> {
 }
 
 /// The relayer fee of the pool of `denomination` at its current `getWithdrawMinValue`
-/// (`withdrawMin`, nanoton): 0.3 %, at least the minimum + 15 % rounded up to 0.01 TON
+/// (`withdrawMin`, nanoton): the minimum + 15 % rounded up to 0.01 TON, the same for every pool
 /// (spec §30). An error for a minimum of 0 or above 0.2 TON (RL12).
 #[wasm_bindgen]
 pub fn relayerFee(denomination: &str, withdrawMin: &str) -> Result<String, JsError> {

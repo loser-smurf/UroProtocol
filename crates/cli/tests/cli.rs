@@ -772,8 +772,8 @@ fn relayer_terms_are_parsed_strictly() {
 
 #[test]
 fn only_the_pools_relayer_fee_is_accepted() {
-    // spec §30: 0.3 %, at least the withdraw minimum + 15 % rounded up to 0.01 TON; anything
-    // else (more or less) is refused.
+    // spec §30: the withdraw minimum + 15 % rounded up to 0.01 TON, the same for every pool;
+    // anything else (more or less) is refused.
     use cli::relayer_client::{RelayerTerms, accept_terms};
     const TODAY: u128 = 43_146_672;
     let t = |pool: TonAddress, fee: u128| RelayerTerms { pool, relayer: addr(0xee), fee };
@@ -782,10 +782,10 @@ fn only_the_pools_relayer_fee_is_accepted() {
         assert!(accept_terms(&t(pool(), fee), &pool(), DENOMINATION, TODAY).is_err(), "{fee}");
     }
     assert!(accept_terms(&t(addr(0x01), 50_000_000), &pool(), DENOMINATION, TODAY).is_err());
-    // The 100 TON pool: exactly 0.3 TON.
+    // The 100 TON pool: the same 0.05 TON (the old 0.3 % share is refused now).
     let big = cli::pool::canonical_address(100_000_000_000);
-    assert!(accept_terms(&t(big, 300_000_000), &big, 100_000_000_000, TODAY).is_ok());
-    assert!(accept_terms(&t(big, 50_000_000), &big, 100_000_000_000, TODAY).is_err());
+    assert!(accept_terms(&t(big, 50_000_000), &big, 100_000_000_000, TODAY).is_ok());
+    assert!(accept_terms(&t(big, 300_000_000), &big, 100_000_000_000, TODAY).is_err());
 }
 
 #[test]

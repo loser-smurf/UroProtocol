@@ -31,7 +31,7 @@ export interface Synced {
     depositValue: string;
     /** `getWithdrawMinValue` at this sync: the value a withdrawal carries (spec §18). */
     withdrawMinValue: string;
-    /** This pool's relayer fee at that minimum (0.3 %, at least the minimum + 15 % rounded up to
+    /** This pool's relayer fee at that minimum (the minimum + 15 % rounded up to
      * 0.01 TON, spec §30), computed in WASM. */
     relayerFee: string;
     snapshot: string;

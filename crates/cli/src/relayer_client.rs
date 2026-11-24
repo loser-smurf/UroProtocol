@@ -68,7 +68,7 @@ pub fn terms(url: &str) -> Result<RelayerTerms, CliError> {
 }
 
 /// Terms usable for `pool` of `denomination`: that pool, and exactly its relayer fee at the
-/// pool's current `withdraw_min` (0.3 %, at least the gas of a withdrawal plus 15 %, spec §30).
+/// pool's current `withdraw_min` (the gas of a withdrawal plus 15 %, the same for every pool, spec §30).
 /// A relayer asking more is refused (RL10), and so is a minimum out of range (RL12).
 pub fn accept_terms(
     t: &RelayerTerms,
