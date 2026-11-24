@@ -1,7 +1,8 @@
 //! `tonpool-indexer` — TESTNET ONLY. Serves the canonical testnet pool's snapshot.
 //!
 //! Environment (or the same lines in ./.env): TONCENTER_TESTNET_API_KEY, optional
-//! TONCENTER_API_V2, optional TONPOOL_INDEXER_BIND (default 127.0.0.1:8787).
+//! TONCENTER_API_V2, optional TONPOOL_INDEXER_BIND (default 127.0.0.1:8787). Serves every
+//! canonical pool (spec §25).
 //! Prints only its own sync errors; never anything about requests.
 
 use std::process::ExitCode;
@@ -9,10 +10,10 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use cli::chain::Toncenter;
-use cli::pool::{DENOMINATIONS, canonical_address, parse_denomination};
+use cli::pool::{DENOMINATIONS, canonical_address};
+use common::ton_address::to_raw;
 
-/// The testnet pool (spec §22): 1 TON denomination, 0.3 TON deposit fee.
-/// Time between syncs.
+/// Time between sync rounds (every pool once per round).
 const INTERVAL: Duration = Duration::from_secs(20);
 
 fn setting(name: &str) -> Option<String> {
@@ -31,19 +32,20 @@ fn main() -> ExitCode {
         setting("TONCENTER_API_V2").unwrap_or_else(|| "https://testnet.toncenter.com/api/v2".into()),
         setting("TONCENTER_TESTNET_API_KEY"),
     );
-    // One indexer process per pool (spec §30); default the 1 TON pool.
-    let Some(denomination) = parse_denomination(&setting("TONPOOL_DENOMINATION").unwrap_or("1000000000".into())) else {
-        eprintln!("error: TONPOOL_DENOMINATION must be one of {DENOMINATIONS:?} (nanoton)");
-        return ExitCode::FAILURE;
-    };
-    let pool = canonical_address(denomination);
+    // One process serves every canonical pool in one bundle (spec §25).
+    let mut lists = indexer::lists(&DENOMINATIONS.map(canonical_address));
     let published: indexer::Published = Arc::new(RwLock::new(None));
 
     let syncing = published.clone();
     std::thread::spawn(move || {
         loop {
-            if let Err(e) = indexer::refresh(&chain, &pool, &syncing) {
-                eprintln!("sync failed (serving the previous snapshot): {e}");
+            match indexer::refresh(&chain, &mut lists, &syncing) {
+                Ok(failures) => {
+                    for (pool, e) in failures {
+                        eprintln!("sync of {} failed (serving its previous lists): {e}", to_raw(&pool));
+                    }
+                }
+                Err(e) => eprintln!("publishing failed (serving the previous snapshot): {e}"),
             }
             std::thread::sleep(INTERVAL);
         }

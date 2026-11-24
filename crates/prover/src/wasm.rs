@@ -189,11 +189,13 @@ pub fn historyFromTransactions(transactionsJson: &str, pool: &str) -> Result<Str
     Ok(snapshot::to_json(&pool, &h))
 }
 
-/// An indexer snapshot, parsed strictly and written back canonically.
+/// This pool's lists from the indexer's bundle of every pool (spec §25), parsed strictly as a
+/// whole and written back canonically as this pool's lists.
 #[wasm_bindgen]
 pub fn historyFromSnapshot(snapshotJson: &str, pool: &str) -> Result<String, JsError> {
     let pool = addr(pool, "pool")?;
-    Ok(snapshot::to_json(&pool, &history_arg(snapshotJson, &pool)?))
+    let h = snapshot::from_bundle_json(snapshotJson, &pool).map_err(serr)?;
+    Ok(snapshot::to_json(&pool, &h))
 }
 
 /// `{ completed, deposits, current, root }` of a history checked against `getNextIndex` and

@@ -9,7 +9,7 @@ use cli::chain::check_indexer_url;
 use cli::chain::{Chain, Msg, Num, Tx};
 use cli::commands::{deposit, load_note, note_new, status, sync_cmd, withdraw};
 use cli::pool::canonical_address;
-use cli::snapshot::{FORMAT, from_json, to_json};
+use cli::snapshot::{BUNDLE_FORMAT, bundle_to_json, from_json, to_json};
 use cli::sync::{History, Source, collect, sync};
 use common::field::to_be_bytes;
 use common::merkle::MerkleTree;
@@ -541,9 +541,9 @@ fn sync_on_the_real_testnet_history() {
 // ------------------------------------------------------------------ 11 indexer snapshot
 
 impl Fake {
-    /// The honest snapshot of this chain's history.
+    /// The honest snapshot (an indexer bundle) of this chain's history.
     fn honest_snapshot(&self) -> String {
-        to_json(&pool(), &collect(&pool(), &self.txs).unwrap())
+        bundle_to_json(&[(pool(), collect(&pool(), &self.txs).unwrap())])
     }
 
     fn asked_for_history(&self) -> bool {
@@ -585,25 +585,38 @@ fn a_wrong_snapshot_is_dropped_for_the_full_history() {
     };
     let r_hex = "0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001"; // r itself
     let variants: Vec<(&str, Result<String, CliError>)> = vec![
-        ("missing deposit", Ok(edit(&|v| drop(v["deposits"].as_array_mut().unwrap().remove(1))))),
+        ("missing deposit", Ok(edit(&|v| drop(v["pools"][0]["deposits"].as_array_mut().unwrap().remove(1))))),
         (
             "extra deposit",
             Ok(edit(&|v| {
-                let d = v["deposits"][0].clone();
-                v["deposits"].as_array_mut().unwrap().push(d)
+                let d = v["pools"][0]["deposits"][0].clone();
+                v["pools"][0]["deposits"].as_array_mut().unwrap().push(d)
             })),
         ),
-        ("altered commitment", Ok(edit(&|v| v["deposits"][2]["commitment"] = to_hex_value(Fr::from(9u64))))),
-        ("reordered", Ok(edit(&|v| v["deposits"].as_array_mut().unwrap().swap(0, 1)))),
-        ("other pool", Ok(edit(&|v| v["pool"] = serde_json::Value::from(to_raw(&addr(0x42)))))),
+        (
+            "altered commitment",
+            Ok(edit(&|v| v["pools"][0]["deposits"][2]["commitment"] = to_hex_value(Fr::from(9u64)))),
+        ),
+        ("reordered", Ok(edit(&|v| v["pools"][0]["deposits"].as_array_mut().unwrap().swap(0, 1)))),
+        ("other pool", Ok(edit(&|v| v["pools"][0]["pool"] = serde_json::Value::from(to_raw(&addr(0x42)))))),
         ("format", Ok(edit(&|v| v["format"] = serde_json::Value::from("tonpool-snapshot-v0")))),
         ("unknown field", Ok(edit(&|v| v["leafOfUser"] = serde_json::Value::from(1)))),
-        ("non-canonical", Ok(edit(&|v| v["deposits"][0]["commitment"] = serde_json::Value::from(r_hex)))),
+        ("unknown pool field", Ok(edit(&|v| v["pools"][0]["leafOfUser"] = serde_json::Value::from(1)))),
+        (
+            "pool twice",
+            Ok(edit(&|v| {
+                let p = v["pools"][0].clone();
+                v["pools"].as_array_mut().unwrap().push(p)
+            })),
+        ),
+        ("pool missing", Ok(edit(&|v| v["pools"].as_array_mut().unwrap().clear()))),
+        ("single-pool v1", Ok(to_json(&pool(), &collect(&pool(), &base.txs).unwrap()))),
+        ("non-canonical", Ok(edit(&|v| v["pools"][0]["deposits"][0]["commitment"] = serde_json::Value::from(r_hex)))),
         (
             "spent twice",
             Ok(edit(&|v| {
-                let h = v["spent"][0].clone();
-                v["spent"].as_array_mut().unwrap().push(h)
+                let h = v["pools"][0]["spent"][0].clone();
+                v["pools"][0]["spent"].as_array_mut().unwrap().push(h)
             })),
         ),
         ("garbage", Ok("<html>".into())),
@@ -619,7 +632,7 @@ fn a_wrong_snapshot_is_dropped_for_the_full_history() {
         assert!(sync_cmd(&chain, &to_raw(&pool())).unwrap().contains("Indexer snapshot not used"), "{what}");
     }
     // The format tag is the one the parser expects.
-    assert_eq!(honest["format"], FORMAT);
+    assert_eq!(honest["format"], BUNDLE_FORMAT);
 }
 
 fn to_hex_value(x: Fr) -> serde_json::Value {
@@ -652,7 +665,7 @@ fn a_shortened_snapshot_is_never_used_for_a_proof() {
     // has a known but old root. Dropped as well.
     chain.add_deposit(Fr::from(5u64), addr(0x78), 1_000);
     chain.settle();
-    cut_with_note["format"] = serde_json::Value::from(FORMAT);
+    cut_with_note["format"] = serde_json::Value::from(BUNDLE_FORMAT);
     chain.snapshot = Some(Ok(cut_with_note.to_string()));
     assert!(matches!(sync(&chain, &pool()).unwrap().source, Source::Direct { indexer_problem: Some(_) }));
 
@@ -678,7 +691,7 @@ fn a_snapshot_marking_the_note_spent_is_rechecked() {
     chain.settle();
     let mut history = collect(&pool(), &chain.txs).unwrap();
     history.spent.push(env.note.nullifier_hash());
-    chain.snapshot = Some(Ok(to_json(&pool(), &history)));
+    chain.snapshot = Some(Ok(bundle_to_json(&[(pool(), history)])));
     assert_eq!(sync(&chain, &pool()).unwrap().source, Source::Indexer);
     assert!(status(&chain, &path).unwrap().contains("Spent: no"));
     assert!(withdraw(&chain, &path, &to_raw(&addr(0xe1)), None).is_ok());

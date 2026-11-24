@@ -174,7 +174,26 @@ export function decimal(n: string): string {
 export const hasIndexer = INDEXER_URL !== '';
 
 /** The indexer's whole snapshot (step 11). */
-export async function indexerSnapshot(): Promise<string> {
+/** How long one fetched bundle serves the syncs that start after it (the indexer's
+ * `Cache-Control: max-age`). */
+const SNAPSHOT_REUSE_MS = 10_000;
+let shared: { at: number; text: Promise<string> } | null = null;
+
+/** The indexer's bundle of every pool (spec §25). One request serves all the pools' syncs that
+ * start within `SNAPSHOT_REUSE_MS`: the same public bytes for everyone, checked per pool against
+ * the contract like any snapshot. A failed request is not kept. */
+export function indexerSnapshot(): Promise<string> {
+    if (shared && Date.now() - shared.at < SNAPSHOT_REUSE_MS) return shared.text;
+    const text = fetchSnapshot();
+    const entry = { at: Date.now(), text };
+    shared = entry;
+    text.catch(() => {
+        if (shared === entry) shared = null;
+    });
+    return text;
+}
+
+async function fetchSnapshot(): Promise<string> {
     const resp = await fetch(`${INDEXER_URL.replace(/\/$/, '')}/v1/snapshot`, {
         ...FETCH,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

@@ -584,14 +584,16 @@ The Chromium row was measured on 2026-11-23 with Playwright on the same page (se
 
 **Snapshot** (`cli::snapshot`, format `tonpool-snapshot-v1`): JSON with the pool address, every deposit in leaf order (`commitment`, `utime`, `depositor`) and every spent nullifier hash. It holds only public chain data. Parsing is strict: unknown fields, another pool, non-canonical field elements and repeated spent hashes are errors.
 
+**Bundle** (format `tonpool-snapshot-v2`, 2026-11-24, owner's decision): what the indexer serves is `{"format":"tonpool-snapshot-v2","pools":[…]}`, one entry (`pool`, `deposits`, `spent`, as in v1) per canonical pool, so one request, the same for every user, covers every pool and does not show which pool the user looks at. A client reads the entry of the pool it syncs, but parses every entry strictly first: a bad entry anywhere, a pool listed twice, or more entries than there are canonical pools (§30) drops the whole bundle. A pool not listed (never synced by the indexer, for example not deployed) is an error for that pool only, and its sync falls back to the full history. v1 stays the form of one pool's lists inside the web worker.
+
 **Indexer** (`crates/indexer`, binary `tonpool-indexer`, axum 0.8.9 with `http1` and `tokio` only, tokio 1.54.1):
 
-- every 20 s rebuilds the canonical testnet pool from its full history (same code as the CLI) and publishes the snapshot only if it gives the pool's current root and the pool is canonical; otherwise it keeps serving the last good one;
+- every 20 s rebuilds every canonical testnet pool from its full history (same code as the CLI); a pool's lists replace its previous ones only if they give the pool's current root and the pool is canonical, otherwise that pool keeps its last good lists; the bundle is published once at least one pool has lists;
 - one route, `GET /v1/snapshot`, the same bytes for everyone, `Cache-Control: public, max-age=10`; no path or query parameter is read, every other path is 404, other methods 405;
 - no request logging: no `tracing` feature in axum, no middleware, nothing written per request. CI checks that the HTTP stack (axum, hyper, tower, tokio) depends on no logging crate. **Operators:** a reverse proxy or TLS terminator in front must not keep access logs either;
 - binds `127.0.0.1:8787` by default (`TONPOOL_INDEXER_BIND`); uses its own toncenter key.
 
-**Client** (`TONPOOL_INDEXER=<url>`): only `https://` or `http://` to localhost. One request, `GET <url>/v1/snapshot`, no redirects, at most 256 MiB. The snapshot is then checked like any source:
+**Client** (`TONPOOL_INDEXER=<url>`): only `https://` or `http://` to localhost. One request, `GET <url>/v1/snapshot`, no redirects, at most 256 MiB. The web client fetches the bundle once and uses it for every pool's sync that starts within 10 s (the `max-age`); a failed request is not kept. The pool's entry is then checked like any source:
 
 1. leaves exactly `0..n`, rebuilt root equal to `getRoot` read from the contract through toncenter (11.3);
 2. used only if it is current and lists exactly `getNextIndex` deposits. A deposit whose insertion is still running cannot be confirmed by the root, so a snapshot that lists one is dropped (IX13);
@@ -749,7 +751,7 @@ At depth 20 the deposit value is `denomination + 0.227201356 TON`. The insertion
 
 **Relayer fee** (owner's decision): `relayer_fee(d, min) = min(d, max(0.3 % of d, floor(min)))`, where `min` is the pool's current `getWithdrawMinValue` (the gas of a whole withdrawal, §18) and `floor(min) = min × 1.15` rounded up to a whole 0.01 TON. At today's prices `min` is 0.0431 TON and the floor 0.05 TON. The floor follows gas prices, so a relayer never relays at a loss (until 2026-11-24 it was a fixed 0.05 TON, which a 15 % rise would have put below the cost). The rounding keeps the fee the same for small price moves, so every withdrawal of one pool in one price period pays the same fee. A minimum of 0 or above `MAX_WITHDRAW_MIN` (0.2 TON, about 4.6 × today) is refused by the clients and by the relayer (RL12): the minimum comes from an RPC server, which must not be able to raise the fee towards the whole denomination. The CLI and the web client accept a relayer only if it asks **exactly** this fee; a relayer asking more is refused, never shown to the user. The contract is unchanged here: the fee is bound by the proof and limited by `fee ≤ denomination`.
 
-**Services.** One indexer and one relayer process serve one pool (`TONPOOL_DENOMINATION`, default the 1 TON pool). A client given an indexer of another pool rejects its snapshot (wrong pool) and falls back to the full history.
+**Services.** One indexer process serves every canonical pool in one bundle (§25, since 2026-11-24). One relayer process serves one pool (`TONPOOL_DENOMINATION`, default the 1 TON pool).
 
 **Scripts.**
 

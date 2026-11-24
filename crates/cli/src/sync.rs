@@ -102,7 +102,7 @@ pub fn sync(chain: &dyn Chain, pool: &TonAddress) -> Result<PoolState, CliError>
         return sync_direct(chain, pool, None);
     };
     let checked = snapshot
-        .and_then(|text| crate::snapshot::from_json(&text, pool))
+        .and_then(|text| crate::snapshot::from_bundle_json(&text, pool))
         .and_then(|history| verify(chain, pool, history, Source::Indexer));
     match checked {
         // Every listed deposit is confirmed by the root: a deposit whose insertion is still
