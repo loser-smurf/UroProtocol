@@ -131,9 +131,11 @@ jobs:
             # finds it on PATH and downloads no prebuilt binary.
             - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
             - run: npm ci
-            - run: npm run check:app
-            # Reproducible build (12.7): prints the build hash of this commit.
+            # Reproducible build (12.7): prints the build hash of this commit. It runs wasm-pack,
+            # which writes crates/prover/pkg-web (git-ignored); the type check imports from it,
+            # so it comes after the build.
             - run: npm run build:app
+            - run: npm run check:app
             - run: npx playwright install --with-deps chromium
             # Local tests only (mocked chain): CSP, allowed hosts, no note in requests or storage.
             # The testnet cycle (npm run test:app-testnet) needs the Acton wallet and runs by hand.
