@@ -1,11 +1,12 @@
 <script lang="ts">
     // 12.5: is a note deposited, still inserting, spent? From the full pool lists only.
     import { pickNote } from '../../lib/pickNote';
-    import type { Nav } from '../../app/tabs';
+    import type { Nav } from '../pool/actions';
     import { t } from '../../i18n/index.svelte';
+    import FilePick from '../../ui/FilePick.svelte';
     import { noteStatus, syncPool, type NoteStatus } from '../../lib/sync';
 
-    // Every tab gets `nav` (app/tabs.ts); this one does not need it.
+    // Every action gets `nav` (pool/actions.ts); this one does not need it.
     let { nav: _nav }: { nav: Nav } = $props();
 
     let status: NoteStatus | null = $state(null);
@@ -35,7 +36,7 @@
 <section class="card">
     <h2>{t('check.title')}</h2>
     <p class="muted">{t('check.intro')}</p>
-    <input type="file" accept=".note,text/plain" onchange={onFile} data-testid="check-file" />
+    <FilePick onchange={onFile} testid="check-file" />
     {#if busy}<p class="muted">{t('check.syncing')}</p>{/if}
     {#if error}<p class="error" data-testid="check-error">{error}</p>{/if}
     {#if status}

@@ -6,13 +6,14 @@
     import { onDestroy, onMount } from 'svelte';
     import { EXPLORER, RELAYERS, type PoolChoice } from '../../lib/config';
     import { submit, terms, type Terms } from '../../lib/relayer';
+    import FilePick from '../../ui/FilePick.svelte';
     import PoolInfo from '../../ui/PoolInfo.svelte';
     import { tonAmount } from '../../lib/notefile';
     import { pickNote } from '../../lib/pickNote';
     import { prover } from '../../lib/prover';
     import { forget, forgetAll, session, type SessionNote } from '../../lib/session.svelte';
     import { noteStatus, syncPool, type NoteStatus, type Synced } from '../../lib/sync';
-    import type { Nav } from '../../app/tabs';
+    import type { Nav } from '../pool/actions';
     import { ago, t, type Key } from '../../i18n/index.svelte';
     import { track } from '../../lib/track';
     import { coins } from '../../ui/format';
@@ -343,13 +344,7 @@
         <p class="warn" data-testid="unreadable-notes">{t('withdraw.unreadable', { n: session.unreadable })}</p>
     {/if}
     <p class="muted">{sessionNotes.length > 0 ? t('withdraw.orPick') : t('withdraw.pick')}</p>
-    <input
-        type="file"
-        accept=".note,text/plain"
-        onchange={onFile}
-        disabled={busy || (sent && !paid)}
-        data-testid="withdraw-file"
-    />
+    <FilePick onchange={onFile} disabled={busy || (sent && !paid)} testid="withdraw-file" />
     {#if busy && !status && !sent}
         <p class="muted" role="status" data-testid="withdraw-sync">
             {note ? t('withdraw.checking') : t('withdraw.reading')}

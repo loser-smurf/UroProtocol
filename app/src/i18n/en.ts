@@ -9,6 +9,7 @@ export const en = {
         "Notes and proofs are made in this browser and never leave it; notes are kept here encrypted until withdrawn. This page talks only to its own server, toncenter testnet and your wallet's TON Connect bridge.",
     'app.language': 'Language',
 
+    'tab.pool': 'Pool',
     'tab.deposit': 'Deposit',
     'tab.withdraw': 'Withdraw',
     'tab.check': 'Check a note',
@@ -33,6 +34,7 @@ export const en = {
         'The wallet answered from mainnet. This page works on testnet only: switch the wallet to a testnet account and connect again.',
     'wallet.declined': 'The connection was declined in the wallet.',
 
+    'pool.actions': 'What to do',
     'pool.pool': 'Pool',
     'pool.denomination': 'Denomination',
     'pool.depositNow': 'Deposit now',
@@ -93,6 +95,7 @@ export const en = {
     'deposit.errInserting':
         'The pool is still inserting the previous deposit. A deposit sent now would be refused and returned minus gas: wait a minute and try again.',
 
+    'common.chooseFile': 'Choose a note file',
     'common.retrying': 'toncenter: {error} (retrying)',
     'common.ago.s': '{n} s ago',
     'common.ago.min': '{n} min ago',

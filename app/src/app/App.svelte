@@ -3,27 +3,15 @@
     // and the open screen.
     import { onMount } from 'svelte';
     import { t } from '../i18n/index.svelte';
-    import { loadSaved, type SessionNote } from '../lib/session.svelte';
+    import { loadSaved } from '../lib/session.svelte';
     import LangSwitch from './LangSwitch.svelte';
-    import { TABS, type Nav } from './tabs';
+    import { TABS } from './tabs';
     import WalletBar from './WalletBar.svelte';
 
     let tab = $state(TABS[0]!.id);
-    let selectedNote: SessionNote | null = $state(null);
     const Screen = $derived(TABS.find((x) => x.id === tab)!.component);
 
-    const nav: Nav = {
-        get initialNote() {
-            return selectedNote;
-        },
-        toWithdraw(note) {
-            selectedNote = note;
-            tab = 'withdraw';
-        },
-    };
-
     function open(id: string) {
-        selectedNote = null;
         tab = id;
     }
 
@@ -57,7 +45,7 @@
     </div>
     <p class="warn" data-testid="insecure">{t('app.insecure')}</p>
     {#key tab}
-        <Screen {nav} />
+        <Screen />
     {/key}
     <footer class="muted">{t('app.footer')}</footer>
 </main>
@@ -173,7 +161,7 @@
         }
         .tabs {
             display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             white-space: normal;
         }
         .tabs button {

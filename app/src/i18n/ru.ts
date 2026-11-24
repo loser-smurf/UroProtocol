@@ -9,6 +9,7 @@ export const ru: Record<Key, string> = {
         'Ноты и доказательства создаются в этом браузере и никуда не уходят; ноты хранятся здесь зашифрованными до вывода. Страница обращается только к своему серверу, toncenter testnet и мосту TON Connect вашего кошелька.',
     'app.language': 'Язык',
 
+    'tab.pool': 'Пул',
     'tab.deposit': 'Депозит',
     'tab.withdraw': 'Вывод',
     'tab.check': 'Проверить ноту',
@@ -33,6 +34,7 @@ export const ru: Record<Key, string> = {
         'Кошелёк ответил из основной сети. Страница работает только в тестовой: переключите кошелёк на тестовый аккаунт и подключитесь снова.',
     'wallet.declined': 'Подключение отклонено в кошельке.',
 
+    'pool.actions': 'Что сделать',
     'pool.pool': 'Пул',
     'pool.denomination': 'Номинал',
     'pool.depositNow': 'Депозит сейчас',
@@ -91,6 +93,7 @@ export const ru: Record<Key, string> = {
     'deposit.errInserting':
         'Пул ещё вставляет предыдущий депозит. Отправленный сейчас депозит вернётся за вычетом газа: подождите минуту и попробуйте снова.',
 
+    'common.chooseFile': 'Выбрать файл ноты',
     'common.retrying': 'toncenter: {error} (повторяем)',
     'common.ago.s': '{n} с назад',
     'common.ago.min': '{n} мин назад',

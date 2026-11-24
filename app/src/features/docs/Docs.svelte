@@ -3,14 +3,11 @@
     // phone the tab opens on the list alone; a module opens on its own page with a way back. The
     // diagrams are fixed HTML/CSS (src/docs). Static: no requests, no secrets.
     import { onMount } from 'svelte';
-    import type { Nav } from '../../app/tabs';
     import { i18n, t } from '../../i18n/index.svelte';
     import { MODULES } from './content';
     import Diagram from './Diagram.svelte';
     import Rich from './Rich.svelte';
 
-    // Every tab gets `nav` (app/tabs.ts); this one does not need it.
-    let { nav: _nav }: { nav: Nav } = $props();
 
     let current = $state(0);
     const modules = $derived(MODULES[i18n.lang]);

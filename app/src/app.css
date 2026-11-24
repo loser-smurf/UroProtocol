@@ -108,7 +108,8 @@ button:disabled {
 .segmented button:hover:not(:disabled) {
     background: #e9def9;
 }
-.segmented button[aria-pressed='true'] {
+.segmented button[aria-pressed='true'],
+.segmented button[aria-pressed='true']:hover:not(:disabled) {
     background: var(--card);
     color: var(--accent);
     box-shadow: 0 1px 4px #3014591a;

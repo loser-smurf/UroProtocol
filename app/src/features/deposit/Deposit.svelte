@@ -9,7 +9,7 @@
     import { ago, t } from '../../i18n/index.svelte';
     import { track } from '../../lib/track';
     import { coins } from '../../ui/format';
-    import type { Nav } from '../../app/tabs';
+    import type { Nav } from '../pool/actions';
     import { connector, send } from '../../lib/wallet';
 
     let { nav }: { nav: Nav } = $props();
