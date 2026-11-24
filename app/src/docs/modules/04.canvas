@@ -1,0 +1,180 @@
+{
+	"nodes": [
+		{
+			"id": "g4",
+			"type": "group",
+			"x": 0,
+			"y": 0,
+			"width": 2600,
+			"height": 700,
+			"label": "4. Почему не видно, кто кому",
+			"color": "3"
+		},
+		{
+			"id": "p0",
+			"type": "text",
+			"x": 60,
+			"y": 50,
+			"width": 260,
+			"height": 135,
+			"text": "### 👩 Аня\nкладёт 1 Gram",
+			"color": "3"
+		},
+		{
+			"id": "p1",
+			"type": "text",
+			"x": 60,
+			"y": 200,
+			"width": 260,
+			"height": 135,
+			"text": "### 👨 Борис\nкладёт 1 Gram",
+			"color": "3"
+		},
+		{
+			"id": "p2",
+			"type": "text",
+			"x": 60,
+			"y": 350,
+			"width": 260,
+			"height": 135,
+			"text": "### 🧑 Вика\nкладёт 1 Gram",
+			"color": "3"
+		},
+		{
+			"id": "p3",
+			"type": "text",
+			"x": 60,
+			"y": 500,
+			"width": 260,
+			"height": 135,
+			"text": "### 👴 Гоша\nкладёт 1 Gram",
+			"color": "3"
+		},
+		{
+			"id": "pool",
+			"type": "text",
+			"x": 900,
+			"y": 180,
+			"width": 700,
+			"height": 340,
+			"text": "# 🏦 Копилка 1 Gram\nВнутри 4 одинаковых монеты.\nВидно: **кто положил** и **на какие адреса ушло**.\n**Не видно: кто — на какой.**",
+			"color": "3"
+		},
+		{
+			"id": "r0",
+			"type": "text",
+			"x": 2280,
+			"y": 50,
+			"width": 280,
+			"height": 135,
+			"text": "### 📬 адрес A\nполучил 0.95 Gram",
+			"color": "3"
+		},
+		{
+			"id": "r1",
+			"type": "text",
+			"x": 2280,
+			"y": 200,
+			"width": 280,
+			"height": 135,
+			"text": "### 📬 адрес B\nполучил 0.95 Gram",
+			"color": "3"
+		},
+		{
+			"id": "r2",
+			"type": "text",
+			"x": 2280,
+			"y": 350,
+			"width": 280,
+			"height": 135,
+			"text": "### 📬 адрес C\nполучил 0.95 Gram",
+			"color": "3"
+		},
+		{
+			"id": "r3",
+			"type": "text",
+			"x": 2280,
+			"y": 500,
+			"width": 280,
+			"height": 135,
+			"text": "### 📬 адрес D\nполучил 0.95 Gram",
+			"color": "3"
+		},
+		{
+			"id": "why",
+			"type": "text",
+			"x": 380,
+			"y": 610,
+			"width": 1820,
+			"height": 80,
+			"text": "Аня могла получить на любой из 4 адресов. Если в копилке 1000 человек — то на любой из 1000."
+		}
+	],
+	"edges": [
+		{
+			"id": "e10",
+			"fromNode": "p0",
+			"fromSide": "right",
+			"toNode": "pool",
+			"toSide": "left",
+			"toEnd": "arrow"
+		},
+		{
+			"id": "e11",
+			"fromNode": "p1",
+			"fromSide": "right",
+			"toNode": "pool",
+			"toSide": "left",
+			"toEnd": "arrow"
+		},
+		{
+			"id": "e12",
+			"fromNode": "p2",
+			"fromSide": "right",
+			"toNode": "pool",
+			"toSide": "left",
+			"toEnd": "arrow"
+		},
+		{
+			"id": "e13",
+			"fromNode": "p3",
+			"fromSide": "right",
+			"toNode": "pool",
+			"toSide": "left",
+			"toEnd": "arrow"
+		},
+		{
+			"id": "e14",
+			"fromNode": "pool",
+			"fromSide": "right",
+			"toNode": "r0",
+			"toSide": "left",
+			"toEnd": "arrow"
+		},
+		{
+			"id": "e15",
+			"fromNode": "pool",
+			"fromSide": "right",
+			"toNode": "r1",
+			"toSide": "left",
+			"toEnd": "arrow",
+			"label": "?"
+		},
+		{
+			"id": "e16",
+			"fromNode": "pool",
+			"fromSide": "right",
+			"toNode": "r2",
+			"toSide": "left",
+			"toEnd": "arrow"
+		},
+		{
+			"id": "e17",
+			"fromNode": "pool",
+			"fromSide": "right",
+			"toNode": "r3",
+			"toSide": "left",
+			"toEnd": "arrow"
+		}
+	]
+}

@@ -85,7 +85,7 @@
         const r = svg?.getBoundingClientRect();
         return r && r.width > 0 ? r.height / r.width : 0.7;
     }
-    /** Shows the rectangle whole, centred, keeping the element's aspect ratio. */
+    /** Shows the rectangle whole, keeping the element's aspect ratio. */
     function show(x: number, y: number, w: number, h: number, pad = 40) {
         const a = aspect();
         let vw = w + pad * 2;
@@ -94,18 +94,11 @@
             vh = h + pad * 2;
             vw = vh / a;
         }
-        setView({ x: x + w / 2 - vw / 2, y: y + h / 2 - vh / 2, w: vw, h: vh });
+        // Centred across, aligned to the top: a tall phone screen starts with the diagram, not blank space.
+        setView({ x: x + w / 2 - vw / 2, y: y - pad, w: vw, h: vh });
     }
     function fitAll() {
         show(bounds.x, bounds.y, bounds.w, bounds.h);
-    }
-    /** The start: the top of the board, as wide as the board. */
-    function fitTop() {
-        const w = bounds.w + 80;
-        setView({ x: bounds.x - 40, y: bounds.y - 40, w, h: w * aspect() });
-    }
-    function fitGroup(g: CanvasNode) {
-        show(g.x, g.y - 40, g.width, g.height + 40, 30);
     }
     function toBoard(clientX: number, clientY: number): [number, number] {
         const r = svg!.getBoundingClientRect();
@@ -161,7 +154,7 @@
     }
 
     onMount(() => {
-        fitTop();
+        fitAll();
         const wheel = (e: WheelEvent) => {
             e.preventDefault();
             const [cx, cy] = toBoard(e.clientX, e.clientY);
@@ -186,10 +179,6 @@
         <button onclick={() => zoomButton(1 / 1.3)} aria-label="Приблизить" data-testid="zoom-in">+</button>
         <button onclick={() => zoomButton(1.3)} aria-label="Отдалить" data-testid="zoom-out">−</button>
         <button onclick={fitAll} data-testid="zoom-fit">Вся схема</button>
-        <span class="sep"></span>
-        {#each groups as g (g.id)}
-            <button class="chip" onclick={() => fitGroup(g)}>{g.label?.replace(/^(\d+)\..*$/, '$1')}</button>
-        {/each}
     </div>
     <svg
         bind:this={svg}
@@ -245,16 +234,12 @@
             {/if}
         {/each}
     </svg>
-    <p class="hint muted">Тяни мышью или пальцем, крути колесо или сведи пальцы, чтобы приблизить. Цифры сверху — переход к разделу.</p>
+    <p class="hint muted">Тяни мышью или пальцем, крути колесо или сведи пальцы, чтобы приблизить. </p>
 </div>
 
 <style>
     .frame {
-        position: relative;
-        left: 50%;
-        width: min(1400px, calc(100vw - 32px));
-        transform: translateX(-50%);
-        margin-top: 1rem;
+        min-width: 0;
     }
     .toolbar {
         display: flex;
@@ -267,22 +252,11 @@
         padding: 0.3rem 0.7rem;
         font-size: 0.95rem;
     }
-    .toolbar .chip {
-        min-width: 2.2rem;
-        padding: 0.3rem 0.5rem;
-        border-radius: 999px;
-    }
-    .sep {
-        width: 1px;
-        height: 1.4rem;
-        background: var(--line);
-        margin: 0 0.25rem;
-    }
     .board {
         display: block;
         width: 100%;
-        height: 78vh;
-        min-height: 420px;
+        height: 72vh;
+        min-height: 380px;
         background: var(--card);
         border: 1px solid var(--line);
         border-radius: 14px;

@@ -2,9 +2,27 @@
     // How UroProtocol works, for users: a canvas board (the same `.canvas` file opens in Obsidian)
     // and the same content as text. Static: no requests, no secrets.
     import CanvasBoard from '../docs/CanvasBoard.svelte';
-    import canvasSource from '../docs/how-it-works.canvas?raw';
+
+    // One canvas per module (app/src/docs/modules/NN.canvas; they open in Obsidian too).
+    const files = import.meta.glob('../docs/modules/*.canvas', { query: '?raw', import: 'default', eager: true }) as Record<
+        string,
+        string
+    >;
+    const modules = Object.keys(files)
+        .sort()
+        .map((path) => {
+            const source = files[path]!;
+            const first = (JSON.parse(source) as { nodes: { type: string; label?: string }[] }).nodes.find(
+                (n) => n.type === 'group',
+            );
+            const m = /^(\d+)\.\s*(.*)$/.exec(first?.label ?? '');
+            // The diagram's group comes first and is labelled "N. Title — what it shows".
+            const title = (m?.[2] ?? first?.label ?? path).replace(/\s+—.*$/, '');
+            return { num: m?.[1] ?? '', title, source };
+        });
 
     let mode: 'canvas' | 'text' = $state('canvas');
+    let current = $state(0);
     const pools = [
         { amount: '1', deposit: '1.2272', fee: '0.05', loss: '≈ 0.20', pct: '≈ 20 %' },
         { amount: '10', deposit: '10.2272', fee: '0.05', loss: '≈ 0.20', pct: '≈ 2 %' },
@@ -22,7 +40,18 @@
 </div>
 
 {#if mode === 'canvas'}
-    <CanvasBoard source={canvasSource} />
+    <div class="layout">
+        <nav class="modules" aria-label="Модули" data-testid="docs-modules">
+            {#each modules as m, i (m.num)}
+                <button class:active={current === i} onclick={() => (current = i)} data-testid={`docs-module-${i}`}>
+                    <span class="badge">{m.num}</span><span class="title">{m.title}</span>
+                </button>
+            {/each}
+        </nav>
+        {#key current}
+            <CanvasBoard source={modules[current]!.source} />
+        {/key}
+    </div>
 {:else}
 <article class="docs" data-testid="docs">
     <header class="hero">
@@ -274,6 +303,68 @@
 {/if}
 
 <style>
+    .layout {
+        position: relative;
+        left: 50%;
+        width: min(1400px, calc(100vw - 32px));
+        transform: translateX(-50%);
+        margin-top: 1rem;
+        display: grid;
+        grid-template-columns: 250px minmax(0, 1fr);
+        gap: 1rem;
+        align-items: start;
+    }
+    .modules {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        position: sticky;
+        top: 1rem;
+    }
+    .modules button {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        text-align: left;
+        padding: 0.55rem 0.7rem;
+        border-radius: 10px;
+        line-height: 1.25;
+    }
+    .modules button.active {
+        border-color: var(--accent);
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 8%, var(--card));
+    }
+    .badge {
+        flex: none;
+        display: inline-grid;
+        place-items: center;
+        width: 1.7rem;
+        height: 1.7rem;
+        border-radius: 50%;
+        background: var(--line);
+        color: var(--fg);
+        font-size: 0.85rem;
+        font-weight: 600;
+    }
+    .modules button.active .badge {
+        background: var(--accent);
+        color: #fff;
+    }
+    @media (max-width: 760px) {
+        .layout {
+            grid-template-columns: 1fr;
+        }
+        .modules {
+            position: static;
+            flex-direction: row;
+            overflow-x: auto;
+            padding-bottom: 0.3rem;
+        }
+        .modules button {
+            flex: none;
+        }
+    }
     .modes {
         display: flex;
         gap: 0.4rem;

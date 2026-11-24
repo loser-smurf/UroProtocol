@@ -243,23 +243,40 @@ test('the Docs tab is static: a canvas board and a text view, no requests, no CS
     await expect(page.getByTestId('anonymity-set')).toBeVisible();
     const seen = record(page.context());
     await page.getByTestId('tab-docs').click();
-    const board = page.getByTestId('docs-canvas');
-    await expect(board).toContainText('как это работает');
-    await expect(board.locator('foreignObject')).toHaveCount(47);
-    await expect(board.locator('path.edge')).toHaveCount(24);
-    const svg = board.locator('svg.board');
+    // Ten modules in a vertical list, each with its own board (cards and arrows).
+    await expect(page.getByTestId('docs-modules').locator('button')).toHaveCount(10);
+    const expected = [
+        [4, 2],
+        [3, 2],
+        [5, 4],
+        [5, 4],
+        [10, 8],
+        [10, 4],
+        [7, 4],
+        [14, 6],
+        [7, 4],
+        [3, 2],
+    ];
+    for (const [i, [cards, arrows]] of expected.entries()) {
+        await page.getByTestId(`docs-module-${i}`).click();
+        const board = page.getByTestId('docs-canvas');
+        await expect(board.locator('foreignObject')).toHaveCount(cards!);
+        await expect(board.locator('path.edge')).toHaveCount(arrows!);
+        // No card's text is cut off at the card's edge.
+        const clipped = await page.evaluate(
+            () =>
+                [...document.querySelectorAll('.board foreignObject > div')].filter(
+                    (c) => c.scrollHeight - c.clientHeight > 2,
+                ).length,
+        );
+        expect(clipped, `module ${i}`).toBe(0);
+    }
+    const svg = page.getByTestId('docs-canvas').locator('svg.board');
     const before = await svg.getAttribute('viewBox');
     await page.getByTestId('zoom-in').click();
     expect(await svg.getAttribute('viewBox')).not.toBe(before);
     await page.getByTestId('zoom-fit').click();
-    // No card's text is cut off at the card's edge.
-    const clipped = await page.evaluate(
-        () =>
-            [...document.querySelectorAll('.board foreignObject > div')].filter(
-                (c) => c.scrollHeight - c.clientHeight > 2,
-            ).length,
-    );
-    expect(clipped).toBe(0);
+    expect(await svg.getAttribute('viewBox')).toBe(before);
     await page.getByTestId('docs-mode-text').click();
     await expect(page.getByTestId('docs')).toContainText('Как работает UroProtocol');
     await expect(page.getByTestId('docs').locator('tbody tr')).toHaveCount(4 + 5 + 5);
