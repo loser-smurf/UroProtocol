@@ -261,7 +261,7 @@ test('the Docs tab is static: ten modules with fixed diagrams, no requests, no C
     expect(await cspViolations(page)).toEqual([]);
 });
 
-for (const width of [320, 390, 1400]) {
+for (const width of [320, 390, 1024, 1400]) {
     test(`Docs text stays inside its boxes and the page never scrolls sideways at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 800 });
         await setup(page);
@@ -272,6 +272,8 @@ for (const width of [320, 390, 1400]) {
             const problems = await page.evaluate(() => {
                 const out: string[] = [];
                 if (document.documentElement.scrollWidth > window.innerWidth) out.push('page scrolls sideways');
+                for (const f of document.querySelectorAll('figure.diagram'))
+                    if (f.scrollWidth > f.clientWidth + 1) out.push('diagram wider than its frame');
                 for (const el of document.querySelectorAll('.box *, .card-item p, .card-item h3, .tag')) {
                     const box = el.closest('.box, .card-item');
                     if (!box) continue;

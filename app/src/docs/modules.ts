@@ -15,8 +15,8 @@ export interface Box {
 export type Diagram =
     /** Boxes left to right, an arrow (optionally labelled) between each pair. */
     | { kind: 'flow'; title?: string; steps: Box[]; labels?: string[]; numbered?: boolean }
-    /** One box with arrows to several boxes. */
-    | { kind: 'fan'; title?: string; from: Box; to: Box[]; labels?: string[] }
+    /** One box with arrows to several boxes; `horizontal`: side by side on wide screens. */
+    | { kind: 'fan'; title?: string; from: Box; to: Box[]; labels?: string[]; horizontal?: boolean }
     /** Several boxes into one, and out to several others; which goes where is unknown. */
     | { kind: 'mix'; title?: string; left: Box[]; center: Box; right: Box[]; hidden: string };
 
@@ -290,7 +290,8 @@ export const MODULES: Module[] = [
                     { icon: '🗂', title: 'Сервер истории', text: 'Видит, что ты скачал **весь** список.', color: 5 },
                     { icon: '🔐', title: 'Нота', text: 'Есть **только у тебя**.', color: 1 },
                 ],
-                labels: ['депозит, вывод', 'IP', 'IP', 'только у тебя'],
+                labels: ['депозит и вывод', 'IP и время', 'IP', 'только у тебя'],
+                horizontal: true,
             },
         ],
         cards: [
