@@ -16,6 +16,7 @@
         "serve:web": "python3 -m http.server 8000 --bind 0.0.0.0 --directory web/dist",
         "build:app": "node app/scripts/build.mjs",
         "serve:app": "node app/scripts/serve.mjs 4173",
+        "pages:headers": "node app/scripts/pages_headers.mjs",
         "check:app": "svelte-check --tsconfig ./tsconfig.json --workspace app --threshold warning",
         "test:app": "playwright test -c app/playwright.config.ts",
         "test:app-testnet": "E2E_TESTNET=1 playwright test -c app/playwright.config.ts app/e2e/testnet.spec.ts",

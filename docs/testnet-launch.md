@@ -90,6 +90,19 @@ Publish `app/dist` as it is, with `SHA256SUMS` and the printed build hash, so an
 
 and `Content-Type: application/wasm` for `.wasm`. No analytics, no CDN, no access logs on this host either. `node app/scripts/serve.mjs 4173 0.0.0.0` serves `app/dist` with exactly these headers if you put it behind the same TLS proxy.
 
+### On Cloudflare Pages
+
+Build here and upload the result; Pages then needs no Rust or wasm-pack:
+
+```bash
+APP_URL=https://<project>.pages.dev npm run build:app   # add VITE_INDEXER_URL / VITE_RELAYERS when they exist
+npm run pages:headers                                    # app/dist/_headers: the headers above, in Pages' format
+npx wrangler login
+npx wrangler pages deploy app/dist --project-name <project> --branch main
+```
+
+`APP_URL` must be the address the site is served from (the TON Connect manifest names it); if the project name is taken, pick another and build again. In the Cloudflare dashboard keep **Web Analytics, Zaraz, Rocket Loader and Email Address Obfuscation off**: they inject scripts or beacons (the CSP blocks them, so the site would break rather than leak, but they must not be on). Cloudflare sees every visitor's IP and keeps its own logs; that is the same exposure as any host, and the reason to recommend Tor or a VPN.
+
 ## 5. Before announcing
 
 - Open the site, connect a testnet wallet, deposit 1 TON, wait for the insertion, withdraw through the relayer to a fresh address. `npm run test:app-testnet` runs this cycle automatically (it spends ~1.3 TON from `deployer-v5`).
