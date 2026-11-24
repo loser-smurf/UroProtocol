@@ -9,7 +9,7 @@
     const mod = $derived(MODULES[current]!);
 </script>
 
-<div class="layout">
+<div class="layout" lang="ru">
     <nav class="modules" aria-label="Модули" data-testid="docs-modules">
         {#each MODULES as m, i (m.title)}
             <button class:active={current === i} onclick={() => (current = i)} data-testid={`docs-module-${i}`}>
@@ -123,6 +123,8 @@
         gap: 0.8rem;
     }
     .card-item {
+        overflow-wrap: anywhere;
+        hyphens: auto;
         background: var(--card);
         border: 1px solid var(--line);
         border-top: 4px solid var(--c-stroke, var(--line));
@@ -173,9 +175,12 @@
         justify-content: space-between;
         margin-top: 1.25rem;
     }
+    .module {
+        min-width: 0;
+    }
     @media (max-width: 760px) {
         .layout {
-            grid-template-columns: 1fr;
+            grid-template-columns: minmax(0, 1fr);
         }
         .modules {
             position: static;

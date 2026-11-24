@@ -261,6 +261,32 @@ test('the Docs tab is static: ten modules with fixed diagrams, no requests, no C
     expect(await cspViolations(page)).toEqual([]);
 });
 
+for (const width of [320, 390, 1400]) {
+    test(`Docs text stays inside its boxes and the page never scrolls sideways at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await setup(page);
+        await page.goto('/');
+        await page.getByTestId('tab-docs').click();
+        for (let i = 0; i < 10; i++) {
+            await page.getByTestId(`docs-module-${i}`).click();
+            const problems = await page.evaluate(() => {
+                const out: string[] = [];
+                if (document.documentElement.scrollWidth > window.innerWidth) out.push('page scrolls sideways');
+                for (const el of document.querySelectorAll('.box *, .card-item p, .card-item h3, .tag')) {
+                    const box = el.closest('.box, .card-item');
+                    if (!box) continue;
+                    const r = el.getBoundingClientRect();
+                    const b = box.getBoundingClientRect();
+                    if (r.right > b.right + 1 || r.left < b.left - 1 || el.scrollWidth > el.clientWidth + 1)
+                        out.push(`outside its box: ${(el.textContent ?? '').slice(0, 30)}`);
+                }
+                return out;
+            });
+            expect(problems, `module ${i}`).toEqual([]);
+        }
+    });
+}
+
 test('an unavailable archive falls back immediately and a stalled response can be retried', async ({ page }) => {
     await setup(page);
     await page.addInitScript(() => {

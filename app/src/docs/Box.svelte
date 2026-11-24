@@ -15,12 +15,13 @@
 
 <style>
     .box {
+        overflow-wrap: anywhere;
+        hyphens: auto;
         background: var(--c-fill, var(--card));
         border: 2px solid var(--c-stroke, var(--line));
         border-radius: 14px;
         padding: 0.75rem 0.85rem;
         min-width: 0;
-        height: 100%;
     }
     .head {
         display: flex;
