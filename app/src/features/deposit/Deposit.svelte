@@ -6,7 +6,7 @@
     import { downloadNote, tonAmount } from '../../lib/notefile';
     import { prover } from '../../lib/prover';
     import { addNote, markNoteSent, session, type SessionNote } from '../../lib/session.svelte';
-    import { syncPool, type NoteStatus, type Synced } from '../../lib/sync';
+    import { lastSync, syncPool, type NoteStatus, type Synced } from '../../lib/sync';
     import { ago, t } from '../../i18n/index.svelte';
     import { track } from '../../lib/track';
     import { coins } from '../../ui/format';
@@ -43,7 +43,7 @@
     onMount(() => {
         const off = connector.onStatusChange((w) => (connected = w !== null));
         const tick = setInterval(() => (now = Date.now()), 10_000);
-        refresh();
+        show();
         return () => {
             off();
             clearInterval(tick);
@@ -55,26 +55,43 @@
         return s ? s.depositValue : '0';
     }
 
+    /** A sync this recent is shown without a new one; deposit() re-checks before sending anyway. */
+    const FRESH_MS = 30_000;
+
+    /** The chosen pool: its last sync in this tab at once, re-synced if older than FRESH_MS. */
+    function show() {
+        const c = lastSync(choice);
+        synced = c?.synced ?? null;
+        syncedAt = c?.at ?? 0;
+        error = '';
+        if (!c || Date.now() - c.at > FRESH_MS) void refresh();
+    }
+
     /** Re-syncs the pool; false (and the error shown) if that failed. */
     async function refresh(): Promise<boolean> {
+        const asked = choice;
         syncing = true;
         error = '';
         try {
-            synced = await syncPool(choice);
+            const s = await syncPool(asked);
+            // The user may have picked another pool meanwhile: never show this one under it.
+            if (asked !== choice) return false;
+            synced = s;
             syncedAt = Date.now();
             return true;
         } catch (e) {
-            error = e instanceof Error ? e.message : String(e);
+            if (asked === choice) error = e instanceof Error ? e.message : String(e);
             return false;
         } finally {
-            syncing = false;
+            if (asked === choice) syncing = false;
         }
     }
 
     function pickPool(i: number) {
         if (choiceIndex === i) return;
         choiceIndex = i;
-        refresh();
+        syncing = false;
+        show();
     }
 
     /** A fresh note for this deposit, kept encrypted in this browser; the file is optional. */
@@ -187,7 +204,7 @@
         {#each POOLS as p, i (p.label)}
             <button
                 aria-pressed={choiceIndex === i}
-                disabled={syncing || preparing || current !== null}
+                disabled={preparing || current !== null}
                 onclick={() => pickPool(i)}
                 data-testid={`pool-${p.denomination}`}>{coins(p.denomination)}</button
             >

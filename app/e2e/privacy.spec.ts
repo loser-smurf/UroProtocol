@@ -466,3 +466,57 @@ test('a slow sync shows its step, the history page and a countdown when toncente
     await expect(page.getByTestId('sync-progress')).toHaveCount(0);
     expect(await cspViolations(page)).toEqual([]);
 });
+
+test('a pool seen in this tab shows at once, and a re-sync fetches only the newest transactions', async ({ page }) => {
+    await setup(page);
+    // The mock answers for whichever pool is asked; the denomination follows the test's pick.
+    let denomination = 1_000_000_000n;
+    const calls: string[] = [];
+    await page.route('https://testnet.toncenter.com/api/v2/**', async (route) => {
+        const url = new URL(route.request().url());
+        if (route.request().method() === 'OPTIONS') return mockToncenter(route);
+        if (url.pathname.endsWith('/getTransactions')) {
+            calls.push(`tx archival=${url.searchParams.get('archival')}`);
+            return mockToncenter(route);
+        }
+        const { method } = route.request().postDataJSON() as { method: string };
+        calls.push(method);
+        const value =
+            method === 'getDenomination'
+                ? `0x${denomination.toString(16)}`
+                : method === 'getDepositValue'
+                  ? `0x${(denomination + 227_201_356n).toString(16)}`
+                  : GETTERS[method];
+        return route.fulfill({
+            json: { ok: true, result: { exit_code: 0, stack: [['num', value]] } },
+            headers: { 'access-control-allow-origin': '*' },
+        });
+    });
+
+    await page.goto('/');
+    await expect(page.getByTestId('anonymity-set')).toBeVisible();
+    expect(calls.filter((c) => c === 'getDenomination')).toHaveLength(1);
+    expect(calls).toContain('tx archival=true');
+
+    denomination = 10_000_000_000n;
+    await page.getByTestId('pool-10000000000').click();
+    await expect(page.getByTestId('deposit-amount')).toContainText('10.2272');
+    await expect(page.getByTestId('sync-progress')).toHaveCount(0);
+
+    // Back to the 1-Gram pool: its last sync shows at once, nothing is asked.
+    calls.length = 0;
+    denomination = 1_000_000_000n;
+    await page.getByTestId('pool-1000000000').click();
+    await expect(page.getByTestId('deposit-amount')).toContainText('1.2272');
+    await expect(page.getByTestId('anonymity-set')).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(calls).toEqual([]);
+
+    // A manual refresh: no denomination check again, and only the newest page of history from
+    // a regular node (the earlier history is known).
+    await page.getByTestId('refresh').click();
+    await expect(page.getByTestId('refresh')).toBeEnabled();
+    await expect(page.getByTestId('sync-progress')).toHaveCount(0);
+    expect(calls).not.toContain('getDenomination');
+    expect(calls.filter((c) => c.startsWith('tx'))).toEqual(['tx archival=false']);
+});

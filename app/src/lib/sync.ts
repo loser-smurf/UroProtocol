@@ -1,7 +1,15 @@
 // Pool sync (12.4, 12.5): the lists from the indexer or the full history, checked in WASM against
 // the pool's getters. Same rules as the CLI (spec §25): a snapshot is used only if it is current
 // and complete; otherwise, or on any error, the full history from toncenter.
-import { decimal, getter, hasIndexer, indexerSnapshot, poolTransactions } from './chain';
+import {
+    decimal,
+    forgetTransactions,
+    getter,
+    hasTransactions,
+    hasIndexer,
+    indexerSnapshot,
+    poolTransactions,
+} from './chain';
 import { MAX_DEPOSIT_GAS, type PoolChoice } from './config';
 import { prover } from './prover';
 import { stage, tracked } from './progress.svelte';
@@ -39,14 +47,21 @@ export interface PoolAddress {
     friendly: string;
 }
 
+// Checked once per tab: the pool address follows from its code and parameters, so the
+// denomination behind it cannot change.
+const pools = new Map<string, PoolAddress>();
+
 /** The canonical pool for a choice; its getters must agree with the parameters. */
 export async function canonicalPool(choice: PoolChoice): Promise<PoolAddress> {
+    const done = pools.get(choice.denomination);
+    if (done) return done;
     stage('pool');
     const pool = await prover.json<PoolAddress>('canonicalPool', [choice.denomination]);
     const den = decimal(await getter(pool.raw, 'getDenomination'));
     if (den !== choice.denomination) {
         throw new Error('the pool on chain does not match this client (not deployed, or other parameters)');
     }
+    pools.set(choice.denomination, pool);
     return pool;
 }
 
@@ -99,7 +114,17 @@ async function attempt(pool: PoolAddress, choice: PoolChoice, useIndexer: boolea
 
 /** Syncs the pool. `direct` skips the indexer (used to re-check a "spent" claim, IX3). */
 export async function syncPool(choice: PoolChoice, direct = false): Promise<Synced> {
-    return tracked(() => sync(choice, direct));
+    const s = await tracked(() => sync(choice, direct));
+    last.set(choice.denomination, { synced: s, at: Date.now() });
+    return s;
+}
+
+// The last checked sync of each pool in this tab (memory only), shown at once when the user
+// comes back to a pool while a fresh sync runs. Anything that sends or proves syncs again.
+const last = new Map<string, { synced: Synced; at: number }>();
+
+export function lastSync(choice: PoolChoice): { synced: Synced; at: number } | null {
+    return last.get(choice.denomination) ?? null;
 }
 
 async function sync(choice: PoolChoice, direct: boolean): Promise<Synced> {
@@ -112,17 +137,24 @@ async function sync(choice: PoolChoice, direct: boolean): Promise<Synced> {
             indexerProblem = e instanceof Error ? e.message : String(e);
         }
     }
-    let last: unknown = null;
+    let failure: unknown = null;
+    // Only a merged history gets a second try in full; a network error is reported as is.
+    let merged = hasTransactions(pool.raw);
     for (let i = 0; i < 3; i++) {
         try {
             return { ...(await attempt(pool, choice, false)), indexerProblem };
         } catch (e) {
-            last = e;
-            // A deposit landed between the history and the getters: fetch again.
-            if (!(e instanceof Error && /behind the pool/.test(e.message))) break;
+            failure = e;
+            // Never keep a history that did not check: the next try fetches it whole.
+            forgetTransactions(pool.raw);
+            // A deposit landed between the history and the getters: fetch again. Any other
+            // failure gets one more try with the whole history (the merged one may be bad).
+            if (e instanceof Error && /behind the pool/.test(e.message)) continue;
+            if (!merged) break;
+            merged = false;
         }
     }
-    throw last instanceof Error ? last : new Error(String(last));
+    throw failure instanceof Error ? failure : new Error(String(failure));
 }
 
 export interface NoteStatus {

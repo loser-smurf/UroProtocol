@@ -65,10 +65,27 @@ interface TxJson {
     transaction_id: { lt: string; hash: string };
 }
 
-async function transactionsFrom(pool: string, archival: boolean): Promise<TxJson[]> {
+// Transactions already fetched in this tab, per pool (memory only, gone on reload). A re-sync
+// fetches only the pages down to the newest one known. It is public chain data, and WASM checks
+// the merged list against the pool's root like any other: a bad merge fails closed (see sync.ts).
+const known = new Map<string, TxJson[]>();
+
+/** Whether a re-sync of this pool would merge onto transactions already fetched. */
+export function hasTransactions(pool: string): boolean {
+    return known.has(pool);
+}
+
+/** Forgets the transactions of a pool, so the next sync fetches its whole history again. */
+export function forgetTransactions(pool: string) {
+    known.delete(pool);
+}
+
+async function transactionsFrom(pool: string, archival: boolean, have: TxJson[] = []): Promise<TxJson[]> {
     const PAGE = 50;
     const all: TxJson[] = [];
     const seen = new Set<string>();
+    const old = new Set(have.map((t) => `${t.transaction_id.lt}:${t.transaction_id.hash}`));
+    let reached = false;
     let cursor: { lt: string; hash: string } | null = null;
     for (;;) {
         const q: Record<string, string> = { address: pool, limit: String(PAGE), archival: String(archival) };
@@ -80,6 +97,10 @@ async function transactionsFrom(pool: string, archival: boolean): Promise<TxJson
         if (!Array.isArray(page)) throw new Error('toncenter: transactions are not a list');
         let fresh = 0;
         for (const t of page) {
+            if (old.has(`${t.transaction_id.lt}:${t.transaction_id.hash}`)) {
+                reached = true; // newest first: everything after this is known
+                break;
+            }
             if (seen.has(t.transaction_id.lt)) continue; // the page starts at the cursor
             seen.add(t.transaction_id.lt);
             all.push(t);
@@ -87,6 +108,7 @@ async function transactionsFrom(pool: string, archival: boolean): Promise<TxJson
         }
         syncProgress.page++;
         const last = page[page.length - 1];
+        if (reached) return [...all, ...have];
         if (fresh === 0 || page.length < PAGE || !last) break;
         cursor = { lt: last.transaction_id.lt, hash: last.transaction_id.hash };
     }
@@ -95,15 +117,21 @@ async function transactionsFrom(pool: string, archival: boolean): Promise<TxJson
 
 /** Every transaction of the pool as a JSON array (any order; WASM sorts and checks). */
 export async function poolTransactions(pool: string): Promise<string> {
+    const fetched = known.has(pool);
+    const have = known.get(pool) ?? [];
+    let all: TxJson[];
     try {
-        return JSON.stringify(await transactionsFrom(pool, true));
+        // With a known history only the newest pages are needed: a regular node has them.
+        all = await transactionsFrom(pool, !fetched, have);
     } catch (e) {
         // Archival nodes are often busy on testnet (code 5xx); a regular node keeps only
         // recent history, and the leaf-order and root checks then fail instead of guessing.
-        if (e instanceof Error && /code 5\d\d|getTransactions timed out/.test(e.message))
-            return JSON.stringify(await transactionsFrom(pool, false));
-        throw e;
+        if (!fetched && e instanceof Error && /code 5\d\d|getTransactions timed out/.test(e.message))
+            all = await transactionsFrom(pool, false);
+        else throw e;
     }
+    known.set(pool, all);
+    return JSON.stringify(all);
 }
 
 /** A get-method returning one integer, as `0x…` hex. */
