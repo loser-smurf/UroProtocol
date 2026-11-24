@@ -515,9 +515,8 @@ test('Deposit on a phone: 3-column amounts, note card on the first screen, stick
                 for (const p of pools) if (p.height < 42 || p.height > 48) out.push(`amount ${p.height}px high`);
                 for (const b of document.querySelectorAll('.pools button'))
                     if (b.scrollWidth > b.clientWidth) out.push(`"${b.textContent}" cut`);
-                if (document.querySelector('.status')!.getBoundingClientRect().height > 0)
-                    out.push('network chip shown');
-                if (r('.deposit h2').width > 1) out.push('card title shown');
+                if (r('[data-testid="net-chip"]').height > 0) out.push('network chip shown');
+                if (document.querySelector('.deposit h2, .withdraw h2')) out.push('card title shown');
                 if (r('[data-testid="note-card"]').top > window.innerHeight)
                     out.push('note card below the first screen');
                 const go = r('.go');
@@ -550,6 +549,16 @@ test('Deposit on a phone: 3-column amounts, note card on the first screen, stick
     await page.getByTestId('confirm-saved').check();
     await expect(page.getByTestId('note-saved-ok')).toHaveText('✓ Нота сохранена');
     await expect(page.getByTestId('deposit-hint')).not.toHaveText('Сначала сохраните ноту');
+    // Copy also saves: the button says so for 2 s, with a word about the clipboard.
+    await page.getByTestId('tab-withdraw').click();
+    await page.getByTestId('tab-deposit').click();
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.getByTestId('copy-note').click();
+    await expect(page.getByTestId('copy-note')).toHaveText('✓ Скопировано');
+    await expect(page.getByTestId('confirm-saved')).toBeChecked();
+    await expect(page.getByTestId('copy-warning')).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^tonpool-v1-testnet-/);
+    await expect(page.getByTestId('copy-note')).toHaveText('Копировать', { timeout: 4000 });
 });
 
 test('every English key has a Russian translation and the other way round', async () => {

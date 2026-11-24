@@ -588,7 +588,6 @@
 {/snippet}
 
 <section class="card withdraw">
-    <h2 class="title">{t('withdraw.title')}</h2>
 
     {#if !sent}
         <!-- Step 1: the note. -->
@@ -914,13 +913,6 @@
 <style>
     .withdraw {
         text-align: left;
-    }
-    .title {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
     }
     .step {
         display: flex;

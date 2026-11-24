@@ -151,6 +151,26 @@
         saved = true;
     }
 
+    // Copy (owner's decision 2026-11-24, after the risk was explained): only on a click; the page
+    // then says the clipboard can be read by other apps and synced between devices (FE19).
+    let noteCopied = $state(false);
+    let copiedOnce = $state(false);
+    let copyFailed = $state(false);
+    async function copyNote() {
+        const n = await ensureNote();
+        if (!n) return;
+        copyFailed = false;
+        try {
+            await navigator.clipboard.writeText(n.note);
+            noteCopied = true;
+            copiedOnce = true;
+            saved = true;
+            setTimeout(() => (noteCopied = false), 2000);
+        } catch {
+            copyFailed = true;
+        }
+    }
+
     async function download() {
         const n = await ensureNote();
         if (n) saveFile(n);
@@ -254,13 +274,13 @@
         body = '';
         saved = false;
         downloaded = false;
+        copiedOnce = false;
         sendError = '';
         sendErrorRaw = '';
     }
 </script>
 
 <section class="card deposit">
-    <h2 class="title">{t('deposit.title')}</h2>
 
     {#if !sent}
         <div class="segmented pools" role="group" aria-label={t('deposit.pool')}>
@@ -341,7 +361,12 @@
                         disabled={preparing || sending}
                         data-testid="download-note">{downloaded ? t('dep.downloadAgain') : t('dep.download')}</button
                     >
+                    <button class="soft" onclick={copyNote} disabled={preparing || sending} data-testid="copy-note"
+                        >{noteCopied ? `✓ ${t('dep.copied')}` : t('dep.copy')}</button
+                    >
                 </div>
+                {#if copyFailed}<p class="error small">{t('dep.copyFailed')}</p>{/if}
+                {#if copiedOnce}<p class="muted small" data-testid="copy-warning">{t('dep.copyWarn')}</p>{/if}
                 <label class="check">
                     <input
                         type="checkbox"
@@ -455,16 +480,13 @@
 </section>
 
 <style>
-    /* One centred column; the boxes inside read left-aligned. */
+    /* One column as wide as the card allows, read left to right. */
     .deposit {
-        text-align: center;
-    }
-    .deposit :global(.row) {
-        justify-content: center;
+        padding: 24px;
+        text-align: left;
     }
     .pools {
-        margin: 0 auto 0.9rem;
-        max-width: 34rem;
+        margin: 0 0 12px;
     }
     .pools button {
         min-height: 46px;
@@ -483,8 +505,7 @@
         display: flex;
         gap: 10px;
         align-items: flex-start;
-        max-width: 34rem;
-        margin: 0.6rem auto;
+        margin: 12px 0 0;
         padding: 12px 14px;
         border-radius: 12px;
         text-align: left;
@@ -523,8 +544,7 @@
         justify-content: space-between;
         align-items: baseline;
         gap: 12px;
-        max-width: 34rem;
-        margin: 1rem auto 0.2rem;
+        margin: 16px 0 2px;
         font-size: 1.05rem;
     }
     .cost strong {
@@ -532,18 +552,14 @@
         font-size: 1.15rem;
     }
     .cost-note {
-        max-width: 34rem;
-        margin: 0 auto;
+        margin: 0;
         font-size: 0.8125rem;
-        text-align: left;
     }
     .small {
         font-size: 0.85rem;
     }
     .more {
-        max-width: 34rem;
-        margin: 0.4rem auto 1rem;
-        text-align: left;
+        margin: 6px 0 0;
     }
     .more summary {
         cursor: pointer;
@@ -564,8 +580,7 @@
     }
     /* Same width, radius and padding as the privacy block; a light accent border. */
     .note-card {
-        max-width: 34rem;
-        margin: 16px auto;
+        margin: 16px 0;
         padding: 12px 14px;
         border: 1.5px solid color-mix(in srgb, var(--accent) 40%, transparent);
         border-radius: 12px;
@@ -610,9 +625,16 @@
         font-weight: 650;
     }
     .go {
-        max-width: 34rem;
-        margin: 16px auto 0;
+        margin: 16px 0 0;
         text-align: center;
+    }
+    button.soft {
+        border-color: transparent;
+        background: var(--accent-soft);
+        color: var(--accent-ink);
+    }
+    button.soft:hover:not(:disabled) {
+        background: #e4d8fd;
     }
     .deposit-button {
         width: 100%;
@@ -683,19 +705,10 @@
     .dev dd {
         word-break: break-all;
     }
-    /* Phone: no card title (the switch above names it), a 3-column amount grid, everything
-       that runs over one line left-aligned, a tighter rhythm and a sticky Deposit button. */
+    /* Phone: a 3-column amount grid, a tighter card and a sticky Deposit button. */
     @media (max-width: 479px) {
         .deposit {
             padding: 16px;
-            text-align: left;
-        }
-        .title {
-            position: absolute;
-            width: 1px;
-            height: 1px;
-            overflow: hidden;
-            clip-path: inset(50%);
         }
         .pools {
             display: grid;
@@ -708,19 +721,6 @@
             padding: 0 4px;
             font-size: 0.9375rem;
             letter-spacing: 0;
-        }
-        .privacy,
-        .cost {
-            margin: 12px 0 0;
-        }
-        .cost-note {
-            margin: 2px 0 0;
-        }
-        .more {
-            margin: 6px 0 12px;
-        }
-        .note-card {
-            margin: 16px 0;
         }
         .go {
             position: sticky;

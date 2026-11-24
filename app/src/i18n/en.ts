@@ -2,7 +2,6 @@
 // Placeholders: {name}. The coin's name comes from COIN.
 
 export const en = {
-    'app.testnet': 'testnet',
     'app.insecure':
         'TESTNET ONLY. The proving key comes from an INSECURE test setup: anyone can forge proofs for this pool. Never deposit real value.',
     'app.footer':
@@ -26,6 +25,11 @@ export const en = {
     'dep.download': 'Download the note',
     'dep.downloadAgain': 'Download the note again',
     'dep.savedCheck': 'I saved the note',
+    'dep.copy': 'Copy',
+    'dep.copied': 'Copied',
+    'dep.copyFailed': 'Could not copy: download the note instead.',
+    'dep.copyWarn':
+        'The note is in the clipboard: other apps can read it and it may be synced to your other devices. Paste it somewhere safe, then copy something else over it.',
     'dep.savedOk': 'Note saved',
     'dep.alsoInBrowser': 'Also kept in this browser (encrypted).',
     'dep.saveFirst': 'Save the note first',

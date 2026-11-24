@@ -35,15 +35,13 @@
         {/each}
     </nav>
     <div class="actions">
+        <span class="net" data-testid="net-chip"><i></i>Testnet</span>
         <LangSwitch />
         <WalletBar />
     </div>
 </header>
 
 <main class="shell narrow">
-    <div class="status">
-        <span class="testnet"><i></i>TON {t('app.testnet')}</span>
-    </div>
     {#if devMode.on}
         <p class="warn" data-testid="insecure">{t('app.insecure')}</p>
     {:else}
@@ -125,26 +123,23 @@
         min-width: 0;
         margin-left: auto;
     }
-    .status {
-        display: flex;
-        justify-content: flex-end;
-        margin-bottom: 0.5rem;
-    }
-    .testnet {
+    /* The network, in the header on wider screens (the banner says it on phones). */
+    .net {
         display: inline-flex;
+        flex-shrink: 0;
         align-items: center;
-        gap: 8px;
-        padding: 6px 11px;
+        gap: 6px;
+        padding: 4px 10px;
         border: 1px solid var(--line);
-        border-radius: 8px;
+        border-radius: 999px;
         background: var(--card);
         color: #493675;
+        font-size: 0.8rem;
         font-weight: 650;
-        font-size: 0.9rem;
     }
-    .testnet i {
-        width: 8px;
-        height: 8px;
+    .net i {
+        width: 7px;
+        height: 7px;
         border-radius: 50%;
         background: #7454cf;
     }
@@ -172,9 +167,6 @@
     }
     /* Phone: the yellow banner already says testnet; the network chip stays on wider screens. */
     @media (max-width: 479px) {
-        .status {
-            display: none;
-        }
         .banner {
             justify-content: flex-start;
             gap: 6px;
@@ -198,6 +190,10 @@
         }
     }
     @media (max-width: 719px) {
+        /* Up to tablets the header has no room for it; the yellow banner says testnet. */
+        .net {
+            display: none;
+        }
         .header {
             gap: 0 8px;
         }
