@@ -139,9 +139,11 @@ const STORAGE_SHARE_DEPOSITS = 100
 // config. Measured in tests/pool_gas.test.tolk.
 
 /// One insertion step (hash `levelsPerStep` levels, save, send on); worst measured 449 414
-/// at 4 levels.
-const INSERT_STEP_GAS = 500000
-/// Most levels per step whose gas stays under `INSERT_STEP_GAS` (5 levels exceed it).
+/// at 4 levels. The bound keeps 30 % headroom for a TVM repricing: the pool has no admin, so a
+/// bound below the real cost would stall every deposit for good. Unused gas is refunded, so the
+/// headroom costs the depositor nothing (threat model DV6).
+const INSERT_STEP_GAS = 650000
+/// Most levels per step: 4 levels stay 30 % under `INSERT_STEP_GAS`, 5 would not.
 const MAX_LEVELS_PER_STEP = 4
 /// `ContinueInsert` the pool sends itself: opcode + address, one cell.
 const CONTINUE_FWD_BITS = 300

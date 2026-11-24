@@ -243,11 +243,19 @@ pub fn withdraw(
     let note_text = env.to_note_string().map_err(|e| CliError::new(e.to_string()))?;
     let key = prover::load_proving_key(PROVING_KEY).map_err(|e| CliError::new(e.0))?;
     let rcp = to_raw(&recipient);
+    // The value to attach, and the base of the relayer fee (spec §18, §30).
+    let min = match chain.get_method(&info.address, "getWithdrawMinValue", &[])?.as_slice() {
+        [n] => n.as_u128()?,
+        _ => return Err(CliError::new("getWithdrawMinValue returned an unexpected stack")),
+    };
+    if min == 0 || min > crate::pool::MAX_WITHDRAW_MIN {
+        return Err(CliError::new("the pool's withdraw minimum is outside the expected range"));
+    }
     // Through a relayer: its terms first, checked against this pool (RL2, RL10).
     let terms = match relayer {
         Some(url) => {
             let t = crate::relayer_client::terms(url)?;
-            crate::relayer_client::accept_terms(&t, &info.address, info.denomination)?;
+            crate::relayer_client::accept_terms(&t, &info.address, info.denomination, min)?;
             Some((url, t))
         }
         None => None,
@@ -261,10 +269,6 @@ pub fn withdraw(
         return Err(CliError::new("internal: the proof is not for the synced tree"));
     }
     let boc = out.body_boc;
-    let min = match chain.get_method(&info.address, "getWithdrawMinValue", &[])?.as_slice() {
-        [n] => n.as_u128()?,
-        _ => return Err(CliError::new("getWithdrawMinValue returned an unexpected stack")),
-    };
 
     let mut warnings = Vec::new();
     if terms.is_none() {

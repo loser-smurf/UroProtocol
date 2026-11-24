@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use ark_bls12_381::Fr;
 use cli::chain::{Chain, Toncenter};
-use cli::pool::{DENOMINATIONS, canonical_address, parse_denomination, relayer_fee};
+use cli::pool::{DENOMINATIONS, canonical_address, parse_denomination};
 use common::field::to_be_bytes;
 use common::note::TonAddress;
 use common::ton_address::parse_address;
@@ -63,24 +63,9 @@ const SENT_MARKER: &str = "message accepted by the network";
 /// The script waits for TON Center's trace, which is sometimes not indexed in time: a failed
 /// exit still means "sent" if the network had already taken the message. "sending" is printed
 /// before the send and proves nothing (a send that then fails must not count, or the note is
-/// locked for an hour and the user told it was sent).
+/// locked for `RETRY_AFTER` and the user told it was sent).
 fn sent_by_script(success: bool, stdout: &str) -> Result<(), String> {
     if success || stdout.lines().any(|l| l.trim() == SENT_MARKER) { Ok(()) } else { Err("acton script failed".into()) }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_marker_after_the_send_counts() {
-        assert!(sent_by_script(true, "").is_ok());
-        assert!(sent_by_script(false, "sending 1 nanoton from a to b\nmessage accepted by the network\n").is_ok());
-        // Got as far as "sending", then failed: not sent.
-        assert!(sent_by_script(false, "wallet balance 1\nsending 1 nanoton from a to b\nerror\n").is_err());
-        // The marker inside another line does not count.
-        assert!(sent_by_script(false, "x message accepted by the network x").is_err());
-    }
 }
 
 /// Sends through Acton from the repository root (the script accepts only a canonical pool and
@@ -137,7 +122,7 @@ fn main() -> ExitCode {
     let relayer = Arc::new(Relayer::new(
         pool,
         address,
-        relayer_fee(denomination),
+        denomination,
         key,
         Box::new(Live { chain, pool }),
         Box::new(ActonSender { denomination }),
@@ -162,5 +147,20 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_marker_after_the_send_counts() {
+        assert!(sent_by_script(true, "").is_ok());
+        assert!(sent_by_script(false, "sending 1 nanoton from a to b\nmessage accepted by the network\n").is_ok());
+        // Got as far as "sending", then failed: not sent.
+        assert!(sent_by_script(false, "wallet balance 1\nsending 1 nanoton from a to b\nerror\n").is_err());
+        // The marker inside another line does not count.
+        assert!(sent_by_script(false, "x message accepted by the network x").is_err());
     }
 }

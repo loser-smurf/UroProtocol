@@ -759,16 +759,34 @@ fn relayer_terms_are_parsed_strictly() {
 
 #[test]
 fn only_the_pools_relayer_fee_is_accepted() {
-    // spec §30: 0.3 %, at least 0.05 TON; anything else (more or less) is refused.
+    // spec §30: 0.3 %, at least the withdraw minimum + 15 % rounded up to 0.01 TON; anything
+    // else (more or less) is refused.
     use cli::relayer_client::{RelayerTerms, accept_terms};
+    const TODAY: u128 = 43_146_672;
     let t = |pool: TonAddress, fee: u128| RelayerTerms { pool, relayer: addr(0xee), fee };
-    assert!(accept_terms(&t(pool(), 50_000_000), &pool(), DENOMINATION).is_ok());
+    assert!(accept_terms(&t(pool(), 50_000_000), &pool(), DENOMINATION, TODAY).is_ok());
     for fee in [50_000_001, 49_999_999, 0, DENOMINATION] {
-        assert!(accept_terms(&t(pool(), fee), &pool(), DENOMINATION).is_err(), "{fee}");
+        assert!(accept_terms(&t(pool(), fee), &pool(), DENOMINATION, TODAY).is_err(), "{fee}");
     }
-    assert!(accept_terms(&t(addr(0x01), 50_000_000), &pool(), DENOMINATION).is_err());
+    assert!(accept_terms(&t(addr(0x01), 50_000_000), &pool(), DENOMINATION, TODAY).is_err());
     // The 100 TON pool: exactly 0.3 TON.
     let big = cli::pool::canonical_address(100_000_000_000);
-    assert!(accept_terms(&t(big, 300_000_000), &big, 100_000_000_000).is_ok());
-    assert!(accept_terms(&t(big, 50_000_000), &big, 100_000_000_000).is_err());
+    assert!(accept_terms(&t(big, 300_000_000), &big, 100_000_000_000, TODAY).is_ok());
+    assert!(accept_terms(&t(big, 50_000_000), &big, 100_000_000_000, TODAY).is_err());
+}
+
+#[test]
+fn relayer_fee_follows_the_pools_minimum() {
+    use cli::relayer_client::{RelayerTerms, accept_terms};
+    let t = |fee: u128| RelayerTerms { pool: pool(), relayer: addr(0xee), fee };
+    // Gas 20 % dearer: the minimum is 0.0518 TON, the fee 0.06 TON; the old 0.05 is refused.
+    let dearer = 43_146_672 * 12 / 10;
+    assert!(accept_terms(&t(60_000_000), &pool(), DENOMINATION, dearer).is_ok());
+    assert!(accept_terms(&t(50_000_000), &pool(), DENOMINATION, dearer).is_err());
+    // A minimum the RPC server made up is refused whatever the relayer asks (RL12).
+    for bad in [0, cli::pool::MAX_WITHDRAW_MIN + 1, u128::MAX] {
+        for fee in [50_000_000, 230_000_000, DENOMINATION] {
+            assert!(accept_terms(&t(fee), &pool(), DENOMINATION, bad).is_err(), "{bad} {fee}");
+        }
+    }
 }

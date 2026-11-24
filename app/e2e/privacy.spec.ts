@@ -5,10 +5,10 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { cspViolations, expectClean, noteSecret, record, storageDump, watchCsp } from './guard';
 
-/** An empty canonical pool v2.1: 1 TON, deposit value 1.177201356 TON at today's prices, no deposits. */
+/** An empty canonical pool v2.1: 1 TON, deposit value 1.227201356 TON at today's prices, no deposits. */
 const GETTERS: Record<string, string> = {
     getDenomination: '0x3b9aca00',
-    getDepositValue: '0x462aaacc',
+    getDepositValue: '0x49259b4c',
     getNextIndex: '0x0',
     getRoot: '0x20d28a5b7104db7da640ad27394f71cb2731e524d3a316e45cdddd5d50beae74',
     getWithdrawMinValue: '0x2925db0',
@@ -86,7 +86,7 @@ test('deposit, check and withdraw screens talk only to allowed hosts and never l
     // 12.3: anonymity set, then the note must be saved before anything can be sent.
     await expect(page.getByTestId('anonymity-set')).toContainText('0');
     await expect(page.getByTestId('small-set')).toBeVisible();
-    await expect(page.getByTestId('deposit-amount')).toHaveText('1.177201356 TON');
+    await expect(page.getByTestId('deposit-amount')).toHaveText('1.227201356 TON');
     await expect(page.getByTestId('deposit')).toBeDisabled();
     await expect(page.getByTestId('confirm-saved')).toBeDisabled();
     await expect(page.getByTestId('deposit')).toBeDisabled();
@@ -102,7 +102,7 @@ test('deposit, check and withdraw screens talk only to allowed hosts and never l
     await expect(page.getByTestId('deposit')).toBeDisabled(); // no wallet connected
     await page.getByTestId('show-link').click();
     await expect(page.getByTestId('ton-link')).toContainText(
-        'ton://transfer/kQDtKOi4KrRlnEfGSxwRNU5h7KcQudH3EjXb9WCI_V0zeG4k?amount=1177201356&bin=',
+        'ton://transfer/kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl?amount=1227201356&bin=',
     );
 
     // 12.2: the wallets come from our own list; picking one only opens its bridge.

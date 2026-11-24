@@ -23,17 +23,37 @@ pub const LEVELS_PER_STEP: u8 = 4;
 /// (about 0.16 TON) and the relayer fee floor would eat most of it.
 pub const DENOMINATIONS: [u128; 4] = [1_000_000_000, 10_000_000_000, 50_000_000_000, 100_000_000_000];
 
-/// Lowest relayer fee: about the gas of a whole withdrawal at today's prices (0.043 TON, spec
-/// §18), so a relayer never pays a withdrawal out of its own pocket.
-pub const RELAYER_FEE_FLOOR: u128 = 50_000_000;
+/// Highest `getWithdrawMinValue` the clients and the relayer accept (0.2 TON, about 4.6 times
+/// today's 0.043 TON). The relayer fee follows that value, which comes from an RPC server: a
+/// lying server must not be able to raise the fee towards the whole denomination (RL12).
+pub const MAX_WITHDRAW_MIN: u128 = 200_000_000;
+
+/// The fee floor is rounded up to this step (0.01 TON), so small price moves do not change the
+/// fee and all withdrawals of one period pay the same.
+pub const RELAYER_FEE_STEP: u128 = 10_000_000;
+
+/// Lowest relayer fee at the network's current prices: the pool's withdraw minimum (the gas of
+/// a whole withdrawal, spec §18) plus 15 %, rounded up to [`RELAYER_FEE_STEP`]. 0.05 TON at
+/// today's prices; it rises with gas, so a relayer never relays at a loss (spec §30). `None`
+/// for a minimum of 0 or above [`MAX_WITHDRAW_MIN`].
+pub const fn relayer_fee_floor(withdraw_min: u128) -> Option<u128> {
+    if withdraw_min == 0 || withdraw_min > MAX_WITHDRAW_MIN {
+        return None;
+    }
+    Some((withdraw_min * 115).div_ceil(100 * RELAYER_FEE_STEP) * RELAYER_FEE_STEP)
+}
 
 /// The relayer fee of a pool (owner's decision, spec §30): 0.3 % of the denomination, at least
-/// [`RELAYER_FEE_FLOOR`], never more than the denomination. The same for every withdrawal of
-/// one pool, so it tells nothing about the user (RL10).
-pub const fn relayer_fee(denomination: u128) -> u128 {
+/// [`relayer_fee_floor`] of the pool's current `getWithdrawMinValue`, never more than the
+/// denomination. The same for every withdrawal of one pool at the same prices, so it tells
+/// nothing about the user (RL10). `None` if the minimum is out of range.
+pub const fn relayer_fee(denomination: u128, withdraw_min: u128) -> Option<u128> {
+    let Some(floor) = relayer_fee_floor(withdraw_min) else {
+        return None;
+    };
     let share = denomination / 1000 * 3 + denomination % 1000 * 3 / 1000;
-    let fee = if share > RELAYER_FEE_FLOOR { share } else { RELAYER_FEE_FLOOR };
-    if fee > denomination { denomination } else { fee }
+    let fee = if share > floor { share } else { floor };
+    Some(if fee > denomination { denomination } else { fee })
 }
 
 /// Denomination from the `TONPOOL_DENOMINATION` setting: nanoton, one of [`DENOMINATIONS`].
@@ -96,18 +116,56 @@ mod tests {
         assert_eq!(all.len(), DENOMINATIONS.len());
     }
 
+    /// `getWithdrawMinValue` of the canonical pool at the emulator's (and today's testnet) prices.
+    const MIN_TODAY: u128 = 43_146_672;
+
     #[test]
     fn relayer_fee_is_three_per_mille_with_a_floor() {
         let ton = 1_000_000_000u128;
-        assert_eq!(relayer_fee(ton), RELAYER_FEE_FLOOR); // 1 TON: 0.003 < 0.05
-        assert_eq!(relayer_fee(10 * ton), RELAYER_FEE_FLOOR); // 10 TON: 0.03 < 0.05
-        assert_eq!(relayer_fee(50 * ton), 150_000_000); // 50 TON: 0.3 %
-        assert_eq!(relayer_fee(100 * ton), 300_000_000); // 100 TON: 0.3 %
-        assert_eq!(relayer_fee(20 * ton), 60_000_000); // above the floor: exactly 0.3 %
-        assert_eq!(relayer_fee(10_000_000), 10_000_000); // never more than the denomination
+        let fee = |d| relayer_fee(d, MIN_TODAY).unwrap();
+        assert_eq!(fee(ton), 50_000_000); // 1 TON: 0.003 < floor 0.05
+        assert_eq!(fee(10 * ton), 50_000_000); // 10 TON: 0.03 < 0.05
+        assert_eq!(fee(50 * ton), 150_000_000); // 50 TON: 0.3 %
+        assert_eq!(fee(100 * ton), 300_000_000); // 100 TON: 0.3 %
+        assert_eq!(fee(20 * ton), 60_000_000); // above the floor: exactly 0.3 %
+        assert_eq!(fee(10_000_000), 10_000_000); // never more than the denomination
         for d in DENOMINATIONS {
-            assert!(relayer_fee(d) <= d);
+            for min in [1, MIN_TODAY, MAX_WITHDRAW_MIN] {
+                assert!(relayer_fee(d, min).unwrap() <= d);
+            }
         }
+    }
+
+    #[test]
+    fn relayer_fee_floor_follows_gas_prices() {
+        // Today: 0.0431 TON + 15 % = 0.0496, rounded up to 0.05 TON.
+        assert_eq!(relayer_fee_floor(MIN_TODAY), Some(50_000_000));
+        // Every floor covers the withdrawal with at least 15 % and is a whole 0.01 TON.
+        for min in [1, 9_999_999, 43_478_260, 43_478_261, MIN_TODAY * 12 / 10, MIN_TODAY * 3, MAX_WITHDRAW_MIN] {
+            let f = relayer_fee_floor(min).unwrap();
+            assert!(f * 100 >= min * 115, "{min}");
+            assert!(f * 100 < min * 115 + 100 * RELAYER_FEE_STEP, "{min}");
+            assert_eq!(f % RELAYER_FEE_STEP, 0, "{min}");
+        }
+        // Boundary of the rounding: 0.05 TON covers a minimum up to 43 478 260.
+        assert_eq!(relayer_fee_floor(43_478_260), Some(50_000_000));
+        assert_eq!(relayer_fee_floor(43_478_261), Some(60_000_000));
+        // Gas 20 % dearer: the floor moves to 0.06 TON, a 1 TON pool's fee with it.
+        assert_eq!(relayer_fee(1_000_000_000, MIN_TODAY * 12 / 10), Some(60_000_000));
+        // 3 times the prices (minimum 0.0683 TON in spec §18, about 0.129 here): 0.15 TON.
+        assert_eq!(relayer_fee_floor(MIN_TODAY * 3), Some(150_000_000));
+        // The 0.3 % share of 100 TON stays above the floor until the minimum passes 0.26 TON.
+        assert_eq!(relayer_fee(100_000_000_000, MAX_WITHDRAW_MIN), Some(300_000_000));
+    }
+
+    #[test]
+    fn relayer_fee_refuses_a_minimum_out_of_range() {
+        // An RPC server reporting an absurd minimum cannot inflate the fee (RL12).
+        for bad in [0, MAX_WITHDRAW_MIN + 1, u128::MAX / 200, u128::MAX] {
+            assert_eq!(relayer_fee_floor(bad), None, "{bad}");
+            assert_eq!(relayer_fee(1_000_000_000, bad), None, "{bad}");
+        }
+        assert_eq!(relayer_fee_floor(MAX_WITHDRAW_MIN), Some(230_000_000));
     }
 
     #[test]

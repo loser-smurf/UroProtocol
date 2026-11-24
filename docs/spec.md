@@ -653,13 +653,13 @@ Checked on testnet (2026-11-23): the indexer built a snapshot of the real pool (
 
 ## 28. Relayer (step 13, 2026-11-23)
 
-**Decisions (owner):** send through Acton (no key in the relayer); check what the pool will check, before sending; one fixed fee of 0.05 TON; the web client's relayers are fixed at build time, the CLI takes any by hand. Threat model RL1–RL11, questions 62–63.
+**Decisions (owner):** send through Acton (no key in the relayer); check what the pool will check, before sending; one fixed fee of 0.05 TON (since v2.1 the fee follows gas prices, §30); the web client's relayers are fixed at build time, the CLI takes any by hand. Threat model RL1–RL11, questions 62–63.
 
 **`tonpool-relayer`** (`crates/relayer`, axum + tokio, no new crates; listens on `127.0.0.1:8788`):
 
-- `GET /v1/info` → `{ network: "testnet", pool, relayer, relayerFriendly, fee: "50000000" }`.
+- `GET /v1/info` → `{ network: "testnet", pool, relayer, relayerFriendly, fee: "50000000" }`. Since v2.1 `fee` is `relayer_fee` at the pool's current `getWithdrawMinValue` (§30), read at most every 30 s for this endpoint; `503` if the minimum cannot be read or is out of range.
 - `POST /v1/withdraw` with `{ "body": "<base64 BOC>" }`, at most 4 KiB → `202 {status: "sent"}`, or `400` (malformed, wrong relayer or fee, the proof does not verify), `409` (unknown root, spent or in-flight nullifier), `503` (busy or the chain cannot be asked), `502` (sending failed). Error answers carry no request data. CORS `*` (no cookies, no credentials).
-- **Checks, in order** (`Relayer::check`): base64, BOC, the strict body parser `common::messages::parse_withdraw` (opcode, three points of exactly 48/96/48 bytes, canonical root and nullifier hash, the ext cell, no trailing data, workchains 0/−1); `relayer` = its own address and `fee` = its fee; `prover::verify_withdraw` (compressed points with subgroup checks, Groth16 with the pinned key, public inputs `[root, nullifierHash, extDataHash(testnet, pool, recipient, relayer, fee)]`); `isKnownRoot`; the nullifier account (computed locally) is not yet created. Then one in-flight withdrawal per nullifier hash for an hour (proofs are malleable, so never per proof bytes), and one send at a time. The exact checked cell is what is sent, with `getWithdrawMinValue`.
+- **Checks, in order** (`Relayer::check`): base64, BOC, the strict body parser `common::messages::parse_withdraw` (opcode, three points of exactly 48/96/48 bytes, canonical root and nullifier hash, the ext cell, no trailing data, workchains 0/−1); `relayer` = its own address; `prover::verify_withdraw` (compressed points with subgroup checks, Groth16 with the pinned key, public inputs `[root, nullifierHash, extDataHash(testnet, pool, recipient, relayer, fee)]`); `fee` = the fee at a fresh `getWithdrawMinValue` (409 otherwise: prices moved, the client fetches the terms again); `isKnownRoot`; the nullifier account (computed locally) is not yet created. Then one send per nullifier hash per 10 minutes (`RETRY_AFTER`; proofs are malleable, so never per proof bytes), and one send at a time. After 10 minutes the same note is sent again only if every check passes again, including "the nullifier account does not exist": the pool refused the first message (for example the minimum rose before it arrived), so the user is not locked out (RL13). A send the network did not take frees the note at once. The exact checked cell is what is sent, with the `getWithdrawMinValue` read for the fee check.
 - **Sending:** `acton script scripts/send_to_pool.tolk --net testnet <min> <hex>` from the repository root (wallet `deployer-v5`; `RELAYER_ADDRESS` must be its address). The script now refuses when the wallet's balance is below the amount plus 0.05 TON: a wallet without funds accepts the external message and sends nothing, which looked like a send (seen on 2026-11-23).
 - **No logs:** nothing is written per request; CI checks that the HTTP stack has no logging crate. **Onion:** run it as a Tor hidden service (`HiddenServiceDir …` / `HiddenServicePort 80 127.0.0.1:8788` in `torrc`); the CLI and the web build accept `http://….onion` relayer URLs (the CLI through `torsocks`).
 
@@ -698,7 +698,7 @@ Owner's request: a deposit should carry `1 TON + gas`, with the gas computed up 
 ```
 steps = ceil(depth / levelsPerStep)
 depositValue = denomination
-             + steps × gasFee(INSERT_STEP_GAS)                        // bound of one step, 500 000 gas
+             + steps × gasFee(INSERT_STEP_GAS)                        // bound of one step, 650 000 gas
              + (steps − 1) × forwardFee(ContinueInsert)               // the pool's messages to itself
              + forwardFee(deposit log) + forwardFee(refund)
              + DEPOSIT_STORAGE_SHARE                                  // 0.01 TON
@@ -707,7 +707,7 @@ depositValue = denomination
 - `getDepositValue()` returns it. Clients read it right before sending and attach exactly that amount.
 - A `Deposit` is accepted only if its value **equals** `depositValue()` at execution. If prices changed in between, the deposit is refused and bounced, never kept or partly refunded (invariant 5).
 - The value depends only on the parameters and the network's prices, never on the pool's state, so every depositor attaches the same amount at the same time (anonymity rule "fixed shape").
-- With today's prices at depth 20 it is about 1.16 TON for a 1 TON pool; what the insertion does not spend (about 0.02 TON) comes back as in §26.
+- With today's prices at depth 20 it is about 1.227 TON for a 1 TON pool; what the insertion does not spend (about 0.074 TON) comes back as in §26.
 
 **Storage share with a cap.** The pool keeps `DEPOSIT_STORAGE_SHARE` only for leaves `< STORAGE_SHARE_DEPOSITS` (100). That is 1 TON in total, about 100 years of the pool's storage (§10). For later leaves the share is refunded with the rest. The amount sent stays the same: only the refund differs, and the leaf index is public anyway.
 
@@ -716,24 +716,25 @@ depositValue = denomination
 **Price changes.**
 
 - _Before a deposit:_ the value follows the prices automatically, so no admin and no stalls are needed (questions 34, 35).
-- _During an insertion:_ the steps already carry the bound of 500 000 gas each, while the measured worst step is 449 414 (10 % headroom). A larger rise in the middle of one insertion stalls it. Anyone can finish it with `ContinueInsert` (§9), and the refund still goes to whoever pays.
+- _During an insertion:_ the steps already carry the bound of 650 000 gas each, while the measured worst step is 449 414. A larger price rise in the middle of one insertion stalls it. Anyone can finish it with `ContinueInsert` (§9), and the refund still goes to whoever pays.
+- _TVM repricing:_ if an upgrade makes the insertion itself cost more gas than `INSERT_STEP_GAS`, every deposit stalls for good: the pool has no admin. The bound therefore keeps 30 % headroom over the measured worst step (`pool_gas` test: `worstStep × 1.3 < INSERT_STEP_GAS`). It was 500 000 (10 %) before 2026-11-24. The headroom costs the depositor nothing, because unused gas is refunded: the deposit value rose by 0.05 TON and the refund by the same amount (DV6).
 
 **Who can take the storage reserve.** Nobody. Only the network takes storage rent from the balance. No message moves the reserve (invariant 6).
 
-**Levels per step are at most 4.** `Init` refuses `levelsPerStep > 4`, because one step of 5 levels exceeds `INSERT_STEP_GAS` and every deposit would stall. A test found this (DV6).
+**Levels per step are at most 4.** `Init` refuses `levelsPerStep > 4`. A test found that one step of 5 levels exceeded the old bound of 500 000 gas, so every deposit would stall; with 650 000 it would leave too little headroom (DV6).
 
 **Pools.** There are four canonical pools: **1, 10, 50 and 100 TON** (owner's choice). Each is its own anonymity set, and its address is `hash(code, denomination, 20, 30, 4, null)`. Clients accept only these four (`poolsync::pool::DENOMINATIONS`). A 0.1 TON pool was dropped: the deposit gas (~0.18 TON) and the relayer fee floor would eat most of it.
 
 | Pool    | Address (testnet, not deployed yet)                | Deposit now (emulator = testnet prices) | Relayer fee |
 | ------- | -------------------------------------------------- | --------------------------------------- | ----------- |
-| 1 TON   | `kQDtKOi4KrRlnEfGSxwRNU5h7KcQudH3EjXb9WCI_V0zeG4k` | 1.177 TON                               | 0.05 TON    |
-| 10 TON  | `kQA1ZqieSO3Cp_46AfmrY0qzX-bu-3JxBtUWzJ1FVrMdUjrt` | 10.177 TON                              | 0.05 TON    |
-| 50 TON  | `kQAeHL-0ivpI5wgIzR1dx_WXXjrlWTtWDRlDyuNQ7tjmarMx` | 50.177 TON                              | 0.15 TON    |
-| 100 TON | `kQCRP0MPpFYBybMR2QehuDURZ6KATMXGi5irhWfO5O-ra92X` | 100.177 TON                             | 0.30 TON    |
+| 1 TON   | `kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl` | 1.227 TON                               | 0.05 TON    |
+| 10 TON  | `kQAgYv3jJ5u2cpnsG8pJUtfsREceU4FDYn4nWvP0NAqmv9J3` | 10.227 TON                              | 0.05 TON    |
+| 50 TON  | `kQDdwdpGzDYUTShz4d0N6NkR-EQk50hvg383piENKl9TxIOo` | 50.227 TON                              | 0.15 TON    |
+| 100 TON | `kQDTYF2GwJW2kWo7SIFukubWAF3CRdEs3r-OIHpfmTkhhciL` | 100.227 TON                             | 0.30 TON    |
 
-At depth 20 the deposit value is `denomination + 0.177201356 TON`. The insertion spends about 0.1436 TON, and about 0.0236 TON comes back.
+At depth 20 the deposit value is `denomination + 0.227201356 TON`. The insertion spends about 0.1436 TON, and about 0.0736 TON comes back. The relayer fees in the table are at today's prices.
 
-**Relayer fee** (owner's decision): `relayer_fee(d) = min(d, max(0.3 % of d, 0.05 TON))`. The 0.05 TON floor covers the gas of a whole withdrawal (0.043 TON, §18), so a relayer never relays at a loss. The fee is the same for every withdrawal of one pool. The CLI and the web client accept a relayer only if it asks **exactly** this fee; a relayer asking more is refused, never shown to the user. The contract is unchanged here: the fee is bound by the proof and limited by `fee ≤ denomination`.
+**Relayer fee** (owner's decision): `relayer_fee(d, min) = min(d, max(0.3 % of d, floor(min)))`, where `min` is the pool's current `getWithdrawMinValue` (the gas of a whole withdrawal, §18) and `floor(min) = min × 1.15` rounded up to a whole 0.01 TON. At today's prices `min` is 0.0431 TON and the floor 0.05 TON. The floor follows gas prices, so a relayer never relays at a loss (until 2026-11-24 it was a fixed 0.05 TON, which a 15 % rise would have put below the cost). The rounding keeps the fee the same for small price moves, so every withdrawal of one pool in one price period pays the same fee. A minimum of 0 or above `MAX_WITHDRAW_MIN` (0.2 TON, about 4.6 × today) is refused by the clients and by the relayer (RL12): the minimum comes from an RPC server, which must not be able to raise the fee towards the whole denomination. The CLI and the web client accept a relayer only if it asks **exactly** this fee; a relayer asking more is refused, never shown to the user. The contract is unchanged here: the fee is bound by the proof and limited by `fee ≤ denomination`.
 
 **Services.** One indexer and one relayer process serve one pool (`TONPOOL_DENOMINATION`, default the 1 TON pool). A client given an indexer of another pool rejects its snapshot (wrong pool) and falls back to the full history.
 

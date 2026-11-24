@@ -123,7 +123,8 @@ get fun `test measure deposit cost over leaf positions`() {
         calculateGasFee(BASECHAIN, worstTotalGas),
         worstCost,
     );
-    expect(worstStep < 500000).toBeTrue();
+    // At least 30 % under INSERT_STEP_GAS (650 000): headroom for a TVM repricing (DV6).
+    expect(worstStep * 13 < 650000 * 10).toBeTrue();
 }
 
 get fun `test measure storage fee of a live pool`() {

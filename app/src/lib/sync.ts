@@ -20,7 +20,10 @@ export interface Synced {
     denomination: string;
     /** Exactly what a deposit must carry right now (`getDepositValue`, spec §30). */
     depositValue: string;
-    /** This pool's relayer fee (0.3 %, at least 0.05 TON), computed in WASM. */
+    /** `getWithdrawMinValue` at this sync: the value a withdrawal carries (spec §18). */
+    withdrawMinValue: string;
+    /** This pool's relayer fee at that minimum (0.3 %, at least the minimum + 15 % rounded up to
+     * 0.01 TON, spec §30), computed in WASM. */
     relayerFee: string;
     snapshot: string;
     nextIndex: string;
@@ -33,7 +36,6 @@ export interface Synced {
 export interface PoolAddress {
     raw: string;
     friendly: string;
-    relayerFee: string;
 }
 
 /** The canonical pool for a choice; its getters must agree with the parameters. */
@@ -54,6 +56,12 @@ async function depositValue(pool: string, denomination: string): Promise<string>
     return v;
 }
 
+/** `getWithdrawMinValue` now and the relayer fee at it; WASM refuses a minimum out of range. */
+async function withdrawTerms(pool: string, denomination: string): Promise<[string, string]> {
+    const min = decimal(await getter(pool, 'getWithdrawMinValue'));
+    return [min, await prover.call('relayerFee', [denomination, min])];
+}
+
 async function attempt(pool: PoolAddress, choice: PoolChoice, useIndexer: boolean): Promise<Synced> {
     const snapshot = useIndexer
         ? await prover.call('historyFromSnapshot', [await indexerSnapshot(), pool.raw])
@@ -66,12 +74,14 @@ async function attempt(pool: PoolAddress, choice: PoolChoice, useIndexer: boolea
             checked.current ? 'the snapshot lists an insertion in progress' : 'the snapshot is behind the pool',
         );
     }
+    const [withdrawMinValue, relayerFee] = await withdrawTerms(pool.raw, choice.denomination);
     return {
         pool: pool.raw,
         poolFriendly: pool.friendly,
         denomination: choice.denomination,
         depositValue: await depositValue(pool.raw, choice.denomination),
-        relayerFee: pool.relayerFee,
+        withdrawMinValue,
+        relayerFee,
         snapshot,
         nextIndex,
         root,

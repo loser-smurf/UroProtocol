@@ -3,7 +3,7 @@
 //! the relayer's wallet, so the relayer never pays gas for a withdrawal that cannot succeed
 //! (threat model RL1-RL11, spec §28).
 //!
-//! HTTP: `GET /v1/info` (network, pool, relayer address, fee) and `POST /v1/withdraw` with
+//! HTTP: `GET /v1/info` (network, pool, relayer address, fee at today's prices) and `POST /v1/withdraw` with
 //! `{"body": "<base64 BOC>"}`. Nothing is logged per request; errors carry no request data.
 
 #![forbid(unsafe_code)]
@@ -29,8 +29,16 @@ use tokio::sync::Semaphore;
 
 /// Largest request body accepted (a withdraw body is about 500 bytes as base64).
 pub const MAX_BODY: usize = 4096;
-/// A nullifier stays "in flight" this long after it was sent (testnet can delay the chain).
-pub const IN_FLIGHT: Duration = Duration::from_secs(3600);
+/// After a send, the same nullifier hash is refused this long; after that it may be sent again,
+/// but only if every check passes again and its nullifier account still does not exist, i.e.
+/// the pool refused the first message (prices rose, the root left the history). Testnet can
+/// delay a message for longer than this (once 34 minutes): then the second send is refused by
+/// the nullifier shard and costs the relayer one withdrawal's gas, at most once per this period
+/// per note (RL4, RL13).
+pub const RETRY_AFTER: Duration = Duration::from_secs(600);
+/// How long the fee in `GET /v1/info` is reused before the pool's minimum is read again, so a
+/// flood of info requests does not become a flood of RPC calls.
+pub const FEE_CACHE: Duration = Duration::from_secs(30);
 
 /// What the relayer asks the chain (toncenter in production, a fake in tests).
 pub trait ChainView: Send + Sync {
@@ -62,12 +70,15 @@ fn refuse(status: u16, reason: &str) -> Refused {
 pub struct Relayer {
     pool: TonAddress,
     address: TonAddress,
-    /// The pool's relayer fee (`poolsync::pool::relayer_fee`), the same for every withdrawal (RL10).
-    fee: u128,
+    /// The pool's denomination; the fee is `poolsync::pool::relayer_fee` of it at the pool's
+    /// current `getWithdrawMinValue` (RL10, spec §30).
+    denomination: u128,
     key: LoadedKey,
     chain: Box<dyn ChainView>,
     sender: Box<dyn Sender>,
     in_flight: Mutex<HashMap<[u8; 32], Instant>>,
+    retry_after: Duration,
+    fee_cache: Mutex<Option<(Instant, u128)>>,
     send_lock: Mutex<()>,
     checks: Arc<Semaphore>,
 }
@@ -77,7 +88,7 @@ impl Relayer {
     pub fn new(
         pool: TonAddress,
         address: TonAddress,
-        fee: u128,
+        denomination: u128,
         key: LoadedKey,
         chain: Box<dyn ChainView>,
         sender: Box<dyn Sender>,
@@ -86,43 +97,75 @@ impl Relayer {
         Relayer {
             pool,
             address,
-            fee,
+            denomination,
             key,
             chain,
             sender,
             in_flight: Mutex::new(HashMap::new()),
+            retry_after: RETRY_AFTER,
+            fee_cache: Mutex::new(None),
             send_lock: Mutex::new(()),
             checks: Arc::new(Semaphore::new(max_checks)),
         }
     }
 
-    /// `GET /v1/info` body.
-    pub fn info(&self) -> String {
-        serde_json::json!({
+    /// Another wait before a nullifier hash may be sent again (tests use a short one).
+    pub fn with_retry_after(mut self, retry_after: Duration) -> Relayer {
+        self.retry_after = retry_after;
+        self
+    }
+
+    /// The fee at the pool's current minimum, read now; also returns that minimum.
+    fn fee_now(&self) -> Result<(u128, u128), Refused> {
+        let min = self.chain.withdraw_min_value().map_err(|_| refuse(503, "chain unavailable"))?;
+        let fee = cli::pool::relayer_fee(self.denomination, min)
+            .ok_or_else(|| refuse(503, "the pool's withdraw minimum is out of range"))?;
+        if let Ok(mut c) = self.fee_cache.lock() {
+            *c = Some((Instant::now(), fee));
+        }
+        Ok((fee, min))
+    }
+
+    /// The fee, read at most every [`FEE_CACHE`].
+    fn fee_cached(&self) -> Result<u128, Refused> {
+        let cached = self.fee_cache.lock().ok().and_then(|c| *c);
+        match cached {
+            Some((t, fee)) if t.elapsed() < FEE_CACHE => Ok(fee),
+            _ => Ok(self.fee_now()?.0),
+        }
+    }
+
+    /// `GET /v1/info` body: the fee follows gas prices (spec §30).
+    pub fn info(&self) -> Result<String, Refused> {
+        Ok(serde_json::json!({
             "network": "testnet",
             "pool": to_raw(&self.pool),
             "relayer": to_raw(&self.address),
             "relayerFriendly": to_friendly(&self.address, false, true),
-            "fee": self.fee.to_string(),
+            "fee": self.fee_cached()?.to_string(),
         })
-        .to_string()
+        .to_string())
     }
 
-    /// Everything the pool will check, before any gas is spent (RL1-RL4).
-    pub fn check(&self, body_b64: &str) -> Result<(ParsedWithdraw, Vec<u8>), Refused> {
+    /// Everything the pool will check, before any gas is spent (RL1-RL4). Also returns the
+    /// pool's minimum read for the fee check: the value to send.
+    pub fn check(&self, body_b64: &str) -> Result<(ParsedWithdraw, Vec<u8>, u128), Refused> {
         let raw = base64_decode(body_b64.trim()).ok_or_else(|| refuse(400, "body is not base64"))?;
         let cell = parse_boc(&raw).map_err(|_| refuse(400, "body is not a BOC"))?;
         let w = parse_withdraw(&cell).map_err(|_| refuse(400, "not a well-formed withdraw body"))?;
         if w.relayer != self.address {
             return Err(refuse(400, "the proof is not for this relayer"));
         }
-        if w.fee != self.fee {
-            return Err(refuse(400, "the fee is not this relayer's fee"));
-        }
         match prover::verify_withdraw(&self.key, &w, &self.pool) {
             Ok(true) => {}
             Ok(false) => return Err(refuse(400, "the proof does not verify for these inputs")),
             Err(_) => return Err(refuse(400, "the proof points are not valid")),
+        }
+        // After the proof, so a junk request costs no RPC call. Exactly today's fee: prices
+        // moved since the client read it, then the client asks again (RL10).
+        let (fee, min) = self.fee_now()?;
+        if w.fee != fee {
+            return Err(refuse(409, "the fee is not this relayer's fee at today's prices; fetch /v1/info again"));
         }
         if !self.chain.is_known_root(&w.root).map_err(|_| refuse(503, "chain unavailable"))? {
             return Err(refuse(409, "the root is not in the pool's history"));
@@ -132,24 +175,28 @@ impl Relayer {
             return Err(refuse(409, "this note is already spent or being withdrawn"));
         }
         // Re-serialized from the parsed cell: exactly what was checked is what gets sent.
-        Ok((w, serialize_boc(&cell)))
+        Ok((w, serialize_boc(&cell), min))
     }
 
-    /// Checks, then sends once per nullifier hash (RL4). Returns when the send was handed to
-    /// the wallet (or failed).
+    /// Checks, then sends once per nullifier hash per [`RETRY_AFTER`] (RL4, RL13). Returns
+    /// when the network took the message (or the send failed).
     pub fn relay(&self, body_b64: &str) -> Result<(), Refused> {
-        let (w, boc) = self.check(body_b64)?;
+        let (w, boc, min) = self.check(body_b64)?;
         let key = to_be_bytes(&w.nullifier_hash);
         {
             let mut f = self.in_flight.lock().map_err(|_| refuse(500, "internal"))?;
-            f.retain(|_, t| t.elapsed() < IN_FLIGHT);
+            f.retain(|_, t| t.elapsed() < self.retry_after);
             if f.contains_key(&key) {
-                return Err(refuse(409, "this note is already being withdrawn"));
+                return Err(refuse(
+                    409,
+                    "this note was sent a few minutes ago; if the withdrawal does not arrive, try again in 10 minutes",
+                ));
             }
+            // The check above just saw no nullifier account: the earlier send (if any) was
+            // refused by the pool or has not arrived yet.
             f.insert(key, Instant::now());
         }
         let result = (|| {
-            let min = self.chain.withdraw_min_value().map_err(|_| refuse(503, "chain unavailable"))?;
             let _one = self.send_lock.lock().map_err(|_| refuse(500, "internal"))?;
             self.sender.send(min, &boc).map_err(|_| refuse(502, "sending failed"))
         })();
@@ -185,7 +232,15 @@ async fn preflight() -> Response {
 }
 
 async fn info(State(r): State<Arc<Relayer>>) -> Response {
-    json(StatusCode::OK, r.info())
+    // The fee may need an RPC call (blocking).
+    match tokio::task::spawn_blocking(move || r.info()).await {
+        Ok(Ok(body)) => json(StatusCode::OK, body),
+        Ok(Err(e)) => json(
+            StatusCode::from_u16(e.status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
+            serde_json::json!({ "error": e.reason }).to_string(),
+        ),
+        Err(_) => json(StatusCode::INTERNAL_SERVER_ERROR, r#"{"error":"internal"}"#.into()),
+    }
 }
 
 async fn withdraw(State(r): State<Arc<Relayer>>, body: Bytes) -> Response {

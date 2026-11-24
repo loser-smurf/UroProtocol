@@ -14,6 +14,7 @@ let key: wasm.ProvingKey | null = null;
 const CALLS: Record<string, (...a: never[]) => string> = {
     generateNote: wasm.generateNote,
     canonicalPool: wasm.canonicalPool,
+    relayerFee: wasm.relayerFee,
     addressInfo: wasm.addressInfo,
     historyFromTransactions: wasm.historyFromTransactions,
     historyFromSnapshot: wasm.historyFromSnapshot,

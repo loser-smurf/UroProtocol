@@ -67,14 +67,24 @@ pub fn terms(url: &str) -> Result<RelayerTerms, CliError> {
     parse_terms(&text)
 }
 
-/// Terms usable for `pool` of `denomination`: that pool, and exactly its relayer fee (0.3 %,
-/// at least 0.05 TON, spec §30). A relayer asking more is refused (RL10).
-pub fn accept_terms(t: &RelayerTerms, pool: &TonAddress, denomination: u128) -> Result<(), CliError> {
+/// Terms usable for `pool` of `denomination`: that pool, and exactly its relayer fee at the
+/// pool's current `withdraw_min` (0.3 %, at least the gas of a withdrawal plus 15 %, spec §30).
+/// A relayer asking more is refused (RL10), and so is a minimum out of range (RL12).
+pub fn accept_terms(
+    t: &RelayerTerms,
+    pool: &TonAddress,
+    denomination: u128,
+    withdraw_min: u128,
+) -> Result<(), CliError> {
     if t.pool != *pool {
         return Err(CliError::new("this relayer serves another pool"));
     }
-    if t.fee != crate::pool::relayer_fee(denomination) {
-        return Err(CliError::new("this relayer's fee is not this pool's relayer fee"));
+    let fee = crate::pool::relayer_fee(denomination, withdraw_min)
+        .ok_or_else(|| CliError::new("the pool's withdraw minimum is outside the expected range"))?;
+    if t.fee != fee {
+        return Err(CliError::new(
+            "this relayer's fee is not this pool's relayer fee at today's prices (if prices just moved, try again)",
+        ));
     }
     Ok(())
 }

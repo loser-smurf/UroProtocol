@@ -100,7 +100,7 @@
         {/if}
         <p class="muted small">
             Need testnet TON? <a href={FAUCET} rel="noreferrer noopener" target="_blank">@testgiver_ton_bot</a> gives some
-            for free. A deposit needs 1.3 TON plus the wallet's fee, a withdrawal about 0.05 TON.
+            for free. A 1 TON deposit needs about 1.23 TON plus the wallet's fee, a withdrawal about 0.05 TON.
         </p>
     </div>
 {/if}

@@ -1,7 +1,8 @@
-//! Relayer checks (13.6, threat model RL1-RL5, RL10) with real proofs (INSECURE test key, FAKE
+//! Relayer checks (13.6, threat model RL1-RL5, RL10, RL12, RL13) with real proofs (INSECURE test key, FAKE
 //! notes), a fake chain and a sender that only records. "Not sent" = the sender saw nothing.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ark_bls12_381::Fr;
 use cli::pool::canonical_address;
@@ -15,8 +16,9 @@ use relayer::{ChainView, Relayer, Sender};
 const PK: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/withdraw_pk.bin");
 const DENOMINATION: u128 = 1_000_000_000;
 const MIN: u128 = 43_146_672;
-/// This pool's relayer fee (0.3 %, at least 0.05 TON: 0.05 TON for 1 TON).
-const FEE: u128 = cli::pool::relayer_fee(DENOMINATION);
+/// This pool's relayer fee at today's prices (0.3 %, at least the minimum + 15 % rounded up to
+/// 0.01 TON: 0.05 TON for 1 TON).
+const FEE: u128 = cli::pool::relayer_fee(DENOMINATION, MIN).unwrap();
 
 fn pool() -> TonAddress {
     canonical_address(DENOMINATION)
@@ -33,6 +35,8 @@ struct World {
     roots: Vec<Fr>,
     nullifiers: Vec<TonAddress>,
     down: bool,
+    /// `getWithdrawMinValue`; 0 means today's [`MIN`].
+    min: u128,
     sent: Vec<(u128, Vec<u8>)>,
 }
 
@@ -51,7 +55,11 @@ impl ChainView for Shared {
         Ok(self.0.lock().unwrap().nullifiers.contains(a))
     }
     fn withdraw_min_value(&self) -> Result<u128, String> {
-        Ok(MIN)
+        let w = self.0.lock().unwrap();
+        if w.down {
+            return Err("down".into());
+        }
+        Ok(if w.min == 0 { MIN } else { w.min })
     }
 }
 
@@ -76,8 +84,15 @@ fn case(max_checks: usize) -> Case {
     let world = Shared::default();
     world.0.lock().unwrap().roots.push(prover::build_tree(&leaves).unwrap().root());
     let key = prover::load_proving_key(PK).unwrap();
-    let relayer =
-        Relayer::new(pool(), relayer_addr(), FEE, key, Box::new(world.clone()), Box::new(world.clone()), max_checks);
+    let relayer = Relayer::new(
+        pool(),
+        relayer_addr(),
+        DENOMINATION,
+        key,
+        Box::new(world.clone()),
+        Box::new(world.clone()),
+        max_checks,
+    );
     Case { world, relayer, note, leaves }
 }
 
@@ -120,7 +135,7 @@ fn a_valid_withdrawal_is_sent_once() {
     assert_eq!(c.relayer.relay(&b64(&other)).unwrap_err().status, 409);
     assert_eq!(c.world.0.lock().unwrap().sent.len(), 1);
     // RL10: one published fee.
-    let info: serde_json::Value = serde_json::from_str(&c.relayer.info()).unwrap();
+    let info: serde_json::Value = serde_json::from_str(&c.relayer.info().unwrap()).unwrap();
     assert_eq!(info["fee"], "50000000");
     assert_eq!(info["relayer"], to_raw(&relayer_addr()));
 }
@@ -249,6 +264,101 @@ fn the_cli_client_talks_to_the_relayer() {
     assert_eq!((t.pool, t.relayer, t.fee), (pool(), relayer_addr(), FEE));
     cli::relayer_client::submit(&url, &body).unwrap();
     let e = cli::relayer_client::submit(&url, &body).unwrap_err();
-    assert!(e.0.contains("409") && e.0.contains("already"), "{e}");
+    assert!(e.0.contains("409") && e.0.contains("sent a few minutes ago"), "{e}");
     assert_eq!(world.0.lock().unwrap().sent.len(), 1);
+}
+
+#[test]
+fn a_note_the_pool_refused_can_be_sent_again_after_the_wait() {
+    // RL13: the first send reached the pool, which refused it (prices rose, say): no nullifier
+    // account appears. After the wait the same note goes through again, re-checked in full.
+    let mut c = case(4);
+    c.relayer = c.relayer.with_retry_after(Duration::from_millis(300));
+    let body = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
+    c.relayer.relay(&b64(&body)).unwrap();
+    assert_eq!(c.relayer.relay(&b64(&body)).unwrap_err().status, 409); // within the wait
+    std::thread::sleep(Duration::from_millis(400));
+    c.relayer.relay(&b64(&body)).unwrap();
+    assert_eq!(c.world.0.lock().unwrap().sent.len(), 2);
+    // Once the nullifier account exists (the note is spent), never again, whatever the wait.
+    let h = parse_withdraw(&parse_boc(&body).unwrap()).unwrap().nullifier_hash;
+    c.world.0.lock().unwrap().nullifiers.push(nullifier_address(&nullifier_code(), &pool(), &to_be_bytes(&h)));
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(c.relayer.relay(&b64(&body)).unwrap_err().status, 409);
+    // And a root that left the history after the first send is not sent again either.
+    c.world.0.lock().unwrap().nullifiers.clear();
+    c.world.0.lock().unwrap().roots.clear();
+    assert_eq!(c.relayer.relay(&b64(&body)).unwrap_err().status, 409);
+    assert_eq!(c.world.0.lock().unwrap().sent.len(), 2);
+}
+
+#[test]
+fn the_default_wait_is_ten_minutes() {
+    assert_eq!(relayer::RETRY_AFTER, Duration::from_secs(600));
+    // A failed send frees the note at once (the network never took it).
+    struct Failing;
+    impl Sender for Failing {
+        fn send(&self, _: u128, _: &[u8]) -> Result<(), String> {
+            Err("no".into())
+        }
+    }
+    let c = case(4);
+    let key = prover::load_proving_key(PK).unwrap();
+    let r = Relayer::new(pool(), relayer_addr(), DENOMINATION, key, Box::new(c.world.clone()), Box::new(Failing), 4);
+    let body = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
+    assert_eq!(r.relay(&b64(&body)).unwrap_err().status, 502);
+    assert_eq!(r.relay(&b64(&body)).unwrap_err().status, 502); // not 409: not locked
+}
+
+#[test]
+fn the_fee_follows_the_pools_minimum() {
+    // Gas 20 % dearer: the minimum is 0.0518 TON, so the fee is 0.06 TON (spec §30).
+    let c = case(4);
+    let dearer = MIN * 12 / 10;
+    c.world.0.lock().unwrap().min = dearer;
+    let info: serde_json::Value = serde_json::from_str(&c.relayer.info().unwrap()).unwrap();
+    assert_eq!(info["fee"], "60000000");
+    // A proof made for the old fee is refused with a hint to fetch the terms again.
+    let old = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
+    let e = c.relayer.relay(&b64(&old)).unwrap_err();
+    assert!(e.status == 409 && e.reason.contains("today's prices"), "{e:?}");
+    nothing_sent(&c);
+    // One for the new fee is sent, with the new minimum attached.
+    let new = proof_body(&c, addr(0xa1), relayer_addr(), 60_000_000);
+    c.relayer.relay(&b64(&new)).unwrap();
+    assert_eq!(c.world.0.lock().unwrap().sent[0].0, dearer);
+}
+
+#[test]
+fn the_fee_check_reads_the_minimum_fresh_while_info_is_cached() {
+    let c = case(4);
+    assert!(c.relayer.info().unwrap().contains("\"50000000\""));
+    c.world.0.lock().unwrap().min = MIN * 12 / 10;
+    // Info within FEE_CACHE: still the old fee (no RPC call per info request).
+    assert!(c.relayer.info().unwrap().contains("\"50000000\""));
+    // The withdrawal itself is checked against the fresh minimum.
+    let old = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
+    assert_eq!(c.relayer.relay(&b64(&old)).unwrap_err().status, 409);
+    nothing_sent(&c);
+    // And the fresh read refreshed the cached fee.
+    assert!(c.relayer.info().unwrap().contains("\"60000000\""));
+}
+
+#[test]
+fn a_minimum_out_of_range_stops_the_relayer() {
+    // RL12: a lying RPC server cannot push the fee up; the relayer refuses to work instead.
+    for bad in [cli::pool::MAX_WITHDRAW_MIN + 1, u128::MAX] {
+        let c = case(4);
+        c.world.0.lock().unwrap().min = bad;
+        assert_eq!(c.relayer.info().unwrap_err().status, 503);
+        for fee in [FEE, 230_000_000, DENOMINATION] {
+            let body = proof_body(&c, addr(0xa1), relayer_addr(), fee);
+            assert_eq!(c.relayer.relay(&b64(&body)).unwrap_err().status, 503, "{fee}");
+        }
+        nothing_sent(&c);
+    }
+    // The chain is down: no info, no send.
+    let c = case(4);
+    c.world.0.lock().unwrap().down = true;
+    assert_eq!(c.relayer.info().unwrap_err().status, 503);
 }

@@ -125,8 +125,9 @@ get fun `test the depositor gets back what the insertion did not spend`() {
     println("deposit value {} nanoton, refund {}, insertion cost {}", value, refund, cost);
     expect(cost > grams("0.12")).toBeTrue();
     expect(cost < grams("0.15")).toBeTrue();
-    // v2.1: the refund is only the gap between the bounds and the real cost (spec §30).
-    expect(refund < grams("0.03")).toBeTrue();
+    // v2.1: the refund is only the gap between the bounds (30 % above the measured worst step)
+    // and the real cost (spec §30).
+    expect(refund < grams("0.08")).toBeTrue();
     // The refund comes from the pool's last insertion step, not from the deposit itself.
     expect(res).toHaveTx({ from: pool.address, to: sender.address, bounce: false, success: true });
 }

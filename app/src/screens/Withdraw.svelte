@@ -4,7 +4,6 @@
     // it, and the page follows it until the payout. A ton:// link is the alternative.
     // Relayers come with step 13.
     import { onDestroy, onMount } from 'svelte';
-    import { decimal, getter } from '../lib/chain';
     import { EXPLORER, RELAYERS, type PoolChoice } from '../lib/config';
     import { submit, terms, type Terms } from '../lib/relayer';
     import PoolInfo from '../lib/PoolInfo.svelte';
@@ -194,6 +193,10 @@
         progress = { phase: 'sync' };
         synced = await syncPool(choice);
         syncedAt = Date.now();
+        // The fee follows gas prices (spec §30): the terms are checked again against this sync,
+        // so the proof binds the fee the relayer asks right now.
+        if (viaRelayer && relayerTerms) relayerTerms = await terms(relayerTerms.url, synced.pool, synced.relayerFee);
+        minValue = synced.withdrawMinValue;
         const base = [note, synced.snapshot, synced.pool, synced.nextIndex, synced.root, recipientInfo.raw];
         const p =
             viaRelayer && relayerTerms
@@ -203,7 +206,6 @@
                       (x) => (progress = x),
                   )
                 : await prover.json<{ body: string }>('proveWithdraw', base, (x) => (progress = x));
-        minValue = decimal(await getter(synced.pool, 'getWithdrawMinValue'));
         return p;
     }
 

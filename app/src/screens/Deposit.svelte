@@ -198,7 +198,7 @@
         <p>
             The wallet sends exactly <strong data-testid="deposit-amount">{tonAmount(amount)} TON</strong>: {choice.label}
             plus {tonAmount((BigInt(amount) - BigInt(choice.denomination)).toString())} TON for the tree insertion at
-            today's gas prices. About 0.02 TON of it comes back a few seconds
+            today's gas prices. About 0.07 TON of it comes back a few seconds
             later.
         </p>
         {#if !current}

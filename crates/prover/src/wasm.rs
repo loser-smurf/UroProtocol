@@ -140,7 +140,7 @@ fn history_arg(snapshot_json: &str, pool: &TonAddress) -> Result<History, JsErro
     snapshot::from_json(snapshot_json, pool).map_err(serr)
 }
 
-/// `{ raw, friendly, relayerFee }` of the canonical pool of this denomination (testnet,
+/// `{ raw, friendly }` of the canonical pool of this denomination (testnet,
 /// bounceable). Only the denominations in `DENOMINATIONS` have a pool (spec §30).
 #[wasm_bindgen]
 pub fn canonicalPool(denomination: &str) -> Result<String, JsError> {
@@ -152,9 +152,20 @@ pub fn canonicalPool(denomination: &str) -> Result<String, JsError> {
     Ok(json!({
         "raw": to_raw(&a),
         "friendly": to_friendly(&a, true, true),
-        "relayerFee": relayer_fee(d).to_string(),
     })
     .to_string())
+}
+
+/// The relayer fee of the pool of `denomination` at its current `getWithdrawMinValue`
+/// (`withdrawMin`, nanoton): 0.3 %, at least the minimum + 15 % rounded up to 0.01 TON
+/// (spec §30). An error for a minimum of 0 or above 0.2 TON (RL12).
+#[wasm_bindgen]
+pub fn relayerFee(denomination: &str, withdrawMin: &str) -> Result<String, JsError> {
+    let d = amount(denomination, "denomination")?;
+    let min = amount(withdrawMin, "withdraw minimum")?;
+    relayer_fee(d, min)
+        .map(|f| f.to_string())
+        .ok_or_else(|| JsError::new("the pool's withdraw minimum is outside the expected range"))
 }
 
 /// `{ raw, bounceable, nonBounceable }` (testnet forms) of a raw or user-friendly address.

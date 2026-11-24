@@ -26,7 +26,7 @@ fun storage(denomination: int, depth: int, levelsPerStep: int): PoolStorage {
 
 /// The same formula written out independently of the contract's helper (spec §30).
 fun expectedValue(denomination: int, steps: int): int {
-    return denomination + steps * calculateGasFee(BASECHAIN, 500000) +
+    return denomination + steps * calculateGasFee(BASECHAIN, 650000) +
         (steps - 1) * calculateForwardFee(BASECHAIN, 300, 1) +
         calculateForwardFee(BASECHAIN, 320, 1) +
         calculateForwardFee(BASECHAIN, 0, 0) +
@@ -57,13 +57,14 @@ fun scaleGasPrice(factor: int) {
     expect(testing.setConfig(config)).toBeTrue();
 }
 
-get fun `test the value is the spec formula: five steps at depth 20, about 1.16 TON per TON`() {
+get fun `test the value is the spec formula: five steps at depth 20, about 1.23 TON per TON`() {
     val st = storage(grams("1"), 20, 4);
     val v = depositValue(st);
     expect(v).toEqual(expectedValue(grams("1"), 5));
-    // Today's prices: the gas and storage part is about 0.16 TON (spec §30).
-    expect(v - grams("1") > grams("0.14")).toBeTrue();
-    expect(v - grams("1") < grams("0.18")).toBeTrue();
+    // Today's prices: the gas and storage part is about 0.227 TON (spec §30); about 0.074 TON
+    // of it comes back.
+    expect(v - grams("1") > grams("0.21")).toBeTrue();
+    expect(v - grams("1") < grams("0.25")).toBeTrue();
 }
 
 get fun `test steps are rounded up`() {
