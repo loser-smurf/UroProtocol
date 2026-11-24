@@ -18,10 +18,11 @@ pub const HISTORY_SIZE: u8 = 30;
 /// Insertion levels per transaction of every accepted pool.
 pub const LEVELS_PER_STEP: u8 = 4;
 
-/// Denominations of the canonical pools (spec §30, owner's choice): 1, 10, 50 and 100 TON.
+/// Denominations of the canonical pools (spec §30, owner's choice): 1, 10, 50, 100 and 1000 TON.
 /// Each is its own pool and its own anonymity set. No pool below 1 TON: the deposit gas
 /// (about 0.16 TON) and the relayer fee floor would eat most of it.
-pub const DENOMINATIONS: [u128; 4] = [1_000_000_000, 10_000_000_000, 50_000_000_000, 100_000_000_000];
+pub const DENOMINATIONS: [u128; 5] =
+    [1_000_000_000, 10_000_000_000, 50_000_000_000, 100_000_000_000, 1_000_000_000_000];
 
 /// Highest `getWithdrawMinValue` the clients and the relayer accept (0.2 TON, about 4.6 times
 /// today's 0.043 TON). The relayer fee follows that value, which comes from an RPC server: a
@@ -127,6 +128,7 @@ mod tests {
         assert_eq!(fee(10 * ton), 50_000_000); // 10 TON: 0.03 < 0.05
         assert_eq!(fee(50 * ton), 150_000_000); // 50 TON: 0.3 %
         assert_eq!(fee(100 * ton), 300_000_000); // 100 TON: 0.3 %
+        assert_eq!(fee(1000 * ton), 3_000_000_000); // 1000 TON: 0.3 % = 3 TON
         assert_eq!(fee(20 * ton), 60_000_000); // above the floor: exactly 0.3 %
         assert_eq!(fee(10_000_000), 10_000_000); // never more than the denomination
         for d in DENOMINATIONS {
@@ -172,6 +174,7 @@ mod tests {
     fn only_listed_denominations_are_settings() {
         assert_eq!(parse_denomination("1000000000"), Some(1_000_000_000));
         assert_eq!(parse_denomination("50000000000"), Some(50_000_000_000));
+        assert_eq!(parse_denomination("1000000000000"), Some(1_000_000_000_000));
         for bad in ["", "1", "100000000", "2000000000", "1e9", "-1000000000", " 1000000000x"] {
             assert_eq!(parse_denomination(bad), None, "{bad}");
         }

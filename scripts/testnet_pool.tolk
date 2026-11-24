@@ -12,12 +12,13 @@ import "@wrappers/Pool.gen"
 const DEPLOYER = "deployer-v5"
 const TESTNET_GLOBAL_ID = -3
 
-/// Denominations of the canonical pools (spec §30): 1, 10, 50 and 100 TON. The rest of the
+/// Denominations of the canonical pools (spec §30): 1, 10, 50, 100 and 1000 TON. The rest of the
 /// parameters as in spec §10 (depth 20 matches the INSECURE verification key).
 fun isPoolDenomination(denomination: int): bool {
     return denomination == 1000000000 || denomination == 10000000000 ||
         denomination == 50000000000 ||
-        denomination == 100000000000;
+        denomination == 100000000000 ||
+        denomination == 1000000000000;
 }
 
 /// The canonical testnet pool v2.1 of `denomination` (fails for any other amount).

@@ -22,11 +22,11 @@ Removed on 2026-11-22 with the move to Acton: `@ton/blueprint`, `@ton/sandbox`, 
 
 ## Testnet
 
-| Item             | Value                                                                                                              |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Pools v2.1 (§30) | 1, 10, 50, 100 TON at the addresses in spec §30, not deployed yet (v2 `kQCd6Nadh4…` and v1 `kQCYWc_g…` superseded) |
-| Deployer wallet  | Acton wallet `deployer-v5` (W5, `v5r1`), local store                                                               |
-| API              | toncenter v2 testnet; key in `.env` as `TONCENTER_TESTNET_API_KEY`                                                 |
+| Item             | Value                                                                                                                                     |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Pools v2.1 (§30) | 1, 10, 50, 100 TON deployed 2026-11-24, 1000 TON not deployed yet; addresses in spec §30 (v2 `kQCd6Nadh4…` and v1 `kQCYWc_g…` superseded) |
+| Deployer wallet  | Acton wallet `deployer-v5` (W5, `v5r1`), local store                                                                                      |
+| API              | toncenter v2 testnet; key in `.env` as `TONCENTER_TESTNET_API_KEY`                                                                        |
 
 Prover (`crates/prover`, step 10): `wasm-bindgen` 0.2.130 (wasm32 only); tool `wasm-pack` 0.15.1 (`cargo install --locked`), which uses `wasm-bindgen-cli` 0.2.130 (CI builds it from source with `cargo install --locked`, question 57). `ark-groth16` is used without default features; `withdraw/parallel` turns rayon on for native builds only.
 

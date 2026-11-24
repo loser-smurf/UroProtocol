@@ -147,3 +147,22 @@ get fun `test the getter answers what the check accepts`() {
     expect(res).toHaveSuccessfulDeploy({ to: pool.address });
     expect(pool.getDepositValue()).toEqual(depositValue(storage(DENOMINATION, 20, 4)));
 }
+
+get fun `test a 1000 TON pool pays the same gas part and keeps exactly its denomination`() {
+    // The fifth canonical pool (spec §30): nothing in the deposit depends on the size.
+    val small = depositValue(storage(grams("1"), 20, 4)) - grams("1");
+    val big = depositValue(storage(grams("1000"), 20, 4)) - grams("1000");
+    expect(big).toEqual(small);
+    val (pool, res) = deploy(storage(grams("1000"), 20, 4));
+    expect(res).toHaveSuccessfulDeploy({ to: pool.address });
+    val sender = testing.treasury("whale");
+    val before = testing.getAccountBalance(pool.address);
+    val value = pool.getDepositValue();
+    val r = pool.sendDeposit(sender.address, 4242, { value, bounce: true });
+    expect(r).toHaveSuccessfulTx<Deposit>({ from: sender.address, to: pool.address });
+    expect(pool.getNextIndex()).toEqual(1);
+    // Keeps the denomination and the storage share; the rest went to gas or back as change.
+    val gained = testing.getAccountBalance(pool.address) - before;
+    expect(gained <= grams("1000") + grams("0.01")).toBeTrue();
+    expect(gained >= grams("1000") + grams("0.01") - grams("0.001")).toBeTrue();
+}

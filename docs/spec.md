@@ -723,14 +723,15 @@ depositValue = denomination
 
 **Levels per step are at most 4.** `Init` refuses `levelsPerStep > 4`. A test found that one step of 5 levels exceeded the old bound of 500 000 gas, so every deposit would stall; with 650 000 it would leave too little headroom (DV6).
 
-**Pools.** There are four canonical pools: **1, 10, 50 and 100 TON** (owner's choice). Each is its own anonymity set, and its address is `hash(code, denomination, 20, 30, 4, null)`. Clients accept only these four (`poolsync::pool::DENOMINATIONS`). A 0.1 TON pool was dropped: the deposit gas (~0.18 TON) and the relayer fee floor would eat most of it.
+**Pools.** There are five canonical pools: **1, 10, 50, 100 and 1000 TON** (owner's choice; 1000 added on 2026-11-24). Each is its own anonymity set, and its address is `hash(code, denomination, 20, 30, 4, null)`. Clients accept only these five (`poolsync::pool::DENOMINATIONS`). A 0.1 TON pool was dropped: the deposit gas (~0.18 TON) and the relayer fee floor would eat most of it.
 
-| Pool    | Address (testnet, deployed 2026-11-24)             | Deposit now (emulator = testnet prices) | Relayer fee |
-| ------- | -------------------------------------------------- | --------------------------------------- | ----------- |
-| 1 TON   | `kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl` | 1.227 TON                               | 0.05 TON    |
-| 10 TON  | `kQAgYv3jJ5u2cpnsG8pJUtfsREceU4FDYn4nWvP0NAqmv9J3` | 10.227 TON                              | 0.05 TON    |
-| 50 TON  | `kQDdwdpGzDYUTShz4d0N6NkR-EQk50hvg383piENKl9TxIOo` | 50.227 TON                              | 0.15 TON    |
-| 100 TON | `kQDTYF2GwJW2kWo7SIFukubWAF3CRdEs3r-OIHpfmTkhhciL` | 100.227 TON                             | 0.30 TON    |
+| Pool     | Address (testnet, deployed 2026-11-24)                                | Deposit now (emulator = testnet prices) | Relayer fee |
+| -------- | --------------------------------------------------------------------- | --------------------------------------- | ----------- |
+| 1 TON    | `kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl`                    | 1.227 TON                               | 0.05 TON    |
+| 10 TON   | `kQAgYv3jJ5u2cpnsG8pJUtfsREceU4FDYn4nWvP0NAqmv9J3`                    | 10.227 TON                              | 0.05 TON    |
+| 50 TON   | `kQDdwdpGzDYUTShz4d0N6NkR-EQk50hvg383piENKl9TxIOo`                    | 50.227 TON                              | 0.15 TON    |
+| 100 TON  | `kQDTYF2GwJW2kWo7SIFukubWAF3CRdEs3r-OIHpfmTkhhciL`                    | 100.227 TON                             | 0.30 TON    |
+| 1000 TON | `kQB-BjS5jfLYZik98DrYnS8-YIErsexy1vYlp4tCaFMC73FC` (not deployed yet) | 1000.227 TON                            | 3.00 TON    |
 
 At depth 20 the deposit value is `denomination + 0.227201356 TON`. The insertion spends about 0.1436 TON, and about 0.0736 TON comes back. The relayer fees in the table are at today's prices.
 

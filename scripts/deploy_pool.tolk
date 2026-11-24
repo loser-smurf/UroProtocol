@@ -4,7 +4,7 @@
 //   acton script scripts/deploy_pool.tolk <denomination>                # emulation, nothing sent
 //   acton script scripts/deploy_pool.tolk --net testnet <denomination>  # deploy from "deployer-v5"
 //
-// <denomination> in nanoton: 1000000000, 10000000000, 50000000000 or 100000000000.
+// <denomination> in nanoton: 1000000000, 10000000000, 50000000000, 100000000000 or 1000000000000.
 //
 // The pool's address is fixed by its code and parameters (no admin, no owner): deploying twice
 // is impossible, and anyone can recompute the address. Checks before sending: the network is
