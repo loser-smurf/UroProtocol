@@ -2,6 +2,7 @@
     import { onDestroy, onMount } from 'svelte';
     import { EXPLORER, POOLS, SMALL_SET } from '../../lib/config';
     import PoolInfo from '../../ui/PoolInfo.svelte';
+    import SyncProgress from '../../ui/SyncProgress.svelte';
     import { downloadNote, tonAmount } from '../../lib/notefile';
     import { prover } from '../../lib/prover';
     import { addNote, markNoteSent, session, type SessionNote } from '../../lib/session.svelte';
@@ -192,9 +193,7 @@
             >
         {/each}
     </div>
-    {#if syncing && !synced}
-        <p class="muted">{t('deposit.syncing')}</p>
-    {/if}
+    {#if syncing}<SyncProgress />{/if}
     {#if synced}
         <PoolInfo {synced} {syncedAt} busy={syncing} onRefresh={refresh} />
         <p data-testid="anonymity-set">

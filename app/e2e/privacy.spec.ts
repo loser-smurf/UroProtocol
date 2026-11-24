@@ -326,7 +326,7 @@ for (const width of [320, 390, 1024, 1400]) {
     });
 }
 
-for (const width of [320, 390, 700]) {
+for (const width of [320, 390, 600, 700, 760]) {
     test(`a connected wallet address stays on one line in the header at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 800 });
         await setup(page);
@@ -454,4 +454,42 @@ test('an unavailable archive falls back immediately and a stalled response can b
     stall = false;
     await page.getByTestId('retry-withdraw-sync').click();
     await expect(page.getByTestId('withdraw-status')).toContainText('not deposited');
+});
+
+test('a slow sync shows its step, the history page and a countdown when toncenter asks to wait', async ({ page }) => {
+    await setup(page);
+    let limited = 0;
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    await page.route('https://testnet.toncenter.com/api/v2/getTransactions?**', async (route) => {
+        if (new URL(route.request().url()).searchParams.get('archival') === 'true') {
+            return route.fulfill({
+                status: 542,
+                json: { ok: false, code: 542, error: 'no workers available' },
+                headers: { 'access-control-allow-origin': '*' },
+            });
+        }
+        if (limited++ === 0) {
+            return route.fulfill({
+                status: 429,
+                json: { ok: false, code: 429, error: 'Ratelimit exceed' },
+                headers: { 'access-control-allow-origin': '*' },
+            });
+        }
+        await held;
+        await mockToncenter(route);
+    });
+
+    await page.goto('/');
+    await expect(page.getByTestId('sync-wait')).toContainText('toncenter asked to slow down');
+    await expect(page.getByTestId('sync-step')).toHaveText('Step 2 of 5');
+    await expect(page.getByTestId('sync-progress')).toContainText('downloading the pool history');
+    await page.getByTestId('lang-ru').click();
+    await expect(page.getByTestId('sync-step')).toHaveText('Шаг 2 из 5');
+    await expect(page.getByTestId('sync-wait')).toHaveCount(0);
+
+    release();
+    await expect(page.getByTestId('anonymity-set')).toBeVisible();
+    await expect(page.getByTestId('sync-progress')).toHaveCount(0);
+    expect(await cspViolations(page)).toEqual([]);
 });

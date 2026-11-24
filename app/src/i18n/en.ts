@@ -56,7 +56,15 @@ export const en = {
 
     'deposit.title': 'Deposit',
     'deposit.pool': 'Pool:',
-    'deposit.syncing': 'Syncing pool history…',
+    'sync.step': 'Step {n} of {total}',
+    'sync.pool': 'checking the pool contract',
+    'sync.history': 'downloading the pool history',
+    'sync.historyPage': 'downloading the pool history, page {page}',
+    'sync.historyIndexer': 'downloading the deposit list from the indexer',
+    'sync.state': "reading the pool's current root",
+    'sync.verify': 'checking the history against the root',
+    'sync.terms': 'reading the deposit amount and the fee',
+    'sync.wait': 'toncenter asked to slow down (the free limit is about one request per second); next try in {s} s',
     'deposit.anonymitySet': 'Anonymity set: {deposits} deposits, {withdrawn} withdrawn.',
     'deposit.smallSet':
         'Small anonymity set: with only {deposits} deposits, a withdrawal is easy to link to its deposit.',
@@ -163,7 +171,6 @@ export const en = {
     'check.title': 'Check a note',
     'check.intro':
         'The page downloads the whole pool and looks the note up locally; nobody learns which note you hold.',
-    'check.syncing': 'Syncing the pool…',
     'check.notDeposited': 'Not deposited (or the deposit is not on chain yet).',
     'check.deposited': 'Deposited as leaf {leaf}.',
     'check.copies': 'Deposited {n} times: only one can ever be withdrawn.',

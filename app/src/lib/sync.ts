@@ -4,6 +4,7 @@
 import { decimal, getter, hasIndexer, indexerSnapshot, poolTransactions } from './chain';
 import { MAX_DEPOSIT_GAS, type PoolChoice } from './config';
 import { prover } from './prover';
+import { stage, tracked } from './progress.svelte';
 
 export interface Checked {
     completed: number;
@@ -40,6 +41,7 @@ export interface PoolAddress {
 
 /** The canonical pool for a choice; its getters must agree with the parameters. */
 export async function canonicalPool(choice: PoolChoice): Promise<PoolAddress> {
+    stage('pool');
     const pool = await prover.json<PoolAddress>('canonicalPool', [choice.denomination]);
     const den = decimal(await getter(pool.raw, 'getDenomination'));
     if (den !== choice.denomination) {
@@ -63,17 +65,21 @@ async function withdrawTerms(pool: string, denomination: string): Promise<[strin
 }
 
 async function attempt(pool: PoolAddress, choice: PoolChoice, useIndexer: boolean): Promise<Synced> {
+    stage('history', useIndexer ? 'indexer' : 'direct');
     const snapshot = useIndexer
         ? await prover.call('historyFromSnapshot', [await indexerSnapshot(), pool.raw])
         : await prover.call('historyFromTransactions', [await poolTransactions(pool.raw), pool.raw]);
+    stage('state');
     const nextIndex = decimal(await getter(pool.raw, 'getNextIndex'));
     const root = await getter(pool.raw, 'getRoot');
+    stage('verify');
     const checked = await prover.json<Checked>('checkHistory', [snapshot, pool.raw, nextIndex, root]);
     if (useIndexer && !(checked.current && checked.complete)) {
         throw new Error(
             checked.current ? 'the snapshot lists an insertion in progress' : 'the snapshot is behind the pool',
         );
     }
+    stage('terms');
     const [withdrawMinValue, relayerFee] = await withdrawTerms(pool.raw, choice.denomination);
     return {
         pool: pool.raw,
@@ -93,6 +99,10 @@ async function attempt(pool: PoolAddress, choice: PoolChoice, useIndexer: boolea
 
 /** Syncs the pool. `direct` skips the indexer (used to re-check a "spent" claim, IX3). */
 export async function syncPool(choice: PoolChoice, direct = false): Promise<Synced> {
+    return tracked(() => sync(choice, direct));
+}
+
+async function sync(choice: PoolChoice, direct: boolean): Promise<Synced> {
     const pool = await canonicalPool(choice);
     let indexerProblem: string | null = null;
     if (hasIndexer && !direct) {

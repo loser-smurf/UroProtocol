@@ -277,7 +277,7 @@
             scale: 0.96;
         }
     }
-    @media (max-width: 560px) {
+    @media (max-width: 720px) {
         .bar > * {
             flex: 1 1 auto;
         }

@@ -151,6 +151,21 @@
             padding-bottom: 8px;
         }
     }
+    /* Phone and narrow tablet: logo and language on the first row, the wallet on its own
+       full-width row, then the tabs; a connected address then always fits on one line. */
+    @media (max-width: 720px) {
+        .actions {
+            display: contents;
+        }
+        .actions :global(.langs) {
+            margin-left: auto;
+        }
+        .actions :global(.bar) {
+            order: 2;
+            flex-basis: 100%;
+            margin: 2px 0 10px;
+        }
+    }
     @media (max-width: 560px) {
         .wordmark {
             font-size: 1.3rem;
@@ -170,19 +185,6 @@
             font-size: 0.78rem;
             text-align: center;
             line-height: 1.2;
-        }
-        /* Phone: logo and language on the first row, the wallet on its own full-width row, then
-           the tabs; a connected address then always fits on one line. */
-        .actions {
-            display: contents;
-        }
-        .actions :global(.langs) {
-            margin-left: auto;
-        }
-        .actions :global(.bar) {
-            order: 2;
-            flex-basis: 100%;
-            margin: 2px 0 10px;
         }
     }
 </style>

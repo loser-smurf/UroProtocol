@@ -8,6 +8,7 @@
     import { submit, terms, type Terms } from '../../lib/relayer';
     import FilePick from '../../ui/FilePick.svelte';
     import PoolInfo from '../../ui/PoolInfo.svelte';
+    import SyncProgress from '../../ui/SyncProgress.svelte';
     import { tonAmount } from '../../lib/notefile';
     import { pickNote } from '../../lib/pickNote';
     import { prover } from '../../lib/prover';
@@ -349,6 +350,7 @@
         <p class="muted" role="status" data-testid="withdraw-sync">
             {note ? t('withdraw.checking') : t('withdraw.reading')}
         </p>
+        <SyncProgress />
     {/if}
     {#if synced}<PoolInfo {synced} {syncedAt} {busy} onRefresh={refresh} />{/if}
 
@@ -453,6 +455,7 @@
                 </div>
                 {#if !viaRelayer && !connected}<p class="muted">{t('withdraw.connectHint')}</p>{/if}
                 {#if progress}<p data-testid="progress">{progressText(progress)}</p>{/if}
+                {#if progress?.phase === 'sync'}<SyncProgress />{/if}
                 {#if proof && !progress}<p class="ok" data-testid="proof-ready">{t('withdraw.proofReady')}</p>{/if}
                 {#if link}
                     <p class="mono">{link}</p>

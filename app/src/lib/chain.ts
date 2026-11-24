@@ -2,6 +2,7 @@
 // public), or the indexer's snapshot. Only whole-pool requests: all transactions of the pool,
 // its getters, the snapshot. Nothing names a note, commitment, leaf or nullifier (FE6).
 import { INDEXER_URL, TONCENTER_API } from './config';
+import { syncProgress } from './progress.svelte';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let lastCall = 0;
@@ -19,8 +20,13 @@ const FETCH: RequestInit = { credentials: 'omit', referrerPolicy: 'no-referrer',
 async function call(method: string, query: Record<string, string> | null, body?: unknown): Promise<unknown> {
     let last = '';
     for (let attempt = 0; attempt < 6; attempt++) {
+        if (attempt > 0) {
+            // Shown to the user: toncenter asked to slow down, the next try is at this time.
+            syncProgress.retryAt = Math.max(Date.now(), lastCall + 1100) + 1500 * attempt;
+        }
         await throttle();
         if (attempt > 0) await sleep(1500 * attempt);
+        syncProgress.retryAt = 0;
         const url = new URL(`${TONCENTER_API}/${method}`);
         for (const [k, v] of Object.entries(query ?? {})) url.searchParams.set(k, v);
         const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
@@ -79,6 +85,7 @@ async function transactionsFrom(pool: string, archival: boolean): Promise<TxJson
             all.push(t);
             fresh++;
         }
+        syncProgress.page++;
         const last = page[page.length - 1];
         if (fresh === 0 || page.length < PAGE || !last) break;
         cursor = { lt: last.transaction_id.lt, hash: last.transaction_id.hash };

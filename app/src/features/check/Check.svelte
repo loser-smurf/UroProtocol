@@ -4,6 +4,7 @@
     import type { Nav } from '../pool/actions';
     import { t } from '../../i18n/index.svelte';
     import FilePick from '../../ui/FilePick.svelte';
+    import SyncProgress from '../../ui/SyncProgress.svelte';
     import { noteStatus, syncPool, type NoteStatus } from '../../lib/sync';
 
     // Every action gets `nav` (pool/actions.ts); this one does not need it.
@@ -37,7 +38,7 @@
     <h2>{t('check.title')}</h2>
     <p class="muted">{t('check.intro')}</p>
     <FilePick onchange={onFile} testid="check-file" />
-    {#if busy}<p class="muted">{t('check.syncing')}</p>{/if}
+    {#if busy}<SyncProgress />{/if}
     {#if error}<p class="error" data-testid="check-error">{error}</p>{/if}
     {#if status}
         <div data-testid="check-result">
