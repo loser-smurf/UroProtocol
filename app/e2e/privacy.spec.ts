@@ -191,7 +191,7 @@ test('the browser keeps the note only encrypted, restores it after a reload and 
     // A reload restores it; it is marked as not sent.
     await page.reload();
     await page.getByTestId('tab-withdraw').click();
-    await expect(page.getByTestId('session-note-0')).toContainText('not sent?');
+    await expect(page.getByTestId('note-badge-0')).toHaveText('Not sent');
     await expect(page.getByTestId('session-note-1')).toHaveCount(0);
 
     // A corrupted record is not shown and does not break the page.

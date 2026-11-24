@@ -3,7 +3,7 @@
     // acknowledged -> one button: fresh sync, proof in the Worker with progress, the wallet sends
     // it, and the page follows it until the payout. A ton:// link is the alternative.
     // Relayers come with step 13.
-    import { onDestroy, onMount } from 'svelte';
+    import { onDestroy, onMount, untrack } from 'svelte';
     import { EXPLORER, RELAYERS, type PoolChoice } from '../../lib/config';
     import { submit, terms, type Terms } from '../../lib/relayer';
     import FilePick from '../../ui/FilePick.svelte';
@@ -13,12 +13,12 @@
     import { pickNote } from '../../lib/pickNote';
     import { prover } from '../../lib/prover';
     import { forget, forgetAll, session, type SessionNote } from '../../lib/session.svelte';
-    import { noteStatus, syncPool, type NoteStatus, type Synced } from '../../lib/sync';
+    import { lastSync, noteStatus, syncPool, type NoteStatus, type Synced } from '../../lib/sync';
     import type { Nav } from '../pool/actions';
     import { ago, t, type Key } from '../../i18n/index.svelte';
     import { devMode } from '../../lib/devmode.svelte';
     import { track } from '../../lib/track';
-    import { coins } from '../../ui/format';
+    import { coins, dateTime } from '../../ui/format';
     import type { Progress } from '../../lib/worker';
     import { connector, send } from '../../lib/wallet';
 
@@ -65,9 +65,62 @@
             walletAddress = w?.account.address ?? null;
         });
         const last = nav.initialNote ?? sessionNotes.filter((n) => n.sent).at(-1);
-        if (last) load(last.note, last.choice);
+        if (last) void load(last.note, last.choice);
         return off;
     });
+
+    // What each saved note is good for, worked out in this browser from the whole-pool sync
+    // (nothing names a note, FE6).
+    type Badge = 'checking' | 'ready' | 'pending' | 'notDeposited' | 'notSent' | 'spent' | 'unknown';
+    const BADGE: Record<Badge, Key> = {
+        checking: 'withdraw.badgeChecking',
+        ready: 'withdraw.badgeReady',
+        pending: 'withdraw.badgePending',
+        notDeposited: 'withdraw.badgeNotDeposited',
+        notSent: 'withdraw.badgeNotSent',
+        spent: 'withdraw.badgeSpent',
+        unknown: 'withdraw.badgeUnknown',
+    };
+    let badges: Record<number, Badge> = $state({});
+    let checkRun = 0;
+    // Again whenever the list changes (the encrypted notes load after the screen, a deposit adds one).
+    $effect(() => {
+        void session.notes.length;
+        untrack(() => void checkNotes());
+    });
+
+    function badgeOf(n: SessionNote, st: NoteStatus): Badge {
+        if (st.spent) return 'spent';
+        if (!st.deposited) return n.sent ? 'notDeposited' : 'notSent';
+        return st.pending ? 'pending' : 'ready';
+    }
+
+    async function checkNotes() {
+        const run = ++checkRun;
+        const list = [...session.notes];
+        for (const n of list) if (!badges[n.createdAt]) badges[n.createdAt] = 'checking';
+        const pools = new Map<string, SessionNote[]>();
+        for (const n of list) pools.set(n.choice.denomination, [...(pools.get(n.choice.denomination) ?? []), n]);
+        for (const notes of pools.values()) {
+            const c = notes[0]!.choice;
+            let s: Synced;
+            try {
+                const cached = lastSync(c);
+                s = cached && Date.now() - cached.at < 60_000 ? cached.synced : await syncPool(c);
+            } catch {
+                for (const n of notes) badges[n.createdAt] = 'unknown';
+                continue;
+            }
+            for (const n of notes) {
+                if (run !== checkRun) return;
+                try {
+                    badges[n.createdAt] = badgeOf(n, (await noteStatus(n.note, c, s)).status);
+                } catch {
+                    badges[n.createdAt] = 'unknown';
+                }
+            }
+        }
+    }
     onDestroy(() => abort.abort());
 
     function fail(e: unknown) {
@@ -267,6 +320,7 @@
             // A kept note links this withdrawal to its deposit (FE14): gone from memory and storage.
             void forget(n);
             note = null;
+            void checkNotes();
         }
     }
 
@@ -311,33 +365,36 @@
     }
 </script>
 
-<section class="card">
+<section class="card withdraw">
     <h2>{t('withdraw.title')}</h2>
     {#if sessionNotes.length > 0}
         <p class="muted">{t('withdraw.kept')}</p>
-        <div class="row">
+        <ul class="notes">
             {#each sessionNotes as n, i (n.createdAt)}
-                <span class="saved">
+                {@const b = badges[n.createdAt] ?? 'checking'}
+                <li class:selected={n.note === note}>
                     <button
+                        class="pick"
                         onclick={() => load(n.note, n.choice)}
                         disabled={busy || (sent && !paid)}
-                        class:active={n.note === note}
+                        aria-pressed={n.note === note}
                         data-testid={`session-note-${i}`}
-                        >{coins(n.choice.denomination)} · {new Date(n.createdAt).toLocaleString()}{n.sent
-                            ? ''
-                            : t('withdraw.notSent')}</button
                     >
+                        <span class="amount">{coins(n.choice.denomination)}</span>
+                        <span class="when">{dateTime(n.createdAt)}</span>
+                        <span class={`badge ${b}`} data-testid={`note-badge-${i}`}>{t(BADGE[b])}</span>
+                    </button>
                     <button
-                        class="small"
+                        class="del"
                         onclick={() => removeSaved(n)}
                         disabled={busy || (sent && !paid)}
                         title={t('withdraw.deleteOne')}
                         aria-label={t('withdraw.deleteOne')}
                         data-testid={`forget-note-${i}`}>✕</button
                     >
-                </span>
+                </li>
             {/each}
-        </div>
+        </ul>
         <button class="small" onclick={removeAllSaved} disabled={busy || (sent && !paid)} data-testid="forget-all"
             >{t('withdraw.deleteAll')}</button
         >
@@ -358,10 +415,12 @@
     {#if status && synced && !sent}
         {#if !status.deposited}
             <p class="error" data-testid="withdraw-status">{t('withdraw.notDeposited')}</p>
+            <button onclick={refresh} disabled={busy} data-testid="recheck">{t('withdraw.recheck')}</button>
         {:else if status.spent}
             <p class="error" data-testid="withdraw-status">{t('withdraw.spent')}</p>
         {:else if status.pending}
             <p class="warn" data-testid="withdraw-status">{t('withdraw.pending')}</p>
+            <button onclick={refresh} disabled={busy} data-testid="recheck">{t('withdraw.recheck')}</button>
         {:else}
             <p data-testid="withdraw-status">
                 {devMode.on
@@ -475,21 +534,26 @@
         {/if}
     {/if}
     {#if sent}
-        <div class="track" data-testid="withdraw-track">
-            <p class="ok" data-testid="withdraw-sent">{t('withdraw.sentToPool')}</p>
+        <div class="track" class:done={paid} data-testid="withdraw-track">
+            <strong class="ok" data-testid="withdraw-sent">{t('withdraw.sentToPool')}</strong>
             {#if paid}
                 <p class="ok" data-testid="withdraw-paid">
-                    {t('withdraw.paid', { amount: tonAmount(synced?.denomination ?? '0') })}
+                    {devMode.on
+                        ? t('withdraw.paid', { amount: tonAmount(synced?.denomination ?? '0') })
+                        : t('withdraw.paidSimple', { amount: tonAmount(synced?.denomination ?? '0') })}
                     <span class="mono">{recipientInfo?.nonBounceable}</span>.
                 </p>
-                {#if recipientInfo}
+                {#if recipientInfo && devMode.on}
                     <a href={`${EXPLORER}/${recipientInfo.nonBounceable}`} target="_blank" rel="noreferrer noopener"
                         >{t('withdraw.recipientExplorer')}</a
                     >
                     <span class="muted">{t('withdraw.explorerNote')}</span>
                 {/if}
             {:else}
-                <p data-testid="withdraw-waiting">{t('withdraw.waitingPool')}</p>
+                <p class="muted" data-testid="withdraw-waiting">
+                    {devMode.on ? t('withdraw.waitingPool') : t('withdraw.waitingPoolSimple')}
+                </p>
+                <progress aria-label={t('withdraw.waitingPoolSimple')}></progress>
             {/if}
             {#if trackError}<p class="muted">{t('common.retrying', { error: trackError })}</p>{/if}
         </div>
@@ -503,13 +567,81 @@
 </section>
 
 <style>
-    .saved {
-        display: inline-flex;
-        gap: 0.25rem;
+    /* One centred column, like Deposit; lists, warnings and forms read left-aligned inside it. */
+    .withdraw {
+        text-align: center;
+    }
+    .withdraw :global(.row) {
+        justify-content: center;
+    }
+    .withdraw :global(.warn),
+    .withdraw :global(label.check),
+    .withdraw fieldset {
+        text-align: left;
+    }
+    .notes {
+        display: grid;
+        gap: 6px;
+        max-width: 30rem;
+        margin: 0.5rem auto 0.75rem;
+        padding: 0;
+        list-style: none;
+    }
+    .notes li {
+        display: flex;
+        gap: 6px;
+    }
+    .pick {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        gap: 4px 10px;
+        flex: 1;
+        min-width: 0;
+        padding: 0.55rem 0.8rem;
+        text-align: left;
+        color: var(--fg);
+        font-weight: 600;
+    }
+    .pick[aria-pressed='true'] {
+        border-color: var(--accent);
+        background: var(--accent-softer);
+    }
+    .when {
+        color: var(--muted);
+        font-weight: 500;
+        font-size: 0.85rem;
+        font-variant-numeric: tabular-nums;
+    }
+    .badge {
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 650;
+        white-space: nowrap;
+        background: var(--track);
+        color: var(--muted);
+    }
+    .badge.ready {
+        background: var(--ok-bg);
+        color: var(--ok);
+    }
+    .badge.pending {
+        background: var(--warn-bg);
+        color: var(--warn-fg);
+    }
+    .badge.notDeposited,
+    .badge.unknown {
+        background: #fdecee;
+        color: var(--bad);
+    }
+    .del {
+        flex: 0 0 auto;
+        padding: 0 0.7rem;
     }
     button.small {
         font-size: 0.85rem;
-        padding: 0.2rem 0.5rem;
+        padding: 0.3rem 0.7rem;
     }
     fieldset {
         border: 1px solid var(--line);
@@ -517,19 +649,45 @@
         margin: 0.75rem 0;
     }
     .track {
-        border-left: 3px solid var(--accent);
-        padding-left: 0.75rem;
-        margin-top: 1rem;
+        display: grid;
+        gap: 6px;
+        justify-items: center;
+        max-width: 30rem;
+        margin: 1rem auto 0;
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--accent-softer);
+    }
+    .track.done {
+        background: var(--ok-bg);
+    }
+    .track p {
+        margin: 0;
+    }
+    .track progress {
+        width: 100%;
+        height: 6px;
+        appearance: none;
+        border: 0;
+        border-radius: 3px;
+        background: var(--track);
     }
     button.big {
         font-size: 1.1rem;
         padding: 0.7rem 1.4rem;
     }
-    button.active {
-        border-color: var(--accent);
-        color: var(--accent);
-    }
     .row input {
         flex: 1 1 260px;
+    }
+    /* Phone: the badge goes under the amount and the date. */
+    @media (max-width: 479px) {
+        .pick {
+            grid-template-columns: auto 1fr;
+        }
+        .badge {
+            grid-column: 1 / -1;
+            justify-self: start;
+        }
     }
 </style>

@@ -35,7 +35,7 @@
     }
 </script>
 
-<section class="card">
+<section class="card check">
     <h2>{t('check.title')}</h2>
     <p class="muted">{t('check.intro')}</p>
     <FilePick onchange={onFile} testid="check-file" />
@@ -55,3 +55,12 @@
         </div>
     {/if}
 </section>
+
+<style>
+    .check {
+        text-align: center;
+    }
+    .check :global(.warn) {
+        text-align: left;
+    }
+</style>
