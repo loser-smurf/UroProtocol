@@ -3,6 +3,7 @@
     // and the open screen.
     import { onMount } from 'svelte';
     import { t } from '../i18n/index.svelte';
+    import { devMode } from '../lib/devmode.svelte';
     import { loadSaved } from '../lib/session.svelte';
     import LangSwitch from './LangSwitch.svelte';
     import { TABS } from './tabs';
@@ -47,7 +48,7 @@
     {#key tab}
         <Screen />
     {/key}
-    <footer class="muted">{t('app.footer')}</footer>
+    <footer class="muted">{devMode.on ? t('app.footer') : t('app.footerShort')}</footer>
 </main>
 
 <style>
@@ -188,7 +189,8 @@
         }
         .tabs {
             display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
+            grid-auto-flow: column;
+            grid-auto-columns: minmax(0, 1fr);
             white-space: normal;
         }
         .tabs button {

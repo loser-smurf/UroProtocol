@@ -1,14 +1,17 @@
 <script lang="ts">
-    // Pool facts from the checked sync (12.3 "anonymity set", plus the details for a test run).
+    // Pool facts from the checked sync: the time and a refresh button; in developer mode every
+    // detail (12.3 "anonymity set", and the details for a test run).
     import { EXPLORER } from '../lib/config';
     import { t } from '../i18n/index.svelte';
     import type { Synced } from '../lib/sync';
     import { coins } from './format';
+    import { devMode } from '../lib/devmode.svelte';
 
     let { synced, syncedAt, onRefresh, busy }: { synced: Synced; syncedAt: number; onRefresh: () => void; busy: boolean } =
         $props();
 </script>
 
+{#if devMode.on}
 <div class="info" data-testid="pool-info">
     <div><span class="muted">{t('pool.pool')}</span> <span class="mono">{synced.poolFriendly}</span></div>
     <div class="grid">
@@ -44,6 +47,12 @@
         <a href={`${EXPLORER}/${synced.poolFriendly}`} target="_blank" rel="noreferrer noopener">{t('pool.explorer')}</a>
     </div>
 </div>
+{:else}
+    <div class="row compact" data-testid="pool-info">
+        <span class="muted small">{t('pool.updated', { time: new Date(syncedAt).toLocaleTimeString() })}</span>
+        <button onclick={onRefresh} disabled={busy} data-testid="refresh">{busy ? t('pool.syncing') : t('pool.refresh')}</button>
+    </div>
+{/if}
 
 <style>
     .info {
@@ -64,5 +73,9 @@
     }
     .small {
         font-size: 0.85rem;
+    }
+    .compact {
+        justify-content: space-between;
+        margin: 0.75rem 0;
     }
 </style>

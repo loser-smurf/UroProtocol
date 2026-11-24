@@ -16,6 +16,7 @@
     import { noteStatus, syncPool, type NoteStatus, type Synced } from '../../lib/sync';
     import type { Nav } from '../pool/actions';
     import { ago, t, type Key } from '../../i18n/index.svelte';
+    import { devMode } from '../../lib/devmode.svelte';
     import { track } from '../../lib/track';
     import { coins } from '../../ui/format';
     import type { Progress } from '../../lib/worker';
@@ -363,11 +364,13 @@
             <p class="warn" data-testid="withdraw-status">{t('withdraw.pending')}</p>
         {:else}
             <p data-testid="withdraw-status">
-                {t('withdraw.ready', {
-                    leaf: status.leaf ?? '',
-                    ago: ago(status.depositUtime),
-                    amount: tonAmount(synced.denomination),
-                })}
+                {devMode.on
+                    ? t('withdraw.ready', {
+                          leaf: status.leaf ?? '',
+                          ago: ago(status.depositUtime),
+                          amount: tonAmount(synced.denomination),
+                      })
+                    : t('withdraw.readySimple', { ago: ago(status.depositUtime), amount: tonAmount(synced.denomination) })}
             </p>
             <label for="recipient">{t('withdraw.recipient')}</label>
             <div class="row">
@@ -392,8 +395,10 @@
                     <span class="mono">{recipientInfo.nonBounceable}</span>.
                     {#if viaRelayer && relayerTerms}
                         {t('withdraw.relayerKeeps', { fee: tonAmount(relayerTerms.fee) })}
-                    {:else}
+                    {:else if devMode.on}
                         {t('withdraw.walletPays', { gas: minValue ? tonAmount(minValue) : '0.043' })}
+                    {:else}
+                        {t('withdraw.walletPaysShort', { gas: minValue ? tonAmount(minValue) : '0.043' })}
                     {/if}
                 </p>
                 {#if warnings.length > 0}
@@ -409,7 +414,8 @@
                         </label>
                     </div>
                 {/if}
-                <fieldset>
+                <!-- Who sends: shown when there is a choice (a relayer), or in developer mode. -->
+                {#if devMode.on || RELAYERS.length > 0}<fieldset>
                     <legend>{t('withdraw.sentBy')}</legend>
                     <label class="check"
                         ><input type="radio" value="wallet" bind:group={route} onchange={pickRoute} disabled={busy} />
@@ -433,12 +439,16 @@
                     {/if}
                     {#if viaRelayer && relayerTerms}
                         <p class="muted" data-testid="relayer-terms">
-                            {t('withdraw.relayerTerms', { fee: tonAmount(relayerTerms.fee) })}
-                            <span class="mono">{relayerTerms.relayerFriendly}</span>
+                            {#if devMode.on}
+                                {t('withdraw.relayerTerms', { fee: tonAmount(relayerTerms.fee) })}
+                                <span class="mono">{relayerTerms.relayerFriendly}</span>
+                            {:else}
+                                {t('withdraw.relayerFee', { fee: tonAmount(relayerTerms.fee) })}
+                            {/if}
                         </p>
                     {/if}
                     {#if relayerError}<p class="error" data-testid="relayer-error">{relayerError}</p>{/if}
-                </fieldset>
+                </fieldset>{/if}
                 <div class="row">
                     <button
                         class="primary big"
@@ -447,7 +457,7 @@
                         data-testid="withdraw"
                         >{busy ? t('withdraw.working') : t('withdraw.button', { amount: tonAmount(payout) })}</button
                     >
-                    {#if !viaRelayer}
+                    {#if !viaRelayer && devMode.on}
                         <button onclick={useLink} disabled={busy || !acknowledged} data-testid="withdraw-link"
                             >{t('withdraw.link')}</button
                         >

@@ -3,6 +3,7 @@
     import { pickNote } from '../../lib/pickNote';
     import type { Nav } from '../pool/actions';
     import { t } from '../../i18n/index.svelte';
+    import { devMode } from '../../lib/devmode.svelte';
     import FilePick from '../../ui/FilePick.svelte';
     import SyncProgress from '../../ui/SyncProgress.svelte';
     import { noteStatus, syncPool, type NoteStatus } from '../../lib/sync';
@@ -45,7 +46,7 @@
             {#if !status.deposited}
                 <p data-testid="status-deposited">{t('check.notDeposited')}</p>
             {:else}
-                <p data-testid="status-deposited">{t('check.deposited', { leaf: status.leaf ?? '' })}</p>
+                <p data-testid="status-deposited">{devMode.on ? t('check.deposited', { leaf: status.leaf ?? '' }) : t('check.depositedSimple')}</p>
                 {#if status.copies > 1}<p class="warn">{t('check.copies', { n: status.copies })}</p>{/if}
                 {#if status.pending}<p class="warn" data-testid="status-pending">{t('check.pending')}</p>{/if}
             {/if}

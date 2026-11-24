@@ -81,6 +81,8 @@ test('the CSP is strict and enforced', async ({ page }) => {
 
 test('deposit, check and withdraw screens talk only to allowed hosts and never leak the note', async ({ page }) => {
     await setup(page);
+    // Developer mode: the ton:// link (no TON Connect) is checked too.
+    await page.addInitScript(() => localStorage.setItem('uroprotocol-dev', '1'));
     const seen = record(page.context());
     await page.goto('/');
 
@@ -363,6 +365,42 @@ test('EN/RU switch: English by default, Russian on request, remembered, the open
     await page.reload();
     await expect(page.getByTestId('tab-withdraw')).toContainText('Вывод');
     expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(['uroprotocol-lang']);
+    expect(await cspViolations(page)).toEqual([]);
+});
+
+test('the Mode tab switches between the user view and developer mode, which shows every detail and is remembered', async ({
+    page,
+}) => {
+    await setup(page);
+    await page.goto('/');
+    await expect(page.getByTestId('anonymity-set')).toBeVisible();
+    // Short view: the time and a refresh button, no address, root or source.
+    await expect(page.getByTestId('pool-info')).toContainText('Updated');
+    await expect(page.getByTestId('pool-info')).not.toContainText('kQCguF4');
+    await expect(page.getByTestId('pool-deposits')).toHaveCount(0);
+    await expect(page.getByTestId('show-link')).toHaveCount(0);
+    await expect(page.locator('footer')).toHaveText('Notes and proofs are made in this browser and never leave it.');
+
+    await page.getByTestId('tab-dev').click();
+    await expect(page.getByTestId('dev-off')).toHaveText('User');
+    await expect(page.getByTestId('dev-on')).toHaveText('Developer');
+    await expect(page.getByTestId('dev-off')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('dev-on').click();
+    await page.getByTestId('tab-pool').click();
+    await expect(page.getByTestId('pool-info')).toContainText('kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl');
+    await expect(page.getByTestId('pool-info')).toContainText('full history (toncenter)');
+    await expect(page.getByTestId('pool-deposits')).toHaveText('0');
+    await expect(page.getByTestId('show-link')).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByTestId('pool-deposits')).toHaveText('0');
+    expect(await page.evaluate(() => localStorage.getItem('uroprotocol-dev'))).toBe('1');
+
+    await page.getByTestId('tab-dev').click();
+    await page.getByTestId('dev-off').click();
+    expect(await page.evaluate(() => localStorage.getItem('uroprotocol-dev'))).toBeNull();
+    await page.getByTestId('tab-pool').click();
+    await expect(page.getByTestId('pool-info')).toContainText('Updated');
     expect(await cspViolations(page)).toEqual([]);
 });
 

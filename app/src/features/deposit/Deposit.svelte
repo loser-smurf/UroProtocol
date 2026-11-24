@@ -8,6 +8,7 @@
     import { addNote, markNoteSent, session, type SessionNote } from '../../lib/session.svelte';
     import { lastSync, syncPool, type NoteStatus, type Synced } from '../../lib/sync';
     import { ago, t } from '../../i18n/index.svelte';
+    import { devMode } from '../../lib/devmode.svelte';
     import { track } from '../../lib/track';
     import { coins } from '../../ui/format';
     import type { Nav } from '../pool/actions';
@@ -229,13 +230,12 @@
 
     {#if synced && !sent}
         <p>
-            {t('deposit.amountBefore')} <strong data-testid="deposit-amount">{coins(amount)}</strong>{t(
-                'deposit.amountAfter',
-                {
-                    pool: coins(choice.denomination),
-                    gas: tonAmount((BigInt(amount) - BigInt(choice.denomination)).toString()),
-                },
-            )}
+            {t('deposit.amountBefore')} <strong data-testid="deposit-amount">{coins(amount)}</strong>{devMode.on
+                ? t('deposit.amountAfter', {
+                      pool: coins(choice.denomination),
+                      gas: tonAmount((BigInt(amount) - BigInt(choice.denomination)).toString()),
+                  })
+                : t('deposit.amountAfterShort')}
         </p>
         {#if !current}
             <button onclick={prepareNote} disabled={preparing || syncing} data-testid="generate">{t('deposit.create')}</button>
@@ -262,9 +262,11 @@
             >
                 {sending ? t('deposit.confirmInWallet') : t('deposit.button', { pool: coins(choice.denomination) })}
             </button>
-            <button onclick={useLink} disabled={!kept || !understood || sending || syncing} data-testid="show-link"
-                >{t('deposit.link')}</button
-            >
+            {#if devMode.on}
+                <button onclick={useLink} disabled={!kept || !understood || sending || syncing} data-testid="show-link"
+                    >{t('deposit.link')}</button
+                >
+            {/if}
         </div>
         {#if !connected}<p class="muted">{t('deposit.connectHint')}</p>{/if}
         {#if current && !session.stored}
@@ -280,7 +282,9 @@
             <p class="ok" data-testid="deposit-sent">{t('deposit.sent')}</p>
             {#if ready && tracked}
                 <p class="ok" data-testid="deposit-ready">
-                    {t('deposit.ready', { leaf: tracked.leaf ?? '', ago: ago(tracked.depositUtime) })}
+                    {devMode.on
+                        ? t('deposit.ready', { leaf: tracked.leaf ?? '', ago: ago(tracked.depositUtime) })
+                        : t('deposit.readySimple', { ago: ago(tracked.depositUtime) })}
                 </p>
                 <p class="muted">{t('deposit.privacyHint')}</p>
                 {#if current}
@@ -290,7 +294,9 @@
                 {/if}
                 <button onclick={again}>{t('deposit.another')}</button>
             {:else if tracked?.deposited}
-                <p data-testid="deposit-inserting">{t('deposit.inserting', { leaf: tracked.leaf ?? '' })}</p>
+                <p data-testid="deposit-inserting">{devMode.on
+                        ? t('deposit.inserting', { leaf: tracked.leaf ?? '' })
+                        : t('deposit.insertingSimple')}</p>
             {:else}
                 <p data-testid="deposit-waiting">{t('deposit.waiting', { min: waitedMin })}</p>
             {/if}
