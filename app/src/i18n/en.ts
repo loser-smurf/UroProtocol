@@ -15,6 +15,8 @@ export const en = {
     'tab.docs': 'Docs',
 
     'wallet.disconnect': 'Disconnect',
+    'wallet.title': 'Connect a wallet',
+    'wallet.close': 'Close',
     'wallet.connect': 'Connect wallet',
     'wallet.pick':
         'Pick a testnet wallet. Its TON Connect bridge will see your IP address, your wallet address and what you sign.',

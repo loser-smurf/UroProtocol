@@ -48,9 +48,13 @@
 <style>
     .info {
         border: 1px solid var(--line);
-        border-radius: 8px;
-        padding: 0.75rem;
+        border-radius: 16px;
+        background: #faf7ff;
+        padding: 14px 16px;
         margin: 0.75rem 0;
+    }
+    .info strong {
+        font-variant-numeric: tabular-nums;
     }
     .grid {
         display: grid;

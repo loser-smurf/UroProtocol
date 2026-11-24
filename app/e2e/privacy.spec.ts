@@ -117,6 +117,12 @@ test('deposit, check and withdraw screens talk only to allowed hosts and never l
     await expect(page.getByTestId('wallet-mytonwallet')).toBeVisible();
     await page.getByTestId('wallet-tonkeeper').click();
     await page.waitForTimeout(1500);
+    // The wallet dialog stays open with the link; Escape and the close button both dismiss it.
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('wallet-close')).toHaveCount(0);
+    await page.getByTestId('connect').click();
+    await page.getByTestId('wallet-close').click();
+    await expect(page.getByTestId('wallet-close')).toHaveCount(0);
 
     // 12.5 and 12.4 with a note that is not deposited (the mocked pool is empty).
     await page.getByTestId('tab-check').click();

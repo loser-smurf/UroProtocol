@@ -30,26 +30,32 @@
     onMount(() => void loadSaved());
 </script>
 
-<main>
-    <header class="top">
-        <div class="brand">
-            <span class="logo" aria-hidden="true">◈</span>
-            <h1>UroProtocol</h1>
-            <span class="pill">{t('app.testnet')}</span>
-        </div>
-        <div class="actions">
-            <LangSwitch />
-            <WalletBar />
-        </div>
-    </header>
-    <p class="warn" data-testid="insecure">{t('app.insecure')}</p>
-    <nav class="tabs">
+<header class="shell header">
+    <a class="wordmark" href="./" aria-label="UroProtocol">
+        <img src="logo-96.webp" alt="" width="40" height="40" /><span>Uro<b>Protocol</b></span>
+    </a>
+    <nav class="tabs" aria-label="UroProtocol">
         {#each TABS as x (x.id)}
-            <button class:active={tab === x.id} onclick={() => open(x.id)} data-testid={`tab-${x.id}`}>
+            <button
+                aria-current={tab === x.id ? 'page' : undefined}
+                onclick={() => open(x.id)}
+                data-testid={`tab-${x.id}`}
+            >
                 <span class="icon" aria-hidden="true">{x.icon}</span><span>{t(x.label)}</span>
             </button>
         {/each}
     </nav>
+    <div class="actions">
+        <LangSwitch />
+        <WalletBar />
+    </div>
+</header>
+
+<main class="shell narrow">
+    <div class="status">
+        <span class="testnet"><i></i>TON {t('app.testnet')}</span>
+    </div>
+    <p class="warn" data-testid="insecure">{t('app.insecure')}</p>
     {#key tab}
         <Screen {nav} />
     {/key}
@@ -57,90 +63,136 @@
 </main>
 
 <style>
-    main {
-        max-width: 760px;
-        margin: 0 auto;
-        padding: 1rem 16px 3rem;
+    .shell {
+        width: min(1100px, calc(100% - 32px));
+        margin-inline: auto;
     }
-    .top {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 0.75rem;
-        flex-wrap: wrap;
+    .shell.narrow {
+        width: min(760px, calc(100% - 32px));
+        padding: 1.25rem 0 3rem;
     }
-    .brand {
+    .header {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: 24px;
+        min-height: 76px;
+        border-bottom: 1px solid var(--line);
     }
-    .logo {
-        display: inline-grid;
-        place-items: center;
-        width: 2.1rem;
-        height: 2.1rem;
-        border-radius: 10px;
-        background: var(--accent);
-        color: #fff;
-        font-size: 1.2rem;
+    .wordmark {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 1.55rem;
+        font-weight: 800;
+        letter-spacing: -0.05em;
+        color: var(--fg);
+        text-decoration: none;
+        flex-shrink: 0;
     }
-    h1 {
-        font-size: 1.35rem;
-        margin: 0;
+    .wordmark img {
+        mix-blend-mode: multiply;
     }
-    .pill {
-        font-size: 0.75rem;
-        padding: 0.1rem 0.5rem;
-        border-radius: 999px;
-        border: 1px solid var(--line);
+    .wordmark b {
+        font-weight: inherit;
+        color: var(--accent);
+    }
+    .tabs {
+        display: flex;
+        gap: 4px;
+        white-space: nowrap;
+    }
+    .tabs button {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 9px 13px;
+        border: 0;
+        border-radius: 9px;
+        background: transparent;
         color: var(--muted);
+        font-weight: 600;
+    }
+    .tabs button:hover,
+    .tabs button[aria-current='page'] {
+        background: #eee5ff;
+        color: var(--accent-ink);
     }
     .actions {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
-        flex-wrap: wrap;
+        gap: 10px;
+        margin-left: auto;
     }
-    .tabs {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 0.4rem;
-        margin-top: 1rem;
-        padding: 0.3rem;
-        background: var(--card);
-        border: 1px solid var(--line);
-        border-radius: 14px;
-    }
-    .tabs button {
+    .status {
         display: flex;
+        justify-content: flex-end;
+        margin-bottom: 0.5rem;
+    }
+    .testnet {
+        display: inline-flex;
         align-items: center;
-        justify-content: center;
-        gap: 0.4rem;
-        border: 0;
-        border-radius: 10px;
-        padding: 0.55rem 0.4rem;
-        background: transparent;
-        color: var(--muted);
-        font-weight: 600;
-        line-height: 1.2;
-        text-align: center;
+        gap: 8px;
+        padding: 6px 11px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--card);
+        color: #493675;
+        font-weight: 650;
+        font-size: 0.9rem;
     }
-    .tabs button.active {
-        background: color-mix(in srgb, var(--accent) 12%, var(--card));
-        color: var(--accent);
-    }
-    @media (max-width: 560px) {
-        .tabs button {
-            flex-direction: column;
-            gap: 0.15rem;
-            font-size: 0.8rem;
-        }
-        .tabs .icon {
-            font-size: 1.15rem;
-        }
+    .testnet i {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #7454cf;
     }
     footer {
         margin-top: 2rem;
         font-size: 0.9rem;
+        line-height: 1.55;
+    }
+    @media (max-width: 1180px) {
+        .header {
+            flex-wrap: wrap;
+            gap: 0 12px;
+            padding-top: 10px;
+        }
+        .tabs {
+            order: 3;
+            flex-basis: 100%;
+            padding-bottom: 8px;
+        }
+    }
+    @media (max-width: 560px) {
+        .wordmark {
+            font-size: 1.3rem;
+        }
+        .wordmark img {
+            width: 34px;
+            height: 34px;
+        }
+        .tabs {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            white-space: normal;
+        }
+        .tabs button {
+            flex-direction: column;
+            justify-content: center;
+            gap: 0.1rem;
+            padding: 7px 4px;
+            font-size: 0.78rem;
+            text-align: center;
+            line-height: 1.2;
+        }
+        .tabs .icon {
+            font-size: 1.1rem;
+        }
+        .actions {
+            flex-basis: 100%;
+            justify-content: space-between;
+            gap: 6px;
+            margin: 0 0 8px;
+        }
     }
 </style>

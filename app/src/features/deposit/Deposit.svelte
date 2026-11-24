@@ -70,6 +70,12 @@
         }
     }
 
+    function pickPool(i: number) {
+        if (choiceIndex === i) return;
+        choiceIndex = i;
+        refresh();
+    }
+
     /** A fresh note for this deposit, kept encrypted in this browser; the file is optional. */
     async function newNote(): Promise<SessionNote> {
         if (!synced) throw new Error(t('deposit.errNotSynced'));
@@ -175,19 +181,14 @@
 
 <section class="card">
     <h2>{t('deposit.title')}</h2>
-    <div class="row">
-        <span>{t('deposit.pool')}</span>
+    <p class="label">{t('deposit.pool')}</p>
+    <div class="segmented pools" role="group" aria-label={t('deposit.pool')}>
         {#each POOLS as p, i (p.label)}
-            <label class="check"
-                ><input
-                    type="radio"
-                    name="pool"
-                    value={i}
-                    disabled={syncing || preparing || current !== null}
-                    bind:group={choiceIndex}
-                    onchange={refresh}
-                />
-                {coins(p.denomination)}</label
+            <button
+                aria-pressed={choiceIndex === i}
+                disabled={syncing || preparing || current !== null}
+                onclick={() => pickPool(i)}
+                data-testid={`pool-${p.denomination}`}>{coins(p.denomination)}</button
             >
         {/each}
     </div>
@@ -291,6 +292,13 @@
 </section>
 
 <style>
+    .label {
+        margin: 0 0 0.45rem;
+        font-weight: 650;
+    }
+    .pools {
+        margin-bottom: 0.75rem;
+    }
     .track {
         border-left: 3px solid var(--accent);
         padding-left: 0.75rem;

@@ -15,6 +15,8 @@ export const ru: Record<Key, string> = {
     'tab.docs': 'Как это работает',
 
     'wallet.disconnect': 'Отключить',
+    'wallet.title': 'Подключить кошелёк',
+    'wallet.close': 'Закрыть',
     'wallet.connect': 'Подключить кошелёк',
     'wallet.pick':
         'Выберите кошелёк для тестовой сети. Его мост TON Connect увидит ваш IP-адрес, адрес кошелька и то, что вы подписываете.',

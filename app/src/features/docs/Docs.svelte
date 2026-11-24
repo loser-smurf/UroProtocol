@@ -113,7 +113,7 @@
     .layout {
         position: relative;
         left: 50%;
-        width: min(1240px, calc(100vw - 32px));
+        width: min(1100px, calc(100vw - 32px));
         transform: translateX(-50%);
         margin-top: 1rem;
         display: grid;
