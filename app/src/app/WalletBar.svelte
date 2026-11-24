@@ -4,6 +4,8 @@
     import { connect, connector, wallets, type Wallet, type WalletInfo } from '../lib/wallet';
     import { t } from '../i18n/index.svelte';
     import { prover } from '../lib/prover';
+    import { shortAddress } from '../lib/address';
+    import { screen } from '../lib/media.svelte';
 
     let wallet: Wallet | null = $state(null);
     let friendly = $state('');
@@ -51,9 +53,41 @@
         }
     }
 
-    /** UQAb…xyz9: the start and the end of an address. */
-    function short(a: string): string {
-        return a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-6)}` : a;
+    // Connected: a click on the address copies it (wide screens) or opens the wallet menu
+    // (phones, < 480 px): copy, disconnect. Nothing is copied without a click.
+    let menuOpen = $state(false);
+    let copied = $state(false);
+    let copyFailed = $state(false);
+    let bar: HTMLElement | undefined = $state();
+    let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+    async function copy() {
+        menuOpen = false;
+        copyFailed = false;
+        if (!friendly) return;
+        clearTimeout(copiedTimer);
+        try {
+            await navigator.clipboard.writeText(friendly);
+            copied = true;
+        } catch {
+            copied = false;
+            copyFailed = true;
+        }
+        copiedTimer = setTimeout(() => ((copied = false), (copyFailed = false)), 1500);
+    }
+
+    function onAddress() {
+        if (screen.narrow) menuOpen = !menuOpen;
+        else void copy();
+    }
+
+    function disconnect() {
+        menuOpen = false;
+        void connector.disconnect();
+    }
+
+    function outside(e: PointerEvent) {
+        if (menuOpen && bar && !bar.contains(e.target as Node)) menuOpen = false;
     }
 
     function choose(w: WalletInfo) {
@@ -66,18 +100,41 @@
     }
 </script>
 
-<div class="bar" data-testid="wallet-bar">
+<div class="bar" data-testid="wallet-bar" bind:this={bar}>
     {#if wallet}
-        <span class="connected" title={friendly}>
+        <button
+            class="connected"
+            title={friendly}
+            aria-label={t('wallet.connectedAs', { address: friendly })}
+            aria-haspopup={screen.narrow ? 'menu' : undefined}
+            aria-expanded={screen.narrow ? menuOpen : undefined}
+            onclick={onAddress}
+            data-testid="wallet-pill"
+        >
             <i aria-hidden="true"></i>
-            <span class="mono" data-testid="wallet-address">{short(friendly)}</span>
-        </span>
-        <button onclick={() => connector.disconnect()}>{t('wallet.disconnect')}</button>
+            <span class="mono" data-testid="wallet-address">{shortAddress(friendly)}</span>
+        </button>
+        {#if !screen.narrow}
+            <button onclick={disconnect} data-testid="wallet-disconnect">{t('wallet.disconnect')}</button>
+        {:else if menuOpen}
+            <div class="menu" role="menu" aria-label={t('wallet.menu')} data-testid="wallet-menu">
+                <p class="full mono">{friendly}</p>
+                <button role="menuitem" onclick={copy} data-testid="wallet-copy">{t('wallet.copy')}</button>
+                <button role="menuitem" onclick={disconnect} data-testid="wallet-disconnect"
+                    >{t('wallet.disconnect')}</button
+                >
+            </div>
+        {/if}
+        {#if copied}<span class="note" role="status" data-testid="wallet-copied">{t('wallet.copied')}</span>{/if}
+        {#if copyFailed}<span class="note bad" role="status">{t('wallet.copyFailed')}</span>{/if}
     {:else}
         <button class="primary" onclick={pick} data-testid="connect">{t('wallet.connect')}</button>
     {/if}
 </div>
-<svelte:window onkeydown={(e) => e.key === 'Escape' && (picking = false)} />
+<svelte:window
+    onpointerdown={outside}
+    onkeydown={(e) => e.key === 'Escape' && ((picking = false), (menuOpen = false))}
+/>
 {#if picking && !wallet}
     <div class="backdrop" role="presentation" onclick={() => (picking = false)}></div>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="wallet-title">
@@ -125,21 +182,33 @@
 
 <style>
     .bar {
+        position: relative;
         display: flex;
+        flex-wrap: nowrap;
         gap: 8px;
         align-items: center;
+        min-width: 0;
         white-space: nowrap;
     }
-    .connected {
+    .bar > button {
+        flex-shrink: 0;
+    }
+    .bar > button.connected {
         display: inline-flex;
+        flex-shrink: 1;
         align-items: center;
         gap: 8px;
+        min-width: 0;
         min-height: 40px;
         padding: 0.45rem 0.8rem;
+        border: 1px solid transparent;
         border-radius: 12px;
         background: var(--accent-soft);
         color: var(--accent-ink);
         font-weight: 650;
+    }
+    .bar > button.connected:hover:not(:disabled) {
+        background: #e4d8fd;
     }
     .connected i {
         width: 8px;
@@ -155,6 +224,47 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         word-break: normal;
+        font-variant-numeric: tabular-nums;
+    }
+    .menu {
+        position: absolute;
+        z-index: 30;
+        top: calc(100% + 6px);
+        right: 0;
+        display: grid;
+        gap: 4px;
+        width: min(300px, calc(100vw - 32px));
+        padding: 8px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--card);
+        box-shadow: 0 12px 30px #1a0c4a26;
+        white-space: normal;
+    }
+    .menu .full {
+        margin: 2px 4px 6px;
+        color: var(--muted);
+        font-size: 0.8rem;
+        user-select: all;
+    }
+    .menu button {
+        border: 0;
+        text-align: left;
+    }
+    .note {
+        position: absolute;
+        z-index: 31;
+        top: calc(100% + 6px);
+        right: 0;
+        padding: 4px 10px;
+        border-radius: 8px;
+        background: var(--fg);
+        color: #fff;
+        font-size: 0.8rem;
+        font-weight: 650;
+    }
+    .note.bad {
+        background: var(--bad);
     }
     .backdrop {
         position: fixed;
@@ -277,20 +387,13 @@
             scale: 0.96;
         }
     }
-    @media (max-width: 720px) {
-        .bar > * {
-            flex: 1 1 auto;
-        }
+    @media (max-width: 719px) {
         .bar > button {
-            flex: 0 0 auto;
-            padding: 0.5rem 0.8rem;
+            padding: 0.5rem 0.7rem;
             font-size: 0.9rem;
         }
-        .bar > button.primary {
-            flex: 1 1 auto;
-        }
-        .connected {
-            min-width: 0;
+        .bar > button.connected {
+            padding: 0.45rem 0.7rem;
         }
     }
     @media (max-width: 520px) {

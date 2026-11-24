@@ -105,10 +105,16 @@
         background: #eee5ff;
         color: var(--accent-ink);
     }
+    /* One row that never wraps: it takes what is left after the logo and the address pill
+       shrinks first (WalletBar). */
     .actions {
         display: flex;
+        flex: 1 1 0;
+        flex-wrap: nowrap;
+        justify-content: flex-end;
         align-items: center;
         gap: 10px;
+        min-width: 0;
         margin-left: auto;
     }
     .status {
@@ -151,25 +157,31 @@
             padding-bottom: 8px;
         }
     }
-    /* Phone and narrow tablet: logo and language on the first row, the wallet on its own
-       full-width row, then the tabs; a connected address then always fits on one line. */
-    @media (max-width: 720px) {
+    @media (max-width: 719px) {
+        .header {
+            gap: 0 8px;
+        }
         .actions {
-            display: contents;
+            gap: 6px;
         }
-        .actions :global(.langs) {
-            margin-left: auto;
-        }
-        .actions :global(.bar) {
-            order: 2;
-            flex-basis: 100%;
-            margin: 2px 0 10px;
+    }
+    /* The icon alone is the logo where the name does not fit beside the controls: under 400 px,
+       and at 480-559 px, where the language is two buttons and "Disconnect" is in the row. */
+    @media (max-width: 399px), (min-width: 480px) and (max-width: 559px) {
+        .wordmark span {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
         }
     }
     @media (max-width: 560px) {
         .wordmark {
             font-size: 1.3rem;
         }
+
         .wordmark img {
             width: 34px;
             height: 34px;

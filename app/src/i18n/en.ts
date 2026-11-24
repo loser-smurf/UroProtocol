@@ -56,6 +56,11 @@ export const en = {
 
     'deposit.title': 'Deposit',
     'deposit.pool': 'Pool:',
+    'wallet.connectedAs': 'Connected wallet: {address}',
+    'wallet.copy': 'Copy address',
+    'wallet.copied': 'Copied',
+    'wallet.copyFailed': 'Could not copy',
+    'wallet.menu': 'Wallet menu',
     'sync.step': 'Step {n} of {total}',
     'sync.pool': 'checking the pool contract',
     'sync.history': 'downloading the pool history',

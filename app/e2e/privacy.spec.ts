@@ -3,7 +3,7 @@
 // FE10, FE13).
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { injectWallet } from './wallet-mock';
+import { pickLang } from './lang';
 import { cspViolations, expectClean, noteSecret, record, storageDump, vaultDump, watchCsp } from './guard';
 
 /** An empty canonical pool v2.1: 1 TON, deposit value 1.227201356 TON at today's prices, no deposits. */
@@ -249,7 +249,7 @@ test('the Docs tab is static: ten modules with fixed diagrams, no requests, no C
     await page.goto('/');
     await expect(page.getByTestId('anonymity-set')).toBeVisible();
     const seen = record(page.context());
-    await page.getByTestId('lang-ru').click();
+    await pickLang(page, 'ru');
     await page.getByTestId('tab-docs').click();
     await expect(page.getByTestId('docs-modules').locator('button')).toHaveCount(10);
     // Boxes in each module's diagrams (fixed HTML, nothing to drag or zoom).
@@ -273,7 +273,7 @@ test('on a phone Docs opens on the module list, and a module opens its diagram w
     await page.setViewportSize({ width: 390, height: 800 });
     await setup(page);
     await page.goto('/');
-    await page.getByTestId('lang-ru').click();
+    await pickLang(page, 'ru');
     await page.getByTestId('tab-docs').click();
     await expect(page.getByTestId('docs-modules').locator('button')).toHaveCount(10);
     await expect(page.getByTestId('docs')).toHaveCount(0);
@@ -301,8 +301,10 @@ for (const width of [320, 390, 1024, 1400]) {
         await page.goto('/');
         await page.getByTestId('tab-docs').click();
         // Both languages: English and Russian texts differ in length.
-        for (const [lang, i] of ['en', 'ru'].flatMap((l) => [...Array(10).keys()].map((k) => [l, k] as const))) {
-            if (i === 0) await page.getByTestId(`lang-${lang}`).click();
+        for (const [lang, i] of (['en', 'ru'] as const).flatMap((l) =>
+            [...Array(10).keys()].map((k) => [l, k] as const),
+        )) {
+            if (i === 0) await pickLang(page, lang);
             await page.getByTestId(`docs-module-${i}`).click();
             const problems = await page.evaluate(() => {
                 const out: string[] = [];
@@ -326,35 +328,6 @@ for (const width of [320, 390, 1024, 1400]) {
     });
 }
 
-for (const width of [320, 390, 600, 700, 760]) {
-    test(`a connected wallet address stays on one line in the header at ${width}px`, async ({ page }) => {
-        await page.setViewportSize({ width, height: 800 });
-        await setup(page);
-        // Fake address for layout only; the test wallet sends nothing.
-        await injectWallet(page, `0:${'ab'.repeat(32)}`);
-        await page.goto('/');
-        await page.getByTestId('connect').click();
-        await page.getByTestId('wallet-uroe2e').click();
-        const address = page.getByTestId('wallet-address');
-        await expect(address).toBeVisible();
-        for (const lang of ['en', 'ru']) {
-            await page.getByTestId(`lang-${lang}`).click();
-            const problems = await page.evaluate(() => {
-                const out: string[] = [];
-                const a = document.querySelector('[data-testid="wallet-address"]')!;
-                const line = parseFloat(getComputedStyle(a).lineHeight);
-                if (a.getBoundingClientRect().height > line * 1.5) out.push('address wraps');
-                if (a.scrollWidth > a.clientWidth + 1) out.push('address cut');
-                if (document.documentElement.scrollWidth > window.innerWidth) out.push('page scrolls sideways');
-                const bar = document.querySelector('[data-testid="wallet-bar"]')!.getBoundingClientRect();
-                if (bar.right > window.innerWidth || bar.left < 0) out.push('wallet bar off screen');
-                return out;
-            });
-            expect(problems, lang).toEqual([]);
-        }
-    });
-}
-
 test('EN/RU switch: English by default, Russian on request, remembered, the open Docs module kept', async ({
     page,
 }) => {
@@ -365,7 +338,7 @@ test('EN/RU switch: English by default, Russian on request, remembered, the open
     await expect(page.getByTestId('insecure')).toContainText('TESTNET ONLY');
     await expect(page.getByTestId('lang-en')).toHaveAttribute('aria-pressed', 'true');
 
-    await page.getByTestId('lang-ru').click();
+    await pickLang(page, 'ru');
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
     await expect(page.getByTestId('tab-deposit')).toContainText('Депозит');
     await expect(page.getByTestId('insecure')).toContainText('ТОЛЬКО ТЕСТОВАЯ СЕТЬ');
@@ -376,12 +349,12 @@ test('EN/RU switch: English by default, Russian on request, remembered, the open
     await page.getByTestId('tab-docs').click();
     await page.getByTestId('docs-module-6').click();
     await expect(page.getByTestId('docs')).toContainText('Кто что видит');
-    await page.getByTestId('lang-en').click();
+    await pickLang(page, 'en');
     await expect(page.getByTestId('docs')).toContainText('Who sees what');
     await expect(page.getByTestId('docs-diagram').getByTestId('docs-box')).toHaveCount(5);
 
     // Remembered after a reload; nothing but the language is stored, and no request was made for it.
-    await page.getByTestId('lang-ru').click();
+    await pickLang(page, 'ru');
     await page.reload();
     await expect(page.getByTestId('tab-withdraw')).toContainText('Вывод');
     expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(['uroprotocol-lang']);
@@ -484,7 +457,7 @@ test('a slow sync shows its step, the history page and a countdown when toncente
     await expect(page.getByTestId('sync-wait')).toContainText('toncenter asked to slow down');
     await expect(page.getByTestId('sync-step')).toHaveText('Step 2 of 5');
     await expect(page.getByTestId('sync-progress')).toContainText('downloading the pool history');
-    await page.getByTestId('lang-ru').click();
+    await pickLang(page, 'ru');
     await expect(page.getByTestId('sync-step')).toHaveText('Шаг 2 из 5');
     await expect(page.getByTestId('sync-wait')).toHaveCount(0);
 

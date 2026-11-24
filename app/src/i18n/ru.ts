@@ -56,6 +56,11 @@ export const ru: Record<Key, string> = {
 
     'deposit.title': 'Депозит',
     'deposit.pool': 'Пул:',
+    'wallet.connectedAs': 'Подключённый кошелёк: {address}',
+    'wallet.copy': 'Скопировать адрес',
+    'wallet.copied': 'Скопировано',
+    'wallet.copyFailed': 'Не удалось скопировать',
+    'wallet.menu': 'Меню кошелька',
     'sync.step': 'Шаг {n} из {total}',
     'sync.pool': 'проверяю контракт пула',
     'sync.history': 'загружаю историю пула',
