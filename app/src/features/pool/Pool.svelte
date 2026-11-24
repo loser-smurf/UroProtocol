@@ -1,7 +1,10 @@
 <script lang="ts">
     // The Pool tab: deposit, withdraw and check a note, chosen with a segmented switch (UroIndex
     // .trade-mode). Switching keeps nothing secret anywhere but in the session.
+    import { onMount } from 'svelte';
     import { t } from '../../i18n/index.svelte';
+    import { POOLS } from '../../lib/config';
+    import { prefetchPools, stopPrefetch } from '../../lib/sync';
     import type { SessionNote } from '../../lib/session.svelte';
     import { ACTIONS, type Nav } from './actions';
 
@@ -18,6 +21,12 @@
             action = 'withdraw';
         },
     };
+
+    // The other pools sync in the background after the one on screen (FE18).
+    onMount(() => {
+        void prefetchPools(POOLS);
+        return stopPrefetch;
+    });
 
     function pick(id: string) {
         selectedNote = null;

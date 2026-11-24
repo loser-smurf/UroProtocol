@@ -22,6 +22,14 @@ export function stage(s: Stage, source?: 'indexer' | 'direct') {
     syncProgress.retryAt = 0;
 }
 
+/** Background syncs stop at their next request once this is set (the user left the Pool tab). */
+export const backgroundSync = { stopped: false, abort: new AbortController() };
+
+/** A sync the user waits for is running: background syncs hold their requests until it ends. */
+export function foregroundActive(): boolean {
+    return active > 0;
+}
+
 /** Runs one sync; the progress clears when the last running sync ends. */
 export async function tracked<T>(run: () => Promise<T>): Promise<T> {
     active++;

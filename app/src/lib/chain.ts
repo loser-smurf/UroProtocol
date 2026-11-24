@@ -2,7 +2,7 @@
 // public), or the indexer's snapshot. Only whole-pool requests: all transactions of the pool,
 // its getters, the snapshot. Nothing names a note, commitment, leaf or nullifier (FE6).
 import { INDEXER_URL, TONCENTER_API } from './config';
-import { syncProgress } from './progress.svelte';
+import { backgroundSync, foregroundActive, syncProgress } from './progress.svelte';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let lastCall = 0;
@@ -17,19 +17,32 @@ async function throttle() {
 const REQUEST_TIMEOUT_MS = 12_000;
 const FETCH: RequestInit = { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error' };
 
-async function call(method: string, query: Record<string, string> | null, body?: unknown): Promise<unknown> {
+/** `background`: a prefetch nobody waits for; it lets every foreground sync go first and shows
+ * nothing in the progress. */
+async function call(
+    method: string,
+    query: Record<string, string> | null,
+    body?: unknown,
+    background = false,
+): Promise<unknown> {
     let last = '';
     for (let attempt = 0; attempt < 6; attempt++) {
-        if (attempt > 0) {
+        if (background) {
+            while (foregroundActive() && !backgroundSync.stopped) await sleep(250);
+            if (backgroundSync.stopped) throw new Error('background sync stopped');
+        }
+        if (attempt > 0 && !background) {
             // Shown to the user: toncenter asked to slow down, the next try is at this time.
             syncProgress.retryAt = Math.max(Date.now(), lastCall + 1100) + 1500 * attempt;
         }
         await throttle();
         if (attempt > 0) await sleep(1500 * attempt);
-        syncProgress.retryAt = 0;
+        if (!background) syncProgress.retryAt = 0;
         const url = new URL(`${TONCENTER_API}/${method}`);
         for (const [k, v] of Object.entries(query ?? {})) url.searchParams.set(k, v);
-        const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+        const timer = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+        // A background request is also cut when the user leaves the Pool tab.
+        const signal = background ? AbortSignal.any([timer, backgroundSync.abort.signal]) : timer;
         const timeout = `toncenter ${method} timed out`;
         let resp: Response;
         try {
@@ -80,7 +93,12 @@ export function forgetTransactions(pool: string) {
     known.delete(pool);
 }
 
-async function transactionsFrom(pool: string, archival: boolean, have: TxJson[] = []): Promise<TxJson[]> {
+async function transactionsFrom(
+    pool: string,
+    archival: boolean,
+    have: TxJson[] = [],
+    background = false,
+): Promise<TxJson[]> {
     const PAGE = 50;
     const all: TxJson[] = [];
     const seen = new Set<string>();
@@ -93,7 +111,7 @@ async function transactionsFrom(pool: string, archival: boolean, have: TxJson[] 
             q.lt = cursor.lt;
             q.hash = cursor.hash;
         }
-        const page = (await call('getTransactions', q)) as TxJson[];
+        const page = (await call('getTransactions', q, undefined, background)) as TxJson[];
         if (!Array.isArray(page)) throw new Error('toncenter: transactions are not a list');
         let fresh = 0;
         for (const t of page) {
@@ -106,7 +124,7 @@ async function transactionsFrom(pool: string, archival: boolean, have: TxJson[] 
             all.push(t);
             fresh++;
         }
-        syncProgress.page++;
+        if (!background) syncProgress.page++;
         const last = page[page.length - 1];
         if (reached) return [...all, ...have];
         if (fresh === 0 || page.length < PAGE || !last) break;
@@ -116,18 +134,18 @@ async function transactionsFrom(pool: string, archival: boolean, have: TxJson[] 
 }
 
 /** Every transaction of the pool as a JSON array (any order; WASM sorts and checks). */
-export async function poolTransactions(pool: string): Promise<string> {
+export async function poolTransactions(pool: string, background = false): Promise<string> {
     const fetched = known.has(pool);
     const have = known.get(pool) ?? [];
     let all: TxJson[];
     try {
         // With a known history only the newest pages are needed: a regular node has them.
-        all = await transactionsFrom(pool, !fetched, have);
+        all = await transactionsFrom(pool, !fetched, have, background);
     } catch (e) {
         // Archival nodes are often busy on testnet (code 5xx); a regular node keeps only
         // recent history, and the leaf-order and root checks then fail instead of guessing.
         if (!fetched && e instanceof Error && /code 5\d\d|getTransactions timed out/.test(e.message))
-            all = await transactionsFrom(pool, false);
+            all = await transactionsFrom(pool, false, [], background);
         else throw e;
     }
     known.set(pool, all);
@@ -135,8 +153,8 @@ export async function poolTransactions(pool: string): Promise<string> {
 }
 
 /** A get-method returning one integer, as `0x…` hex. */
-export async function getter(pool: string, method: string): Promise<string> {
-    const r = (await call('runGetMethod', null, { address: pool, method, stack: [] })) as {
+export async function getter(pool: string, method: string, background = false): Promise<string> {
+    const r = (await call('runGetMethod', null, { address: pool, method, stack: [] }, background)) as {
         exit_code: number;
         stack: [string, string][];
     };

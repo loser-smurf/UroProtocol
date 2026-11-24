@@ -252,9 +252,10 @@ test('the Docs tab is static: ten modules with fixed diagrams, no requests, no C
     await setup(page);
     await page.goto('/');
     await expect(page.getByTestId('anonymity-set')).toBeVisible();
-    const seen = record(page.context());
     await pickLang(page, 'ru');
+    // The Pool tab syncs the other pools in the background; leaving it stops them.
     await page.getByTestId('tab-docs').click();
+    const seen = record(page.context());
     await expect(page.getByTestId('docs-modules').locator('button')).toHaveCount(10);
     // Boxes in each module's diagrams (fixed HTML, nothing to drag or zoom).
     const boxes = [3, 3, 5, 5, 9, 5, 5, 8, 5, 3];
@@ -471,48 +472,72 @@ test('a slow sync shows its step, the history page and a countdown when toncente
     expect(await cspViolations(page)).toEqual([]);
 });
 
-test('a pool seen in this tab shows at once, and a re-sync fetches only the newest transactions', async ({ page }) => {
-    await setup(page);
-    // The mock answers for whichever pool is asked; the denomination follows the test's pick.
-    let denomination = 1_000_000_000n;
-    const calls: string[] = [];
+/** Raw `0:…` form of a user-friendly address (base64url: flags, workchain, 32-byte hash, crc). */
+function rawOf(friendly: string): string {
+    const b = Buffer.from(friendly.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+    return `${b.readInt8(1)}:${b.subarray(2, 34).toString('hex')}`;
+}
+
+/** The canonical pools (docs/spec.md §30) by raw address; the 1000 one is not deployed. */
+const DEPLOYED: Record<string, bigint> = {
+    [rawOf('kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl')]: 1_000_000_000n,
+    [rawOf('kQAgYv3jJ5u2cpnsG8pJUtfsREceU4FDYn4nWvP0NAqmv9J3')]: 10_000_000_000n,
+    [rawOf('kQDdwdpGzDYUTShz4d0N6NkR-EQk50hvg383piENKl9TxIOo')]: 50_000_000_000n,
+    [rawOf('kQDTYF2GwJW2kWo7SIFukubWAF3CRdEs3r-OIHpfmTkhhciL')]: 100_000_000_000n,
+};
+
+/** Empty canonical pools answered by address; every request is logged as "<pool>/<method>". */
+async function mockPools(page: Page, calls: string[]) {
     await page.route('https://testnet.toncenter.com/api/v2/**', async (route) => {
         const url = new URL(route.request().url());
         if (route.request().method() === 'OPTIONS') return mockToncenter(route);
+        const headers = { 'access-control-allow-origin': '*' };
         if (url.pathname.endsWith('/getTransactions')) {
-            calls.push(`tx archival=${url.searchParams.get('archival')}`);
-            return mockToncenter(route);
+            const den = DEPLOYED[url.searchParams.get('address') ?? ''];
+            calls.push(`${den ?? '?'}/tx archival=${url.searchParams.get('archival')}`);
+            return route.fulfill({ json: { ok: true, result: [] }, headers });
         }
-        const { method } = route.request().postDataJSON() as { method: string };
-        calls.push(method);
+        const { address, method } = route.request().postDataJSON() as { address: string; method: string };
+        const den = DEPLOYED[address];
+        calls.push(`${den ?? '?'}/${method}`);
         const value =
-            method === 'getDenomination'
-                ? `0x${denomination.toString(16)}`
-                : method === 'getDepositValue'
-                  ? `0x${(denomination + 227_201_356n).toString(16)}`
-                  : GETTERS[method];
+            den === undefined
+                ? undefined
+                : method === 'getDenomination'
+                  ? `0x${den.toString(16)}`
+                  : method === 'getDepositValue'
+                    ? `0x${(den + 227_201_356n).toString(16)}`
+                    : GETTERS[method];
         return route.fulfill({
-            json: { ok: true, result: { exit_code: 0, stack: [['num', value]] } },
-            headers: { 'access-control-allow-origin': '*' },
+            json: { ok: true, result: { exit_code: value ? 0 : -13, stack: value ? [['num', value]] : [] } },
+            headers,
         });
     });
+}
+
+test('other pools sync in the background; a pool seen in this tab shows at once; a re-sync fetches only the newest transactions', async ({
+    page,
+}) => {
+    await setup(page);
+    const calls: string[] = [];
+    await mockPools(page, calls);
 
     await page.goto('/');
     await expect(page.getByTestId('anonymity-set')).toBeVisible();
-    expect(calls.filter((c) => c === 'getDenomination')).toHaveLength(1);
-    expect(calls).toContain('tx archival=true');
-
-    denomination = 10_000_000_000n;
-    await page.getByTestId('pool-10000000000').click();
-    await expect(page.getByTestId('deposit-amount')).toContainText('10.2272');
+    // The pool on screen first: its whole sync comes before any request for another pool.
+    const firstOther = calls.findIndex((c) => !c.startsWith('1000000000/'));
+    expect(calls.slice(0, firstOther).filter((c) => c === '1000000000/getRoot')).toHaveLength(1);
+    // Then the other deployed pools in the background, without progress on screen.
+    for (const den of ['10000000000', '50000000000', '100000000000'])
+        await expect.poll(() => calls.includes(`${den}/getWithdrawMinValue`), { timeout: 90_000 }).toBe(true);
     await expect(page.getByTestId('sync-progress')).toHaveCount(0);
 
-    // Back to the 1-Gram pool: its last sync shows at once, nothing is asked.
+    // A pool synced in the background shows at once, nothing is asked.
     calls.length = 0;
-    denomination = 1_000_000_000n;
+    await page.getByTestId('pool-10000000000').click();
+    await expect(page.getByTestId('deposit-amount')).toContainText('10.2272');
     await page.getByTestId('pool-1000000000').click();
     await expect(page.getByTestId('deposit-amount')).toContainText('1.2272');
-    await expect(page.getByTestId('anonymity-set')).toBeVisible();
     await page.waitForTimeout(500);
     expect(calls).toEqual([]);
 
@@ -521,6 +546,6 @@ test('a pool seen in this tab shows at once, and a re-sync fetches only the newe
     await page.getByTestId('refresh').click();
     await expect(page.getByTestId('refresh')).toBeEnabled();
     await expect(page.getByTestId('sync-progress')).toHaveCount(0);
-    expect(calls).not.toContain('getDenomination');
-    expect(calls.filter((c) => c.startsWith('tx'))).toEqual(['tx archival=false']);
+    expect(calls).not.toContain('1000000000/getDenomination');
+    expect(calls.filter((c) => c.includes('/tx'))).toEqual(['1000000000/tx archival=false']);
 });
