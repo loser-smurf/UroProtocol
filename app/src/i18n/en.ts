@@ -26,6 +26,7 @@ export const en = {
     'dep.download': 'Download the note',
     'dep.downloadAgain': 'Download the note again',
     'dep.savedCheck': 'I saved the note',
+    'dep.savedOk': 'Note saved',
     'dep.alsoInBrowser': 'Also kept in this browser (encrypted).',
     'dep.saveFirst': 'Save the note first',
     'dep.errRejected': 'You declined the transfer in the wallet. Nothing was sent.',

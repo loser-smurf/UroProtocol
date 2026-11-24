@@ -528,6 +528,16 @@ test('Deposit on a phone: 3-column amounts, note card on the first screen, stick
                 if (Math.abs(cost.top - label.top) > 4) out.push('cost row wraps');
                 if (getComputedStyle(document.querySelector('[data-testid="anonymity-set"]')!).textAlign !== 'left')
                     out.push('privacy not left-aligned');
+                const card = r('[data-testid="note-card"]');
+                const priv = r('[data-testid="anonymity-set"]');
+                if (Math.abs(card.left - priv.left) > 1 || Math.abs(card.right - priv.right) > 1)
+                    out.push('note card not as wide as the privacy block');
+                if (getComputedStyle(document.querySelector('[data-testid="note-card"]')!).textAlign !== 'left')
+                    out.push('note card not left-aligned');
+                const btn = r('[data-testid="deposit"]');
+                if (btn.height < 50 || btn.height > 56) out.push(`Deposit is ${btn.height}px high`);
+                if (Math.abs(btn.left - card.left) > 1 || Math.abs(btn.right - card.right) > 1)
+                    out.push('Deposit not as wide as the content');
                 if (document.documentElement.scrollWidth > window.innerWidth) out.push('page scrolls sideways');
                 return out;
             });
@@ -535,6 +545,11 @@ test('Deposit on a phone: 3-column amounts, note card on the first screen, stick
         }
     }
     await expect(page.getByTestId('deposit')).toHaveAttribute('title', 'Сначала сохраните ноту');
+    await expect(page.getByTestId('deposit-hint')).toHaveText('Сначала сохраните ноту');
+    await expect(page.getByTestId('note-saved-ok')).toHaveCount(0);
+    await page.getByTestId('confirm-saved').check();
+    await expect(page.getByTestId('note-saved-ok')).toHaveText('✓ Нота сохранена');
+    await expect(page.getByTestId('deposit-hint')).not.toHaveText('Сначала сохраните ноту');
 });
 
 test('every English key has a Russian translation and the other way round', async () => {

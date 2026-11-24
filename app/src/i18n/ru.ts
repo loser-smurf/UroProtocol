@@ -26,6 +26,7 @@ export const ru: Record<Key, string> = {
     'dep.download': 'Скачать ноту',
     'dep.downloadAgain': 'Скачать ноту ещё раз',
     'dep.savedCheck': 'Я сохранил ноту',
+    'dep.savedOk': 'Нота сохранена',
     'dep.alsoInBrowser': 'Также сохранена в этом браузере (зашифрованно).',
     'dep.saveFirst': 'Сначала сохраните ноту',
     'dep.errRejected': 'Вы отклонили перевод в кошельке. Ничего не отправлено.',

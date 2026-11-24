@@ -352,6 +352,7 @@
                     />
                     {t('dep.savedCheck')}
                 </label>
+                {#if saved}<p class="saved-ok" data-testid="note-saved-ok">✓ {t('dep.savedOk')}</p>{/if}
                 {#if current?.vaultId}
                     <p class="muted small" data-testid="note-saved">{t('dep.alsoInBrowser')}</p>
                 {:else if current && !session.stored}
@@ -359,9 +360,9 @@
                 {/if}
             </div>
 
-            <div class="row go">
+            <div class="go">
                 <button
-                    class="primary big"
+                    class="primary deposit-button"
                     onclick={deposit}
                     disabled={!kept || !saved || !connected || sending || syncing}
                     title={!saved ? t('dep.saveFirst') : !connected ? t('deposit.connectHint') : undefined}
@@ -369,12 +370,12 @@
                 >
                     {sending ? t('deposit.confirmInWallet') : t('deposit.button', { pool: coins(choice.denomination) })}
                 </button>
+                {#if !saved}
+                    <p class="muted small hint" data-testid="deposit-hint">{t('dep.saveFirst')}</p>
+                {:else if !connected}
+                    <p class="muted small hint" data-testid="deposit-hint">{t('deposit.connectHint')}</p>
+                {/if}
             </div>
-            {#if !saved}
-                <p class="muted small">{t('dep.saveFirst')}</p>
-            {:else if !connected}
-                <p class="muted small">{t('deposit.connectHint')}</p>
-            {/if}
             {#if sendError}
                 <p class="error" role="alert" data-testid="deposit-send-error">{sendError}</p>
                 {#if devMode.on}<p class="raw mono">{sendErrorRaw}</p>{/if}
@@ -484,7 +485,7 @@
         align-items: flex-start;
         max-width: 34rem;
         margin: 0.6rem auto;
-        padding: 0.5rem 0.75rem;
+        padding: 12px 14px;
         border-radius: 12px;
         text-align: left;
     }
@@ -561,13 +562,15 @@
         text-align: right;
         font-variant-numeric: tabular-nums;
     }
+    /* Same width, radius and padding as the privacy block; a light accent border. */
     .note-card {
-        max-width: 30rem;
-        margin: 1rem auto;
-        padding: 16px 18px;
-        border: 2px solid var(--accent);
-        border-radius: 18px;
+        max-width: 34rem;
+        margin: 16px auto;
+        padding: 12px 14px;
+        border: 1.5px solid color-mix(in srgb, var(--accent) 40%, transparent);
+        border-radius: 12px;
         background: var(--accent-softer);
+        text-align: left;
     }
     .note-card p {
         margin: 0.4rem 0 0.8rem;
@@ -575,7 +578,6 @@
     .note-head {
         display: flex;
         align-items: center;
-        justify-content: center;
         gap: 8px;
     }
     .note-head h3 {
@@ -590,16 +592,38 @@
         stroke-width: 2;
         stroke-linecap: round;
     }
+    .note-card :global(.row),
     .note-card :global(label.check) {
-        justify-content: center;
+        justify-content: flex-start;
         font-weight: 600;
+    }
+    .note-card :global(.row button) {
+        min-height: 44px;
+    }
+    .note-card :global(label.check) {
+        margin-bottom: 0;
+    }
+    .saved-ok {
+        margin: 2px 0 0 1.6rem;
+        color: var(--ok);
+        font-size: 0.85rem;
+        font-weight: 650;
+    }
+    .go {
+        max-width: 34rem;
+        margin: 16px auto 0;
+        text-align: center;
+    }
+    .deposit-button {
+        width: 100%;
+        min-height: 52px;
+        font-size: 1.1rem;
+    }
+    .hint {
+        margin: 6px 0 0;
     }
     .note-card .warn {
         text-align: left;
-    }
-    button.big {
-        font-size: 1.1rem;
-        padding: 0.75rem 1.6rem;
     }
     .status {
         display: grid;
@@ -696,28 +720,17 @@
             margin: 6px 0 12px;
         }
         .note-card {
-            margin: 12px 0;
-            padding: 14px;
-        }
-        .note-head {
-            justify-content: flex-start;
-        }
-        .note-card :global(.row),
-        .note-card :global(label.check) {
-            justify-content: flex-start;
+            margin: 16px 0;
         }
         .go {
             position: sticky;
             bottom: 0;
             z-index: 5;
-            margin: 0 -16px -16px;
+            margin: 16px -16px -16px;
             padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
             border-radius: 0 0 20px 20px;
-            background: var(--card);
+            background: var(--bg);
             box-shadow: 0 -6px 16px #2317441a;
-        }
-        .go button {
-            width: 100%;
         }
         dl {
             grid-template-columns: minmax(0, 1fr);
@@ -726,6 +739,12 @@
         dd {
             margin-bottom: 6px;
             text-align: left;
+        }
+    }
+    /* Very narrow screens: the note buttons one under the other, full width. */
+    @media (max-width: 359px) {
+        .note-card :global(.row button) {
+            width: 100%;
         }
     }
 </style>
