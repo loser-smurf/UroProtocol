@@ -207,14 +207,20 @@ test('the browser keeps the note only encrypted, restores it after a reload and 
     await expect(page.getByTestId('unreadable-notes')).toContainText('1 stored note');
     expect(await page.content()).not.toContain(secret);
 
-    // Delete asks first; cancelling keeps it, accepting removes it from the page and the storage.
-    page.once('dialog', (d) => d.dismiss());
+    // Delete asks first, on the page (no browser dialog, which a browser may block); cancelling
+    // keeps it, confirming removes it from the page and the storage at once, without errors.
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    page.on('dialog', (d) => errors.push(`unexpected dialog: ${d.message()}`));
     await page.getByTestId('forget-note-0').click();
+    await page.getByTestId('cancel-delete-0').click();
     await expect(page.getByTestId('session-note-0')).toBeVisible();
-    page.once('dialog', (d) => d.accept());
     await page.getByTestId('forget-note-0').click();
+    await page.getByTestId('confirm-delete-0').click();
     await expect(page.getByTestId('session-note-0')).toHaveCount(0);
     expect((await vaultDump(page)).records.map((r) => JSON.parse(r).id)).toEqual(['forged']);
+    expect(errors).toEqual([]);
 
     // "Delete all" clears what is left, including the unreadable record.
     await page.reload();
@@ -225,10 +231,34 @@ test('the browser keeps the note only encrypted, restores it after a reload and 
     await page.getByTestId('confirm-saved').check();
     await expect(page.getByTestId('note-saved')).toContainText('Also kept in this browser');
     await page.getByTestId('tab-withdraw').click();
-    page.once('dialog', (d) => d.accept());
     await page.getByTestId('forget-all').click();
+    await page.getByTestId('confirm-delete-all').click();
     await expect(page.getByTestId('session-note-0')).toHaveCount(0);
     await expect.poll(async () => (await vaultDump(page)).records.length).toBe(0);
+});
+
+test('a note can be deleted while the pool is still syncing, and it does not come back after a reload', async ({
+    page,
+}) => {
+    // The bug: the delete button was disabled for the whole sync that opens Withdraw.
+    await setup(page);
+    await page.goto('/');
+    await page.getByTestId('confirm-saved').check();
+    await expect(page.getByTestId('note-saved')).toBeVisible();
+    // From now on toncenter never answers: Withdraw stays busy with its sync.
+    await page.route('https://testnet.toncenter.com/**', () => {});
+    await page.getByTestId('tab-withdraw').click();
+    await page.getByTestId('session-note-0').click(); // opens it: a sync starts and hangs
+    await expect(page.getByTestId('withdraw-sync')).toBeVisible();
+    await page.getByTestId('forget-note-0').click();
+    await page.getByTestId('confirm-delete-0').click();
+    await expect(page.getByTestId('session-note-0')).toHaveCount(0);
+    await expect.poll(async () => (await vaultDump(page)).records.length).toBe(0);
+    await page.unroute('https://testnet.toncenter.com/**');
+    await page.reload();
+    await page.getByTestId('tab-withdraw').click();
+    await expect(page.getByTestId('withdraw-file')).toBeVisible();
+    await expect(page.getByTestId('session-note-0')).toHaveCount(0);
 });
 
 test('without browser storage the note file is saved at once and required', async ({ page }) => {

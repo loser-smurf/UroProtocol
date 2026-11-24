@@ -339,16 +339,25 @@
         return t(`warn.${w.code}` as Key, { n: synced?.checked.deposits ?? '' });
     }
 
+    // Deleting asks on the page itself, not with window.confirm(): a browser that blocks the
+    // page's dialogs, or a wallet's in-app browser without them, answers "no" at once, and the
+    // button seemed dead.
+    let askDelete: number | null = $state(null);
+    let askDeleteAll = $state(false);
+
+    /** A note being withdrawn right now cannot be deleted; any other can, also during a sync. */
+    function locked(n: SessionNote): boolean {
+        return sent && !paid && n.note === note;
+    }
+
     async function removeSaved(n: SessionNote) {
-        const q = `${t('withdraw.deleteConfirmOne', { pool: coins(n.choice.denomination) })}\n\n${t('withdraw.deleteWarning')}`;
-        if (!confirm(q)) return;
+        askDelete = null;
         if (n.note === note) note = null;
         await forget(n.note);
     }
 
     async function removeAllSaved() {
-        const q = `${t('withdraw.deleteConfirmAll', { n: session.notes.length })}\n\n${t('withdraw.deleteWarning')}`;
-        if (!confirm(q)) return;
+        askDeleteAll = false;
         note = null;
         await forgetAll();
     }
@@ -386,18 +395,51 @@
                     </button>
                     <button
                         class="del"
-                        onclick={() => removeSaved(n)}
-                        disabled={busy || (sent && !paid)}
+                        onclick={() => (askDelete = askDelete === n.createdAt ? null : n.createdAt)}
+                        disabled={locked(n)}
                         title={t('withdraw.deleteOne')}
                         aria-label={t('withdraw.deleteOne')}
+                        aria-expanded={askDelete === n.createdAt}
                         data-testid={`forget-note-${i}`}>✕</button
                     >
                 </li>
+                {#if askDelete === n.createdAt}
+                    <li class="ask" data-testid={`ask-delete-${i}`}>
+                        <div role="alertdialog" aria-label={t('withdraw.deleteOne')}>
+                        <p>
+                            <strong>{t('withdraw.deleteConfirmOne', { pool: coins(n.choice.denomination) })}</strong>
+                            {t('withdraw.deleteWarning')}
+                        </p>
+                        <div class="row">
+                            <button class="danger" onclick={() => removeSaved(n)} data-testid={`confirm-delete-${i}`}
+                                >{t('withdraw.deleteYes')}</button
+                            >
+                            <button onclick={() => (askDelete = null)} data-testid={`cancel-delete-${i}`}
+                                >{t('withdraw.deleteNo')}</button
+                            >
+                        </div>
+                    </div>
+                    </li>
+                {/if}
             {/each}
         </ul>
-        <button class="small" onclick={removeAllSaved} disabled={busy || (sent && !paid)} data-testid="forget-all"
+        <button class="small" onclick={() => (askDeleteAll = !askDeleteAll)} disabled={sent && !paid} data-testid="forget-all"
             >{t('withdraw.deleteAll')}</button
         >
+        {#if askDeleteAll}
+            <div class="ask" role="alertdialog" data-testid="ask-delete-all">
+                <p>
+                    <strong>{t('withdraw.deleteConfirmAll', { n: session.notes.length })}</strong>
+                    {t('withdraw.deleteWarning')}
+                </p>
+                <div class="row">
+                    <button class="danger" onclick={removeAllSaved} data-testid="confirm-delete-all"
+                        >{t('withdraw.deleteYes')}</button
+                    >
+                    <button onclick={() => (askDeleteAll = false)}>{t('withdraw.deleteNo')}</button>
+                </div>
+            </div>
+        {/if}
     {/if}
     {#if session.unreadable > 0}
         <p class="warn" data-testid="unreadable-notes">{t('withdraw.unreadable', { n: session.unreadable })}</p>
@@ -638,6 +680,28 @@
     .del {
         flex: 0 0 auto;
         padding: 0 0.7rem;
+    }
+    .ask {
+        display: block;
+        padding: 12px 14px;
+        border-radius: 14px;
+        background: #fdecee;
+        color: var(--fg);
+        text-align: left;
+    }
+    .ask p {
+        margin: 0 0 0.6rem;
+    }
+    .ask .row {
+        justify-content: flex-start;
+    }
+    button.danger {
+        background: var(--bad);
+        border-color: var(--bad);
+        color: #fff;
+    }
+    button.danger:hover:not(:disabled) {
+        background: #8f1c13;
     }
     button.small {
         font-size: 0.85rem;
