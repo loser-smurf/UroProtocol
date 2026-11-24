@@ -112,11 +112,15 @@ test('deposit, check and withdraw screens talk only to allowed hosts and never l
         'ton://transfer/kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl?amount=1227201356&bin=',
     );
 
-    // 12.2: the wallets come from our own list; picking one only opens its bridge.
+    // 12.2: the wallets come from our own list. No wallet extension here: a QR code with one
+    // tc:// link for any wallet, answered through the bridges of our list only.
     await page.getByTestId('connect').click();
-    await expect(page.getByTestId('wallet-tonkeeper')).toBeVisible();
-    await expect(page.getByTestId('wallet-mytonwallet')).toBeVisible();
-    await page.getByTestId('wallet-tonkeeper').click();
+    await expect(page.getByTestId('wallet-qr')).toBeVisible();
+    await expect(page.getByTestId('wallet-link')).toHaveAttribute(
+        'href',
+        /^tc:\/\/\?v=2&id=[0-9a-f]{64}&.*&r=%7B%22manifestUrl/,
+    );
+    await expect(page.getByTestId('wallet-tonkeeper')).toHaveCount(0);
     await page.waitForTimeout(1500);
     // The wallet dialog stays open with the link; Escape and the close button both dismiss it.
     await page.keyboard.press('Escape');

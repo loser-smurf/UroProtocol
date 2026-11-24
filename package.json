@@ -27,6 +27,7 @@
         "@tonconnect/sdk": "5.0.0",
         "export-ton-verifier": "3.0.3",
         "prettier": "3.10.1",
+        "qrcode-generator": "2.0.4",
         "svelte": "5.57.3",
         "svelte-check": "4.7.8",
         "typescript": "5.9.3",

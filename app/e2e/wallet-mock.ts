@@ -7,7 +7,13 @@ export interface SentMessage {
     payload: string;
 }
 
-export async function injectWallet(page: Page, raw: string, send?: (m: SentMessage) => Promise<void>) {
+/** `embedded`: the page runs inside this wallet's own browser (as in a phone wallet app). */
+export async function injectWallet(
+    page: Page,
+    raw: string,
+    send?: (m: SentMessage) => Promise<void>,
+    embedded = false,
+) {
     await page.exposeBinding('__e2eSend', async (_src, msg: SentMessage) => {
         if (!send) throw new Error('this test wallet sends nothing');
         await send(msg);
@@ -27,7 +33,7 @@ export async function injectWallet(page: Page, raw: string, send?: (m: SentMessa
         await route.fulfill({ json: list });
     });
     await page.addInitScript(
-        ({ raw }) => {
+        ({ raw, embedded }) => {
             const device = {
                 platform: 'browser',
                 appName: 'uroe2e',
@@ -55,7 +61,7 @@ export async function injectWallet(page: Page, raw: string, send?: (m: SentMessa
                         platforms: ['chrome'],
                     },
                     protocolVersion: 2,
-                    isWalletBrowser: false,
+                    isWalletBrowser: embedded,
                     connect: async () => {
                         connected = true;
                         return connectEvent;
@@ -82,6 +88,6 @@ export async function injectWallet(page: Page, raw: string, send?: (m: SentMessa
                 },
             };
         },
-        { raw },
+        { raw, embedded },
     );
 }

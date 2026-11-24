@@ -23,8 +23,6 @@ export const en = {
         'Pick a testnet wallet. Its TON Connect bridge will see your IP address, your wallet address and what you sign.',
     'wallet.open': 'Open {name}',
     'wallet.approveMobile': 'Approve in the app, then come back to this page.',
-    'wallet.approveDesktop':
-        'On a computer the link shows a QR code: scan it with {name} on your phone, approve, and come back to this tab. Keep this tab open until it shows your address.',
     'wallet.approveExtension': 'Approve the connection in the {name} extension.',
     'wallet.waiting': 'Waiting for the wallet…',
     'wallet.faucetBefore': 'Need testnet {coin}?',
@@ -61,6 +59,22 @@ export const en = {
     'wallet.copied': 'Copied',
     'wallet.copyFailed': 'Could not copy',
     'wallet.menu': 'Wallet menu',
+    'wallet.installed': 'Found in this browser',
+    'wallet.approveEmbedded': 'Approve the connection in {name}.',
+    'wallet.qrTitle': 'QR code to connect a wallet',
+    'wallet.qrHint':
+        'Scan it with a TON wallet on your phone (Tonkeeper, MyTonWallet and others) or with the phone camera, approve, and keep this tab open until your address shows.',
+    'wallet.qrLink': 'Open a wallet app on this computer',
+    'wallet.showQr': 'Connect another wallet with a QR code',
+    'wallet.openApp': 'Open the wallet app',
+    'wallet.openAppHint':
+        'Opens the TON wallet installed on this phone (if there are several, the phone asks which). Approve there and come back to this page.',
+    'wallet.otherApp': 'Use a wallet app instead',
+    'wallet.pickApp': 'Or choose the app',
+    'wallet.inWalletBrowser': "Or open this site in the wallet's browser",
+    'wallet.inWalletBrowserHint':
+        'Copy the address, open the browser built into your wallet (Browser or Explore) and paste it there. Inside the wallet the site finds it by itself.',
+    'wallet.copySite': 'Copy the site address',
     'sync.step': 'Step {n} of {total}',
     'sync.pool': 'checking the pool contract',
     'sync.history': 'downloading the pool history',

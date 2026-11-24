@@ -1,7 +1,16 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { FAUCET } from '../lib/config';
-    import { connect, connector, wallets, type Wallet, type WalletInfo } from '../lib/wallet';
+    import {
+        connect,
+        connectAnyLink,
+        connector,
+        walletChoices,
+        type Wallet,
+        type WalletChoices,
+        type WalletInfo,
+    } from '../lib/wallet';
+    import QrCode from '../ui/QrCode.svelte';
     import { t } from '../i18n/index.svelte';
     import { prover } from '../lib/prover';
     import { shortAddress } from '../lib/address';
@@ -9,7 +18,10 @@
 
     let wallet: Wallet | null = $state(null);
     let friendly = $state('');
-    let list: WalletInfo[] = $state([]);
+    let choices: WalletChoices | null = $state(null);
+    /** One `tc://` link for any wallet: the QR code, or "open the wallet app" on a phone. */
+    let link = $state('');
+    let siteCopied = $state(false);
     let picking = $state(false);
     let waiting: { name: string; url: string | null } | null = $state(null);
     let error = $state('');
@@ -43,13 +55,41 @@
         return off;
     });
 
+    // Inside a wallet's browser: that wallet only. A wallet extension in this browser: offered
+    // first, a QR code on request. Otherwise the QR code (computer) or the app link (phone).
     async function pick() {
         error = '';
+        link = '';
+        waiting = null;
         try {
-            list = await wallets();
+            choices = await walletChoices();
             picking = true;
+            if (choices.embedded) choose(choices.embedded);
+            else if (choices.injected.length === 0) showLink();
         } catch (e) {
             error = e instanceof Error ? e.message : String(e);
+        }
+    }
+
+    function showLink() {
+        if (!choices) return;
+        error = '';
+        waiting = null;
+        try {
+            link = connectAnyLink(choices.remote);
+        } catch (e) {
+            error = e instanceof Error ? e.message : String(e);
+        }
+    }
+
+    /** The address of this page, to paste into a wallet's in-app browser. Only on a click. */
+    async function copySite() {
+        try {
+            await navigator.clipboard.writeText(window.location.href.split('#')[0]!);
+            siteCopied = true;
+            setTimeout(() => (siteCopied = false), 1500);
+        } catch {
+            error = t('wallet.copyFailed');
         }
     }
 
@@ -92,6 +132,7 @@
 
     function choose(w: WalletInfo) {
         error = '';
+        link = '';
         try {
             waiting = { name: w.name, url: connect(w) };
         } catch (e) {
@@ -148,28 +189,76 @@
             >
         </div>
         <p class="muted">{t('wallet.pick')}</p>
-        <div class="choices">
-            {#each list as w (w.appName)}
-                <button class="choice" onclick={() => choose(w)} data-testid={`wallet-${w.appName}`}>
-                    <span class="initial" aria-hidden="true">{w.name.slice(0, 1)}</span>
-                    <span>{w.name}</span>
-                </button>
-            {/each}
-        </div>
-        {#if waiting}
+        {#if choices?.embedded && waiting}
             <div class="waiting">
-                {#if waiting.url}
-                    <a class="open" href={waiting.url} rel="noreferrer noopener" target="_blank"
-                        >{t('wallet.open', { name: waiting.name })}</a
-                    >
-                    <p class="muted">
-                        {mobile ? t('wallet.approveMobile') : t('wallet.approveDesktop', { name: waiting.name })}
-                    </p>
-                {:else}
-                    <p class="muted">{t('wallet.approveExtension', { name: waiting.name })}</p>
-                {/if}
+                <p class="muted">{t('wallet.approveEmbedded', { name: waiting.name })}</p>
                 <p class="muted" data-testid="wallet-waiting">{t('wallet.waiting')}</p>
             </div>
+        {/if}
+        {#if choices && !choices.embedded}
+            {#if choices.injected.length > 0}
+                <h3 class="sub">{t('wallet.installed')}</h3>
+                <div class="choices">
+                    {#each choices.injected as w (w.appName)}
+                        <button class="choice" onclick={() => choose(w)} data-testid={`wallet-${w.appName}`}>
+                            <span class="initial" aria-hidden="true">{w.name.slice(0, 1)}</span>
+                            <span>{w.name}</span>
+                        </button>
+                    {/each}
+                </div>
+            {/if}
+            {#if waiting}
+                <div class="waiting">
+                    {#if waiting.url}
+                        <a class="open" href={waiting.url} rel="noreferrer noopener" target="_blank"
+                            >{t('wallet.open', { name: waiting.name })}</a
+                        >
+                        <p class="muted">{t('wallet.approveMobile')}</p>
+                    {:else}
+                        <p class="muted">{t('wallet.approveExtension', { name: waiting.name })}</p>
+                    {/if}
+                    <p class="muted" data-testid="wallet-waiting">{t('wallet.waiting')}</p>
+                </div>
+            {/if}
+            {#if mobile}
+                {#if link}
+                    <div class="waiting">
+                        <a class="open" href={link} data-testid="wallet-open-any">{t('wallet.openApp')}</a>
+                        <p class="muted">{t('wallet.openAppHint')}</p>
+                    </div>
+                {:else}
+                    <button onclick={showLink} data-testid="wallet-show-link">{t('wallet.otherApp')}</button>
+                {/if}
+                <details class="more">
+                    <summary>{t('wallet.pickApp')}</summary>
+                    <div class="choices">
+                        {#each choices.remote as w (w.appName)}
+                            <button class="choice" onclick={() => choose(w)} data-testid={`wallet-app-${w.appName}`}>
+                                <span class="initial" aria-hidden="true">{w.name.slice(0, 1)}</span>
+                                <span>{w.name}</span>
+                            </button>
+                        {/each}
+                    </div>
+                </details>
+                <div class="site">
+                    <h3 class="sub">{t('wallet.inWalletBrowser')}</h3>
+                    <p class="muted small">{t('wallet.inWalletBrowserHint')}</p>
+                    <button onclick={copySite} data-testid="wallet-copy-site"
+                        >{siteCopied ? t('wallet.copied') : t('wallet.copySite')}</button
+                    >
+                </div>
+            {:else if link}
+                <div class="qrbox">
+                    <QrCode text={link} label={t('wallet.qrTitle')} testid="wallet-qr" />
+                    <p class="muted small">{t('wallet.qrHint')}</p>
+                    <a class="small" href={link} data-testid="wallet-link">{t('wallet.qrLink')}</a>
+                </div>
+            {:else if !waiting}
+                <button onclick={showLink} data-testid="wallet-show-qr">{t('wallet.showQr')}</button>
+            {/if}
+            {#if link && !waiting}
+                <p class="muted small" data-testid="wallet-waiting">{t('wallet.waiting')}</p>
+            {/if}
         {/if}
         <p class="muted small">
             {t('wallet.faucetBefore')} <a href={FAUCET} rel="noreferrer noopener" target="_blank">@testgiver_ton_bot</a>
@@ -371,6 +460,38 @@
     }
     .small {
         font-size: 0.85rem;
+    }
+    .sub {
+        margin: 14px 0 0;
+        font-size: 1rem;
+        letter-spacing: -0.01em;
+    }
+    .qrbox {
+        display: grid;
+        gap: 8px;
+        justify-items: center;
+        margin: 14px 0;
+        text-align: center;
+    }
+    .qrbox p {
+        margin: 0;
+    }
+    .more {
+        margin: 12px 0;
+    }
+    .more summary {
+        cursor: pointer;
+        color: var(--accent-ink);
+        font-weight: 650;
+    }
+    .site {
+        display: grid;
+        gap: 6px;
+        justify-items: start;
+        margin: 6px 0 12px;
+    }
+    .site p {
+        margin: 0;
     }
     .toast {
         margin: 0;
