@@ -237,14 +237,31 @@ test('without browser storage the note file is saved at once and required', asyn
     await expect(page.getByTestId('confirm-saved')).toBeEnabled();
 });
 
-test('the Docs tab is static: no requests, no CSP violations', async ({ page }) => {
+test('the Docs tab is static: a canvas board and a text view, no requests, no CSP violations', async ({ page }) => {
     await setup(page);
     await page.goto('/');
     await expect(page.getByTestId('anonymity-set')).toBeVisible();
     const seen = record(page.context());
     await page.getByTestId('tab-docs').click();
+    const board = page.getByTestId('docs-canvas');
+    await expect(board).toContainText('как это работает');
+    await expect(board.locator('foreignObject')).toHaveCount(47);
+    await expect(board.locator('path.edge')).toHaveCount(24);
+    const svg = board.locator('svg.board');
+    const before = await svg.getAttribute('viewBox');
+    await page.getByTestId('zoom-in').click();
+    expect(await svg.getAttribute('viewBox')).not.toBe(before);
+    await page.getByTestId('zoom-fit').click();
+    // No card's text is cut off at the card's edge.
+    const clipped = await page.evaluate(
+        () =>
+            [...document.querySelectorAll('.board foreignObject > div')].filter(
+                (c) => c.scrollHeight - c.clientHeight > 2,
+            ).length,
+    );
+    expect(clipped).toBe(0);
+    await page.getByTestId('docs-mode-text').click();
     await expect(page.getByTestId('docs')).toContainText('Как работает UroProtocol');
-    await expect(page.getByTestId('docs').locator('svg')).toBeVisible();
     await expect(page.getByTestId('docs').locator('tbody tr')).toHaveCount(4 + 5 + 5);
     await page.waitForTimeout(500);
     expect(seen.filter((r) => r.host !== '127.0.0.1:4173')).toEqual([]);

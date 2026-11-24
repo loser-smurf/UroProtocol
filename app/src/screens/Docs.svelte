@@ -1,5 +1,10 @@
 <script lang="ts">
-    // How UroProtocol works, for users: plain words, no requests, no secrets (static page).
+    // How UroProtocol works, for users: a canvas board (the same `.canvas` file opens in Obsidian)
+    // and the same content as text. Static: no requests, no secrets.
+    import CanvasBoard from '../docs/CanvasBoard.svelte';
+    import canvasSource from '../docs/how-it-works.canvas?raw';
+
+    let mode: 'canvas' | 'text' = $state('canvas');
     const pools = [
         { amount: '1', deposit: '1.2272', fee: '0.05', loss: '≈ 0.20', pct: '≈ 20 %' },
         { amount: '10', deposit: '10.2272', fee: '0.05', loss: '≈ 0.20', pct: '≈ 2 %' },
@@ -11,6 +16,14 @@
     const addresses = ['адрес A', 'адрес B', 'адрес C', 'адрес D'];
 </script>
 
+<div class="modes" role="tablist">
+    <button class:active={mode === 'canvas'} onclick={() => (mode = 'canvas')} data-testid="docs-mode-canvas">Схема</button>
+    <button class:active={mode === 'text'} onclick={() => (mode = 'text')} data-testid="docs-mode-text">Текстом</button>
+</div>
+
+{#if mode === 'canvas'}
+    <CanvasBoard source={canvasSource} />
+{:else}
 <article class="docs" data-testid="docs">
     <header class="hero">
         <h2>Как работает UroProtocol</h2>
@@ -258,8 +271,18 @@
         </p>
     </section>
 </article>
+{/if}
 
 <style>
+    .modes {
+        display: flex;
+        gap: 0.4rem;
+        margin-top: 1rem;
+    }
+    .modes button.active {
+        border-color: var(--accent);
+        color: var(--accent);
+    }
     .docs {
         margin-top: 1rem;
     }
