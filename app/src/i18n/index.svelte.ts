@@ -41,6 +41,18 @@ export function t(key: Key, params: Record<string, string | number> = {}): strin
     return DICTS[i18n.lang][key].replace(/\{(\w+)\}/g, (m, name: string) => (name in all ? String(all[name]) : m));
 }
 
+/** The word for a count, from [one, few, many]: Russian rules ("1 депозит", "3 депозита",
+ * "5 депозитов"); English uses one and many. */
+export function plural(n: number, forms: [Key, Key, Key]): string {
+    const [one, few, many] = forms;
+    if (i18n.lang === 'en') return t(n === 1 ? one : many);
+    const m10 = n % 10;
+    const m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return t(one);
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return t(few);
+    return t(many);
+}
+
 /** "12 s ago" / "3 min ago" / "1.5 h ago". */
 export function ago(utime: number | null): string {
     if (utime === null) return '';

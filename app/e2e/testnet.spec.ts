@@ -71,6 +71,8 @@ async function waitForStatus(page: Page, file: string, done: (text: string) => b
 test('deposit and withdraw through the page on testnet', async ({ page }) => {
     await watchCsp(page);
     await injectWallet(page, DEPLOYER_RAW, sendWithActon);
+    // Developer mode: the "Check a note" tab and the raw errors.
+    await page.addInitScript(() => localStorage.setItem('uroprotocol-dev', '1'));
     const seen = record(page.context());
     await page.goto('/');
 
@@ -80,7 +82,6 @@ test('deposit and withdraw through the page on testnet', async ({ page }) => {
 
     // Deposit.
     await expect(page.getByTestId('anonymity-set')).toBeVisible({ timeout: 120_000 });
-    await page.getByTestId('generate').click();
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-note').click()]);
     // Keep the note outside the repository (mode 0600): if the run stops half-way, the deposit can
     // still be withdrawn with the CLI. Playwright deletes its own download folder.
@@ -91,10 +92,8 @@ test('deposit and withdraw through the page on testnet', async ({ page }) => {
     await chmod(file, 0o600);
     console.log(`note saved to ${file}`);
     const note = (await readFile(file, 'utf8')).trim();
-    await page.getByTestId('confirm-saved').check();
+    await expect(page.getByTestId('confirm-saved')).toBeChecked();
     await page.getByTestId('deposit').click();
-    await expect(page.getByTestId('deposit-summary')).toBeVisible();
-    await page.getByTestId('deposit-confirm').click();
     await expect(page.getByTestId('deposit-sent')).toBeVisible({ timeout: 600_000 });
     // The page follows the deposit itself (question 58: an insertion once took 34 minutes).
     await expect(page.getByTestId('deposit-ready')).toBeVisible({ timeout: 45 * 60_000 });

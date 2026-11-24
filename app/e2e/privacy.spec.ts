@@ -92,23 +92,19 @@ test('deposit, check and withdraw screens talk only to allowed hosts and never l
     await expect(page.getByTestId('small-set')).toBeVisible();
     await expect(page.getByTestId('deposit-amount')).toHaveText('1.227201356 Gram');
     await expect(page.getByTestId('deposit')).toBeDisabled();
-    await expect(page.getByTestId('confirm-saved')).toBeDisabled();
-    await expect(page.getByTestId('deposit')).toBeDisabled();
-    await expect(page.getByTestId('show-link')).toBeDisabled();
-    // Owner's decision 2026-11-24: the note is kept encrypted in the browser; the file is optional.
-    await page.getByTestId('generate').click();
-    await expect(page.getByTestId('note-saved')).toContainText('kept in this browser');
-    await expect(page.getByTestId('confirm-saved')).toBeEnabled();
-    await expect(page.getByTestId('confirm-saved').locator('..')).toContainText('only in this browser');
+    await expect(page.getByTestId('deposit')).toHaveAttribute('title', 'Save the note first');
+    await expect(page.getByTestId('show-link')).toHaveCount(0); // no note yet
+    // The download makes the note, keeps it encrypted in the browser and ticks "I saved".
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-note').click()]);
     expect(download.suggestedFilename()).toBe('uroprotocol-testnet-1TON.note');
-    await expect(page.getByTestId('confirm-saved').locator('..')).toContainText('I saved the note file');
+    await expect(page.getByTestId('note-saved')).toContainText('Also kept in this browser');
+    await expect(page.getByTestId('confirm-saved')).toBeChecked();
     const file = await download.path();
     const note = (await readFile(file, 'utf8')).trim();
     expect(note).toMatch(/^tonpool-v1-testnet-0:[0-9a-f]{64}-1000000000-[0-9a-f]+$/);
-    // The note is not on the page.
+    // The note is not on the page; developer mode shows its commitment only, never its nullifier hash.
     expect(await page.content()).not.toContain(noteSecret(note));
-    await page.getByTestId('confirm-saved').check();
+    await expect(page.getByTestId('dev-commitment')).toHaveText(/^0x[0-9a-f]{64}$/);
     await expect(page.getByTestId('deposit')).toBeDisabled(); // no wallet connected
     await page.getByTestId('show-link').click();
     await expect(page.getByTestId('ton-link')).toContainText(
@@ -169,7 +165,6 @@ test('the browser keeps the note only encrypted, restores it after a reload and 
     // FE4, FE14-FE17 (owner's decision 2026-11-24): an encrypted copy besides the file.
     await setup(page);
     await page.goto('/');
-    await page.getByTestId('generate').click();
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-note').click()]);
     const note = (await readFile((await download.path())!, 'utf8')).trim();
     const secret = noteSecret(note);
@@ -226,8 +221,9 @@ test('the browser keeps the note only encrypted, restores it after a reload and 
     await page.getByTestId('tab-withdraw').click();
     await expect(page.getByTestId('unreadable-notes')).toBeVisible();
     await page.getByTestId('tab-deposit').click();
-    await page.getByTestId('generate').click();
-    await expect(page.getByTestId('note-saved')).toContainText('kept in this browser');
+    // Ticking "I saved the note" without a download keeps it in this browser only (FE16).
+    await page.getByTestId('confirm-saved').check();
+    await expect(page.getByTestId('note-saved')).toContainText('Also kept in this browser');
     await page.getByTestId('tab-withdraw').click();
     page.once('dialog', (d) => d.accept());
     await page.getByTestId('forget-all').click();
@@ -242,13 +238,13 @@ test('without browser storage the note file is saved at once and required', asyn
         Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });
     });
     await page.goto('/');
-    await expect(page.getByTestId('deposit-amount')).toBeVisible();
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('generate').click()]);
+    await expect(page.getByTestId('note-card')).toBeVisible();
+    // Even "I saved the note" without a download saves the file: there is no other copy.
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('confirm-saved').check()]);
     expect(download.suggestedFilename()).toBe('uroprotocol-testnet-1TON.note');
     await expect(page.getByTestId('no-browser-copy')).toBeVisible();
-    await expect(page.getByTestId('note-saved')).not.toContainText('kept in this browser');
-    await expect(page.getByTestId('confirm-saved').locator('..')).toContainText('I saved the note file');
-    await expect(page.getByTestId('confirm-saved')).toBeEnabled();
+    await expect(page.getByTestId('note-saved')).toHaveCount(0);
+    await expect(page.getByTestId('confirm-saved')).toBeChecked();
 });
 
 test('the Docs tab is static: ten modules with fixed diagrams, no requests, no CSP violations', async ({ page }) => {
@@ -266,7 +262,7 @@ test('the Docs tab is static: ten modules with fixed diagrams, no requests, no C
         await page.getByTestId(`docs-module-${i}`).click();
         await expect(page.getByTestId('docs-diagram').getByTestId('docs-box')).toHaveCount(n);
     }
-    await expect(page.locator('svg, canvas')).toHaveCount(0);
+    await expect(page.getByTestId('docs').locator('svg, canvas')).toHaveCount(0);
     await page.getByTestId('docs-module-0').click();
     await page.getByTestId('docs-next').click();
     await expect(page.getByTestId('docs')).toContainText('Идея: общая копилка');
@@ -343,14 +339,14 @@ test('EN/RU switch: English by default, Russian on request, remembered, the open
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByTestId('tab-deposit')).toContainText('Deposit');
-    await expect(page.getByTestId('insecure')).toContainText('TESTNET ONLY');
+    await expect(page.getByTestId('insecure')).toContainText('Testnet: do not send real money');
     await expect(page.getByTestId('lang-en')).toHaveAttribute('aria-pressed', 'true');
 
     await pickLang(page, 'ru');
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
     await expect(page.getByTestId('tab-deposit')).toContainText('Депозит');
-    await expect(page.getByTestId('insecure')).toContainText('ТОЛЬКО ТЕСТОВАЯ СЕТЬ');
-    await expect(page.getByTestId('anonymity-set')).toContainText(/нонимное множество/);
+    await expect(page.getByTestId('insecure')).toContainText('Тестовая сеть: не отправляйте настоящие деньги');
+    await expect(page.getByTestId('anonymity-set')).toContainText('Низкая приватность: в пуле всего 0 депозитов');
     await expect(page.getByTestId('deposit-amount')).toHaveText('1.227201356 Gram');
 
     // Docs: the same module stays open across a switch.
@@ -379,13 +375,22 @@ test('the Mode tab switches between the user view and developer mode, which show
     // what is sent and what comes back on separate lines.
     await expect(page.getByTestId('pool-info')).toHaveCount(0);
     await expect(page.getByTestId('refresh')).toHaveCount(0);
-    await expect(page.getByTestId('anonymity-set')).toHaveText(/^Small anonymity set: with only 0 deposits/);
-    await expect(page.locator('section.card')).not.toContainText('Anonymity set:');
-    await expect(page.getByTestId('deposit-refund')).toHaveText(
-        'About 0.0736 Gram of unused gas will come back after the deposit.',
+    await expect(page.getByTestId('anonymity-set')).toHaveText(
+        'Low privacy: only 0 deposits in this pool. A withdrawal is easy to link to you.',
     );
-    await expect(page.getByTestId('show-link')).toHaveCount(0);
-    await expect(page.locator('footer')).toHaveText('Notes and proofs are made in this browser and never leave it.');
+    await expect(page.getByTestId('deposit-cost')).toHaveText(
+        'You pay ≈ 1.15 Gram (1 Gram into the pool + ≈ 0.15 fee)',
+    );
+    await expect(page.getByTestId('deposit-asks')).toHaveText(
+        'The wallet asks for 1.23 Gram; the rest comes back in a few seconds.',
+    );
+    await expect(page.getByTestId('deposit-details')).not.toHaveAttribute('open');
+    await expect(page.getByTestId('deposit-dev')).toHaveCount(0);
+    await expect(page.getByTestId('insecure')).toHaveText('Testnet: do not send real money');
+    await expect(page.getByTestId('tab-check')).toHaveCount(0);
+    await expect(page.locator('footer')).toHaveText(
+        'Notes and proofs are made in your browser and never sent anywhere.',
+    );
 
     await page.getByTestId('tab-dev').click();
     await expect(page.getByTestId('dev-off')).toHaveText('User');
@@ -396,7 +401,10 @@ test('the Mode tab switches between the user view and developer mode, which show
     await expect(page.getByTestId('pool-info')).toContainText('kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl');
     await expect(page.getByTestId('pool-info')).toContainText('full history (toncenter)');
     await expect(page.getByTestId('pool-deposits')).toHaveText('0');
-    await expect(page.getByTestId('show-link')).toBeVisible();
+    await expect(page.getByTestId('deposit-dev')).toContainText('1227201356');
+    await expect(page.getByTestId('deposit-details')).toHaveAttribute('open');
+    await expect(page.getByTestId('insecure')).toContainText('INSECURE');
+    await expect(page.getByTestId('tab-check')).toBeVisible();
 
     await page.reload();
     await expect(page.getByTestId('pool-deposits')).toHaveText('0');
@@ -410,7 +418,7 @@ test('the Mode tab switches between the user view and developer mode, which show
     expect(await cspViolations(page)).toEqual([]);
 });
 
-test('the deposit button first shows the summary: pool, gas, refund, total; the wallet only after confirming', async ({
+test('one deposit screen: the button opens the wallet at once, plain words for a declined transfer', async ({
     page,
 }) => {
     await setup(page);
@@ -420,33 +428,31 @@ test('the deposit button first shows the summary: pool, gas, refund, total; the 
     await page.getByTestId('wallet-uroe2e').click();
     await expect(page.getByTestId('wallet-pill')).toBeVisible();
     await expect(page.getByTestId('anonymity-set')).toBeVisible();
-    await page.getByTestId('generate').click();
+    await expect(page.getByTestId('deposit')).toBeDisabled();
     await page.getByTestId('confirm-saved').check();
+    await expect(page.getByTestId('deposit')).toBeEnabled();
+    await expect(page.getByTestId('deposit')).not.toHaveAttribute('title');
     await page.getByTestId('deposit').click();
-
-    const summary = page.getByTestId('deposit-summary');
-    await expect(summary).toBeVisible();
-    await expect(page.getByTestId('summary-pool')).toHaveText('1 Gram');
-    await expect(page.getByTestId('summary-gas')).toHaveText('0.227201356 Gram');
-    await expect(page.getByTestId('summary-refund')).toHaveText('≈ 0.0736 Gram');
-    await expect(page.getByTestId('summary-sends')).toHaveText('1.227201356 Gram');
-    await expect(page.getByTestId('summary-cost')).toHaveText('≈ 1.153601356 Gram');
+    // No summary in between: the wallet is asked; this test wallet refuses, said in plain words.
+    await expect(page.getByTestId('deposit-send-error')).toHaveText(
+        'You declined the transfer in the wallet. Nothing was sent.',
+    );
     await expect(page.getByTestId('deposit-sent')).toHaveCount(0);
-    // Every amount stays inside the summary box, also on a phone.
-    for (const width of [1280, 390, 320]) {
+    // The details stay inside their box on any width.
+    await page.getByTestId('deposit-details').locator('summary').click();
+    for (const width of [1280, 430, 390, 360]) {
         await page.setViewportSize({ width, height: 900 });
+        // The header switches layout on the media query's change event, a frame later.
+        await expect(page.getByTestId(width < 480 ? 'lang-menu' : 'lang-en')).toBeVisible();
         const out = await page.evaluate(() => {
-            const box = document.querySelector('[data-testid="deposit-summary"]')!.getBoundingClientRect();
-            return [...document.querySelectorAll('[data-testid="deposit-summary"] dd')]
+            const box = document.querySelector('[data-testid="deposit-details"]')!.getBoundingClientRect();
+            const off = [...document.querySelectorAll('[data-testid="deposit-details"] dd')]
                 .map((d) => d.getBoundingClientRect())
                 .filter((r) => r.right > box.right + 1 || r.left < box.left - 1).length;
+            return off + (document.documentElement.scrollWidth > window.innerWidth ? 100 : 0);
         });
         expect(out, `${width}px`).toBe(0);
     }
-
-    await page.getByTestId('deposit-back').click();
-    await expect(summary).toHaveCount(0);
-    await expect(page.getByTestId('deposit')).toBeEnabled();
     expect(await cspViolations(page)).toEqual([]);
 });
 
@@ -495,7 +501,11 @@ test('an unavailable archive falls back immediately and a stalled response can b
     });
 
     await page.goto('/');
-    await expect(page.getByTestId('deposit-error')).toContainText('getTransactions timed out');
+    await expect(page.getByTestId('deposit-error')).toHaveText(
+        'The pool could not be loaded. Check the connection and try again.',
+    );
+    // The raw error is for developer mode only.
+    await expect(page.getByTestId('deposit-error-raw')).toHaveCount(0);
     expect(archiveCalls).toBe(1);
     await expect(page.getByTestId('deposit')).toHaveCount(0);
 
@@ -504,7 +514,6 @@ test('an unavailable archive falls back immediately and a stalled response can b
     await expect(page.getByTestId('anonymity-set')).toBeVisible();
     expect(archiveCalls).toBe(2);
 
-    await page.getByTestId('generate').click();
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-note').click()]);
     stall = true;
     await page.getByTestId('tab-withdraw').click();

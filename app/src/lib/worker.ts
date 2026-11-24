@@ -23,6 +23,7 @@ const CALLS: Record<string, (...a: never[]) => string> = {
     noteStatus: wasm.noteStatus,
     withdrawWarnings: wasm.withdrawWarnings,
     depositBody: wasm.depositBody,
+    noteCommitment: wasm.noteCommitment,
     transferLink: wasm.transferLink,
     provingKeySha256: wasm.provingKeySha256,
 };

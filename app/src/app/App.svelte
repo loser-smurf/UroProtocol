@@ -44,7 +44,14 @@
     <div class="status">
         <span class="testnet"><i></i>TON {t('app.testnet')}</span>
     </div>
-    <p class="warn" data-testid="insecure">{t('app.insecure')}</p>
+    {#if devMode.on}
+        <p class="warn" data-testid="insecure">{t('app.insecure')}</p>
+    {:else}
+        <p class="warn banner" data-testid="insecure">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z" /><path d="M12 10v5M12 18v.5" /></svg>
+            {t('app.testnetBanner')}
+        </p>
+    {/if}
     {#key tab}
         <Screen />
     {/key}
@@ -140,6 +147,23 @@
         height: 8px;
         border-radius: 50%;
         background: #7454cf;
+    }
+    .banner {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        font-weight: 650;
+    }
+    .banner svg {
+        flex-shrink: 0;
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linejoin: round;
+        stroke-linecap: round;
     }
     footer {
         margin-top: 2rem;

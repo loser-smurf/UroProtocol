@@ -273,6 +273,14 @@ pub fn withdrawWarnings(
     Ok(Value::Array(w.iter().map(|w| json!({ "code": w.code, "text": w.text })).collect()).to_string())
 }
 
+/// A note's commitment (0x-hex), public on chain once deposited; shown in developer mode.
+/// Deliberately no counterpart for the nullifier hash: the two together link a deposit to its
+/// withdrawal (owner's decision 2026-11-24).
+#[wasm_bindgen]
+pub fn noteCommitment(note: &str) -> Result<String, JsError> {
+    Ok(to_hex(&testnet_note(note)?.note.commitment()))
+}
+
 /// The deposit body for a note (base64 BOC): the commitment only.
 #[wasm_bindgen]
 pub fn depositBody(note: &str) -> Result<String, JsError> {

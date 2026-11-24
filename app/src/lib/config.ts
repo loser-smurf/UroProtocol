@@ -31,6 +31,11 @@ export const SMALL_SET = 20;
  * measured insertion leaves about 0.0736 TON unused; spec §30). Shown as an estimate only. */
 export const DEPOSIT_REFUND_ABOUT = 73_600_000n;
 
+/** The privacy indicator on Deposit: under LOW deposits low, from GOOD on good, medium between.
+ * Only for the user's eye; the withdraw warning keeps SMALL_SET, shared with the CLI. */
+export const PRIVACY_LOW = 10;
+export const PRIVACY_GOOD = 50;
+
 /** Explorer for links the user may open (navigation, not fetched by the page). */
 export const EXPLORER = 'https://testnet.tonviewer.com';
 /** Testnet faucet bot. */

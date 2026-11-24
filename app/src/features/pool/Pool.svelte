@@ -3,6 +3,7 @@
     // .trade-mode). Switching keeps nothing secret anywhere but in the session.
     import { onMount } from 'svelte';
     import { t } from '../../i18n/index.svelte';
+    import { devMode } from '../../lib/devmode.svelte';
     import { POOLS } from '../../lib/config';
     import { prefetchPools, stopPrefetch } from '../../lib/sync';
     import type { SessionNote } from '../../lib/session.svelte';
@@ -10,7 +11,9 @@
 
     let action = $state(ACTIONS[0]!.id);
     let selectedNote: SessionNote | null = $state(null);
-    const Screen = $derived(ACTIONS.find((a) => a.id === action)!.component);
+    // Developer-only actions (Check a note) leave the switch in the user view.
+    const shown = $derived(ACTIONS.filter((a) => !a.dev || devMode.on));
+    const Screen = $derived((shown.find((a) => a.id === action) ?? shown[0]!).component);
 
     const nav: Nav = {
         get initialNote() {
@@ -35,7 +38,7 @@
 </script>
 
 <div class="segmented actions" role="group" aria-label={t('pool.actions')}>
-    {#each ACTIONS as a (a.id)}
+    {#each shown as a (a.id)}
         <button aria-pressed={action === a.id} onclick={() => pick(a.id)} data-testid={`tab-${a.id}`}>
                 {t(a.label)}
         </button>

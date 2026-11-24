@@ -1,16 +1,26 @@
 <script lang="ts">
+    // Deposit, one screen: amount, privacy of that pool, what it costs, save the note, deposit.
+    // After sending, the same place follows the deposit until it is in the pool. Developer mode
+    // adds the exact amounts, the pool, the commitment, the payload and raw errors.
     import { onDestroy, onMount } from 'svelte';
-    import { DEPOSIT_REFUND_ABOUT, EXPLORER, POOLS, SMALL_SET } from '../../lib/config';
+    import {
+        DEPOSIT_REFUND_ABOUT,
+        EXPLORER,
+        POOLS,
+        PRIVACY_GOOD,
+        PRIVACY_LOW,
+        SMALL_SET,
+    } from '../../lib/config';
     import PoolInfo from '../../ui/PoolInfo.svelte';
     import SyncProgress from '../../ui/SyncProgress.svelte';
-    import { downloadNote, tonAmount } from '../../lib/notefile';
+    import { downloadNote } from '../../lib/notefile';
     import { prover } from '../../lib/prover';
     import { addNote, markNoteSent, session, type SessionNote } from '../../lib/session.svelte';
     import { lastSync, syncPool, type NoteStatus, type Synced } from '../../lib/sync';
-    import { ago, t } from '../../i18n/index.svelte';
+    import { plural, t } from '../../i18n/index.svelte';
     import { devMode } from '../../lib/devmode.svelte';
     import { track } from '../../lib/track';
-    import { coins } from '../../ui/format';
+    import { approx, coins } from '../../ui/format';
     import type { Nav } from '../pool/actions';
     import { connector, send } from '../../lib/wallet';
 
@@ -21,41 +31,48 @@
     let synced: Synced | null = $state(null);
     let syncedAt = $state(0);
     let syncing = $state(false);
-    let error = $state('');
-    let understood = $state(false);
+    /** A failed pool sync, raw (shown as is in developer mode only). */
+    let syncError = $state('');
+    /** A failed deposit, raw; the user sees `sendError` in plain words. */
+    let sendErrorRaw = $state('');
+    let sendError = $state('');
+    let saved = $state(false);
     let downloaded = $state(false);
     let current: SessionNote | null = $state(null);
+    let commitment = $state('');
     let link = $state('');
+    let body = $state('');
     let preparing = $state(false);
     let sending = $state(false);
-    /** The summary before sending: deposit, gas, what comes back, the total. */
-    let reviewing = $state(false);
     let sent = $state(false);
     let tracked: NoteStatus | null = $state(null);
     let trackError = $state('');
     let ready = $state(false);
-    let sentAt = $state(0);
-    let now = $state(Date.now());
     let connected = $state(connector.connected);
     const abort = new AbortController();
 
     // Read from the pool at the last sync (spec §30); deposit() re-syncs before sending.
     const amount = $derived(valueOf(synced));
-    const waitedMin = $derived(sent ? Math.floor((now - sentAt) / 60000) : 0);
+    const gas = $derived(BigInt(amount) - BigInt(choice.denomination));
+    const cost = $derived(BigInt(amount) - DEPOSIT_REFUND_ABOUT);
+    const deposits = $derived(depositsOf(synced));
+    const privacy = $derived(deposits < PRIVACY_LOW ? 'low' : deposits < PRIVACY_GOOD ? 'medium' : 'good');
 
     onMount(() => {
         const off = connector.onStatusChange((w) => (connected = w !== null));
-        const tick = setInterval(() => (now = Date.now()), 10_000);
         show();
-        return () => {
-            off();
-            clearInterval(tick);
-        };
+        return off;
     });
     onDestroy(() => abort.abort());
 
     function valueOf(s: Synced | null): string {
         return s ? s.depositValue : '0';
+    }
+    function depositsOf(s: Synced | null): number {
+        return s ? s.checked.deposits : 0;
+    }
+    function keptOf(c: SessionNote | null, file: boolean): boolean {
+        return c !== null && (c.vaultId !== null || file);
     }
 
     /** A sync this recent is shown without a new one; deposit() re-checks before sending anyway. */
@@ -66,15 +83,15 @@
         const c = lastSync(choice);
         synced = c?.synced ?? null;
         syncedAt = c?.at ?? 0;
-        error = '';
+        syncError = '';
         if (!c || Date.now() - c.at > FRESH_MS) void refresh();
     }
 
-    /** Re-syncs the pool; false (and the error shown) if that failed. */
+    /** Re-syncs the pool; false (and the error kept) if that failed. */
     async function refresh(): Promise<boolean> {
         const asked = choice;
         syncing = true;
-        error = '';
+        syncError = '';
         try {
             const s = await syncPool(asked);
             // The user may have picked another pool meanwhile: never show this one under it.
@@ -83,7 +100,7 @@
             syncedAt = Date.now();
             return true;
         } catch (e) {
-            if (asked === choice) error = e instanceof Error ? e.message : String(e);
+            if (asked === choice) syncError = e instanceof Error ? e.message : String(e);
             return false;
         } finally {
             if (asked === choice) syncing = false;
@@ -97,52 +114,72 @@
         show();
     }
 
-    /** A fresh note for this deposit, kept encrypted in this browser; the file is optional. */
-    async function newNote(): Promise<SessionNote> {
-        if (!synced) throw new Error(t('deposit.errNotSynced'));
-        const note = await prover.call('generateNote', [synced.pool, choice.denomination]);
-        const n = await addNote(note, choice);
-        // Without a verified browser copy the file is the only one: save it right away.
-        if (!n.vaultId) saveFile(n);
-        return n;
-    }
-
-    function saveFile(n: SessionNote) {
-        downloadNote(n.note, n.choice.label);
-        downloaded = true;
-    }
-
-    /** At least one copy of the note exists besides this page's memory (FE3, FE16). */
-    const kept = $derived(keptOf(current, downloaded));
-    function keptOf(c: SessionNote | null, file: boolean): boolean {
-        return c !== null && (c.vaultId !== null || file);
-    }
-
-    async function prepareNote() {
-        if (!synced || preparing || current) return;
+    /** The note of this deposit, made on the first save action and kept encrypted in this
+     * browser; without a verified browser copy its file is saved at once (FE3, FE16). */
+    async function ensureNote(): Promise<SessionNote | null> {
+        if (current) return current;
+        if (!synced || preparing) return null;
         preparing = true;
-        error = '';
         try {
-            current = await newNote();
+            const note = await prover.call('generateNote', [synced.pool, choice.denomination]);
+            const n = await addNote(note, choice);
+            current = n;
+            if (!n.vaultId) saveFile(n);
+            if (devMode.on) commitment = await prover.call('noteCommitment', [n.note]);
+            return n;
         } catch (e) {
-            error = e instanceof Error ? e.message : String(e);
+            fail(e);
+            return null;
         } finally {
             preparing = false;
         }
     }
 
-    /** The deposit button: first the summary, then the wallet. */
-    function review() {
-        if (!synced || !current || !kept || !understood || sending || sent) return;
-        error = '';
-        reviewing = true;
+    function saveFile(n: SessionNote) {
+        downloadNote(n.note, n.choice.label);
+        downloaded = true;
+        saved = true;
     }
 
-    const gasPart = $derived(BigInt(amount) - BigInt(choice.denomination));
+    async function download() {
+        const n = await ensureNote();
+        if (n) saveFile(n);
+    }
+
+    /** "I saved the note": ticking it makes the note (kept in this browser) if there is none. */
+    async function tick(e: Event) {
+        const box = e.currentTarget as HTMLInputElement;
+        if (!box.checked) {
+            saved = false;
+            return;
+        }
+        const n = await ensureNote();
+        saved = n !== null;
+        box.checked = saved;
+    }
+
+    /** At least one copy of the note exists besides this page's memory. */
+    const kept = $derived(keptOf(current, downloaded));
+
+    function fail(e: unknown) {
+        const raw = e instanceof Error ? e.message : String(e);
+        sendErrorRaw = raw;
+        sendError = plain(raw);
+    }
+
+    /** Errors in plain words; the raw text stays for developer mode. */
+    function plain(raw: string): string {
+        if (/reject|declin|cancel/i.test(raw)) return t('dep.errRejected');
+        if (/insufficient|not enough|balance/i.test(raw)) return t('dep.errBalance', { need: approx(amount) });
+        if (/timed out|timeout/i.test(raw)) return t('dep.errTimeout');
+        if (raw === t('deposit.errInserting')) return raw;
+        return t('dep.errGeneric');
+    }
 
     async function deposit() {
-        if (!synced || !current || !kept || !understood || sending || sent) return;
-        error = '';
+        if (!synced || !current || !kept || !saved || sending || sent) return;
+        sendError = '';
+        sendErrorRaw = '';
         sending = true;
         try {
             // The pool inserts one deposit at a time and refuses (bounces) a deposit sent while
@@ -150,30 +187,29 @@
             // A failed re-sync must not fall back to the old state: its deposit value may be
             // stale (spec §30) and the pool may be inserting another deposit.
             if (!synced.checked.complete || Date.now() - syncedAt > 60_000) {
-                if (!(await refresh())) throw new Error(t('deposit.errRecheck', { error }));
+                if (!(await refresh())) throw new Error(t('deposit.errRecheck', { error: syncError }));
             }
             if (!synced?.checked.complete) {
                 throw new Error(t('deposit.errInserting'));
             }
-            const body = await prover.call('depositBody', [current.note]);
+            body = await prover.call('depositBody', [current.note]);
             await send(synced.poolFriendly, amount, body);
             follow();
         } catch (e) {
-            error = e instanceof Error ? e.message : String(e);
+            fail(e);
         } finally {
             sending = false;
-            reviewing = false;
         }
     }
 
     async function useLink() {
-        if (!synced || !current || !kept || !understood || sending || sent) return;
-        error = '';
+        if (!synced || !current || !kept || !saved || sending || sent) return;
+        sendError = '';
         try {
-            const body = await prover.call('depositBody', [current.note]);
+            body = await prover.call('depositBody', [current.note]);
             link = await prover.call('transferLink', [synced.poolFriendly, amount, body]);
         } catch (e) {
-            error = e instanceof Error ? e.message : String(e);
+            fail(e);
         }
     }
 
@@ -181,7 +217,6 @@
         if (!current || sent) return;
         void markNoteSent(current);
         sent = true;
-        sentAt = Date.now();
         const t = await track(
             current.note,
             choice,
@@ -201,252 +236,387 @@
 
     function again() {
         current = null;
+        commitment = '';
         sent = false;
         ready = false;
         tracked = null;
         link = '';
-        understood = false;
+        body = '';
+        saved = false;
         downloaded = false;
+        sendError = '';
+        sendErrorRaw = '';
     }
 </script>
 
 <section class="card deposit">
     <h2>{t('deposit.title')}</h2>
-    <p class="label">{t('deposit.pool')}</p>
-    <div class="segmented pools" role="group" aria-label={t('deposit.pool')}>
-        {#each POOLS as p, i (p.label)}
-            <button
-                aria-pressed={choiceIndex === i}
-                disabled={preparing || current !== null}
-                onclick={() => pickPool(i)}
-                data-testid={`pool-${p.denomination}`}>{coins(p.denomination)}</button
-            >
-        {/each}
-    </div>
-    {#if syncing}<SyncProgress />{/if}
-    {#if synced}
-        <PoolInfo {synced} {syncedAt} busy={syncing} onRefresh={refresh} />
-        {#if devMode.on || synced.checked.deposits >= SMALL_SET}
-            <p data-testid="anonymity-set">
-                {t('deposit.anonymitySet', { deposits: synced.checked.deposits, withdrawn: synced.checked.withdrawn })}
-            </p>
-            {#if synced.checked.deposits < SMALL_SET}
-                <p class="warn" data-testid="small-set">{t('deposit.smallSet', { deposits: synced.checked.deposits })}</p>
-            {/if}
-        {:else}
-            <!-- User view: a small set is said once, in the warning (it names the size). -->
-            <p class="warn" data-testid="anonymity-set">
-                <span data-testid="small-set">{t('deposit.smallSet', { deposits: synced.checked.deposits })}</span>
-            </p>
-        {/if}
-    {/if}
-    {#if error}
-        <p class="error" role="alert" data-testid="deposit-error">{error}</p>
-        {#if !synced}
+
+    {#if !sent}
+        <div class="segmented pools" role="group" aria-label={t('deposit.pool')}>
+            {#each POOLS as p, i (p.label)}
+                <button
+                    aria-pressed={choiceIndex === i}
+                    disabled={preparing || current !== null}
+                    onclick={() => pickPool(i)}
+                    data-testid={`pool-${p.denomination}`}>{coins(p.denomination)}</button
+                >
+            {/each}
+        </div>
+
+        {#if syncing}<SyncProgress />{/if}
+        {#if syncError}
+            <p class="error" role="alert" data-testid="deposit-error">{t('dep.errSync')}</p>
+            {#if devMode.on}<p class="raw mono" data-testid="deposit-error-raw">{syncError}</p>{/if}
             <button onclick={refresh} disabled={syncing} data-testid="retry-sync">{t('deposit.retrySync')}</button>
         {/if}
+
+        {#if synced}
+            <PoolInfo {synced} {syncedAt} busy={syncing} onRefresh={refresh} />
+            <p class={`privacy ${privacy}`} data-testid="anonymity-set">
+                {#if privacy === 'low'}
+                    <span data-testid="small-set"
+                        >{t('dep.privacyLow', { n: deposits, word: plural(deposits, ['dep.d1', 'dep.d2', 'dep.d5']) })}</span
+                    >
+                {:else if privacy === 'medium'}
+                    {t('dep.privacyMedium', { n: deposits, word: plural(deposits, ['dep.d1', 'dep.d2', 'dep.d5']) })}
+                {:else}
+                    {t('dep.privacyGood', { n: deposits, word: plural(deposits, ['dep.d1', 'dep.d2', 'dep.d5']) })}
+                {/if}
+            </p>
+
+            <p class="cost" data-testid="deposit-cost">
+                {t('dep.cost', { cost: approx(cost), pool: approx(choice.denomination), fee: approx(gas - DEPOSIT_REFUND_ABOUT) })}
+            </p>
+            <p class="muted small" data-testid="deposit-asks">
+                {t('dep.asks', { amount: approx(amount) })}
+            </p>
+            <details class="more" open={devMode.on} data-testid="deposit-details">
+                <summary>{t('dep.more')}</summary>
+                <dl>
+                    <dt>{t('deposit.summaryPool')}</dt>
+                    <dd>{coins(choice.denomination)}</dd>
+                    <dt>{t('deposit.summaryGas')}</dt>
+                    <dd>{coins(gas.toString())}</dd>
+                    <dt>{t('deposit.summaryRefund')}</dt>
+                    <dd>≈ {coins(DEPOSIT_REFUND_ABOUT.toString())}</dd>
+                    <dt>{t('deposit.summarySends')}</dt>
+                    <dd data-testid="deposit-amount">{coins(amount)}</dd>
+                    <dt>{t('deposit.summaryCost')}</dt>
+                    <dd>≈ {coins(cost.toString())}</dd>
+                </dl>
+                <p class="muted small">{t('deposit.summaryNote')}</p>
+            </details>
+
+            <div class="note-card" data-testid="note-card">
+                <div class="note-head">
+                    <svg class="key" viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="8" cy="15" r="4" />
+                        <path d="M11 12l8-8M16 7l2 2M14 9l2 2" />
+                    </svg>
+                    <h3>{t('dep.saveTitle')}</h3>
+                </div>
+                <p>{t('dep.saveText')}</p>
+                <div class="row">
+                    <button
+                        class="primary"
+                        onclick={download}
+                        disabled={preparing || sending}
+                        data-testid="download-note">{downloaded ? t('dep.downloadAgain') : t('dep.download')}</button
+                    >
+                </div>
+                <label class="check">
+                    <input
+                        type="checkbox"
+                        checked={saved}
+                        onchange={tick}
+                        disabled={preparing || sending || !synced}
+                        data-testid="confirm-saved"
+                    />
+                    {t('dep.savedCheck')}
+                </label>
+                {#if current?.vaultId}
+                    <p class="muted small" data-testid="note-saved">{t('dep.alsoInBrowser')}</p>
+                {:else if current && !session.stored}
+                    <p class="warn" data-testid="no-browser-copy">{t('deposit.noBrowserCopy')}</p>
+                {/if}
+            </div>
+
+            <div class="row">
+                <button
+                    class="primary big"
+                    onclick={deposit}
+                    disabled={!kept || !saved || !connected || sending || syncing}
+                    title={!saved ? t('dep.saveFirst') : !connected ? t('deposit.connectHint') : undefined}
+                    data-testid="deposit"
+                >
+                    {sending ? t('deposit.confirmInWallet') : t('deposit.button', { pool: coins(choice.denomination) })}
+                </button>
+            </div>
+            {#if !saved}
+                <p class="muted small">{t('dep.saveFirst')}</p>
+            {:else if !connected}
+                <p class="muted small">{t('deposit.connectHint')}</p>
+            {/if}
+            {#if sendError}
+                <p class="error" role="alert" data-testid="deposit-send-error">{sendError}</p>
+                {#if devMode.on}<p class="raw mono">{sendErrorRaw}</p>{/if}
+            {/if}
+        {/if}
+    {:else}
+        <div class="status" data-testid="deposit-track">
+            {#if ready && tracked}
+                <p class="done" data-testid="deposit-ready">✓ {t('dep.added')}</p>
+                <p class="done small" data-testid="deposit-refund">✓ {t('dep.refunded', { refund: approx(DEPOSIT_REFUND_ABOUT) })}</p>
+            {:else}
+                <p class="waiting" data-testid="deposit-sent">
+                    <span class="spinner" aria-hidden="true"></span>
+                    {tracked?.deposited ? t('dep.adding') : t('dep.waiting')}
+                </p>
+                <p class="muted small" data-testid="deposit-refund">
+                    {t('dep.refundLater', { refund: approx(DEPOSIT_REFUND_ABOUT) })}
+                </p>
+            {/if}
+            {#if trackError && devMode.on}<p class="raw mono">{trackError}</p>{/if}
+            {#if synced}
+                <a href={`${EXPLORER}/${synced.poolFriendly}`} target="_blank" rel="noreferrer noopener"
+                    >{t('dep.explorer')}</a
+                >
+            {/if}
+            {#if ready}<p class="muted small">{t('deposit.privacyHint')}</p>{/if}
+            <div class="row">
+                {#if current}
+                    <button onclick={() => current && saveFile(current)} data-testid="download-again"
+                        >{t('dep.downloadAgain')}</button
+                    >
+                {/if}
+                <button class="primary" onclick={again} data-testid="deposit-again">{t('dep.newDeposit')}</button>
+                {#if ready && current}
+                    <button onclick={() => current && nav.toWithdraw(current)} data-testid="withdraw-deposit"
+                        >{t('deposit.withdrawThis')}</button
+                    >
+                {/if}
+            </div>
+        </div>
     {/if}
 
-    {#if synced && !sent}
-        <p>
-            {t('deposit.amountBefore')} <strong data-testid="deposit-amount">{coins(amount)}</strong>{devMode.on
-                ? t('deposit.amountAfter', {
-                      pool: coins(choice.denomination),
-                      gas: tonAmount((BigInt(amount) - BigInt(choice.denomination)).toString()),
-                  })
-                : t('deposit.amountAfterShort')}
-        </p>
-        {#if !devMode.on}
-            <p class="muted" data-testid="deposit-refund">
-                {t('deposit.refundLine', { refund: coins(DEPOSIT_REFUND_ABOUT.toString()) })}
-            </p>
-        {/if}
-        {#if !current}
-            <button onclick={prepareNote} disabled={preparing || syncing} data-testid="generate">{t('deposit.create')}</button>
-        {/if}
-        {#if current}
-            <p class="muted" data-testid="note-saved">
-                {#if current.vaultId}{t('deposit.kept')}{/if}
-                {#if downloaded}{t('deposit.downloaded')}{/if}
-                <button onclick={() => current && saveFile(current)} data-testid="download-note"
-                    >{downloaded ? t('deposit.downloadAgain') : t('deposit.downloadAlso')}</button
-                >
-            </p>
-        {/if}
-        <label class="check">
-            <input type="checkbox" disabled={!kept || sending} bind:checked={understood} data-testid="confirm-saved" />
-            {downloaded ? t('deposit.confirmFile') : t('deposit.confirmBrowser')}
-        </label>
-        <div class="row">
-            <button
-                class="primary big"
-                onclick={review}
-                disabled={!kept || !understood || !connected || sending || syncing || reviewing}
-                data-testid="deposit"
-            >
-                {t('deposit.button', { pool: coins(choice.denomination) })}
-            </button>
-            {#if devMode.on}
-                <button onclick={useLink} disabled={!kept || !understood || sending || syncing} data-testid="show-link"
+    {#if devMode.on && synced}
+        <div class="dev" data-testid="deposit-dev">
+            <h3>{t('dev.title')}</h3>
+            <dl>
+                <dt>{t('dep.devValue')}</dt>
+                <dd class="mono">{amount}</dd>
+                <dt>{t('dep.devDenomination')}</dt>
+                <dd class="mono">{choice.denomination}</dd>
+                <dt>{t('dep.devGas')}</dt>
+                <dd class="mono">{gas.toString()}</dd>
+                <dt>{t('dep.devRefund')}</dt>
+                <dd class="mono">≈ {DEPOSIT_REFUND_ABOUT.toString()}</dd>
+                <dt>{t('dep.devThresholds')}</dt>
+                <dd class="mono">{PRIVACY_LOW} / {PRIVACY_GOOD} · {SMALL_SET}</dd>
+                {#if commitment}
+                    <dt>{t('dep.devCommitment')}</dt>
+                    <dd class="mono" data-testid="dev-commitment">{commitment}</dd>
+                {/if}
+                {#if body}
+                    <dt>{t('dep.devPayload')}</dt>
+                    <dd class="mono">{body}</dd>
+                {/if}
+            </dl>
+            {#if !sent && current}
+                <button onclick={useLink} disabled={!kept || !saved || sending || syncing} data-testid="show-link"
                     >{t('deposit.link')}</button
                 >
             {/if}
-        </div>
-        {#if reviewing}
-            <div class="summary" data-testid="deposit-summary">
-                <h3>{t('deposit.summaryTitle')}</h3>
-                <dl>
-                    <dt>{t('deposit.summaryPool')}</dt>
-                    <dd data-testid="summary-pool">{coins(choice.denomination)}</dd>
-                    <dt>{t('deposit.summaryGas')}</dt>
-                    <dd data-testid="summary-gas">{coins(gasPart.toString())}</dd>
-                    <dt>{t('deposit.summaryRefund')}</dt>
-                    <dd data-testid="summary-refund">≈ {coins(DEPOSIT_REFUND_ABOUT.toString())}</dd>
-                    <dt class="total">{t('deposit.summarySends')}</dt>
-                    <dd class="total" data-testid="summary-sends">{coins(amount)}</dd>
-                    <dt>{t('deposit.summaryCost')}</dt>
-                    <dd data-testid="summary-cost">≈ {coins((BigInt(amount) - DEPOSIT_REFUND_ABOUT).toString())}</dd>
-                </dl>
-                <p class="muted small">{t('deposit.summaryNote')}</p>
-                <div class="row">
-                    <button class="primary big" onclick={deposit} disabled={sending || syncing} data-testid="deposit-confirm"
-                        >{sending ? t('deposit.confirmInWallet') : t('deposit.summaryConfirm')}</button
-                    >
-                    <button onclick={() => (reviewing = false)} disabled={sending} data-testid="deposit-back"
-                        >{t('deposit.summaryBack')}</button
-                    >
-                </div>
-            </div>
-        {/if}
-        {#if !connected}<p class="muted">{t('deposit.connectHint')}</p>{/if}
-        {#if current && !session.stored}
-            <p class="warn" data-testid="no-browser-copy">{t('deposit.noBrowserCopy')}</p>
-        {/if}
-        {#if link}
-            <p class="mono" data-testid="ton-link">{link}</p>
-            <button onclick={follow} disabled={sending} data-testid="follow">{t('deposit.follow')}</button>
-        {/if}
-    {/if}
-    {#if sent}
-        <div class="track" data-testid="deposit-track">
-            <p class="ok" data-testid="deposit-sent">{t('deposit.sent')}</p>
-            {#if ready && tracked}
-                <p class="ok" data-testid="deposit-ready">
-                    {devMode.on
-                        ? t('deposit.ready', { leaf: tracked.leaf ?? '', ago: ago(tracked.depositUtime) })
-                        : t('deposit.readySimple', { ago: ago(tracked.depositUtime) })}
-                </p>
-                <p class="muted">{t('deposit.privacyHint')}</p>
-                {#if current}
-                    <button class="primary" onclick={() => current && nav.toWithdraw(current)} data-testid="withdraw-deposit">
-                        {t('deposit.withdrawThis')}
-                    </button>
-                {/if}
-                <button onclick={again}>{t('deposit.another')}</button>
-            {:else if tracked?.deposited}
-                <p data-testid="deposit-inserting">{devMode.on
-                        ? t('deposit.inserting', { leaf: tracked.leaf ?? '' })
-                        : t('deposit.insertingSimple')}</p>
-            {:else}
-                <p data-testid="deposit-waiting">{t('deposit.waiting', { min: waitedMin })}</p>
-            {/if}
-            {#if !ready && waitedMin >= 5}
-                <p class="warn">{t('deposit.slow')}</p>
-            {/if}
-            {#if trackError}<p class="muted">{t('common.retrying', { error: trackError })}</p>{/if}
-            {#if synced}
-                <a href={`${EXPLORER}/${synced.poolFriendly}`} target="_blank" rel="noreferrer noopener"
-                    >{t('deposit.explorer')}</a
-                >
+            {#if link}
+                <p class="mono" data-testid="ton-link">{link}</p>
+                <button onclick={follow} disabled={sending} data-testid="follow">{t('deposit.follow')}</button>
             {/if}
         </div>
     {/if}
 </section>
 
 <style>
-    .label {
-        margin: 0 0 0.45rem;
-        font-weight: 650;
-    }
-    .pools {
-        margin-bottom: 0.75rem;
-    }
-    /* Centred, as one column: the texts, the buttons and the summary. */
+    /* One centred column; the boxes inside read left-aligned. */
     .deposit {
         text-align: center;
     }
     .deposit :global(.row) {
         justify-content: center;
     }
-    .deposit :global(label.check) {
-        justify-content: center;
-        text-align: left;
+    .pools {
+        margin: 0 auto 0.9rem;
         max-width: 34rem;
-        margin-inline: auto;
     }
-    .summary {
-        margin: 1rem auto 0;
-        max-width: 26rem;
-        padding: 16px 18px;
-        border: 1px solid var(--line);
-        border-radius: 16px;
-        background: var(--accent-softer);
+    .pools button {
+        min-height: 46px;
+        font-size: 1.02rem;
     }
-    .summary h3 {
-        margin: 0 0 0.6rem;
-        font-size: 1.05rem;
+    .privacy {
+        max-width: 34rem;
+        margin: 0.6rem auto;
+        padding: 0.55rem 0.8rem;
+        border-radius: 12px;
+        font-weight: 600;
     }
-    .summary dl {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        gap: 6px 16px;
-        margin: 0 0 0.6rem;
-        text-align: left;
+    .privacy.low {
+        background: #fdf1e5;
+        color: #8a4300;
     }
-    .summary dd {
-        margin: 0;
-        text-align: right;
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
+    .privacy.medium {
+        background: var(--warn-bg);
+        color: var(--warn-fg);
     }
-    .summary .total {
-        padding-top: 6px;
-        border-top: 1px solid var(--line);
-        font-weight: 700;
+    .privacy.good {
+        background: var(--ok-bg);
+        color: var(--ok);
     }
-    /* Phone: each label above its amount, so long amounts never leave the box. */
-    @media (max-width: 479px) {
-        .summary {
-            padding: 14px;
-        }
-        .summary dl {
-            grid-template-columns: minmax(0, 1fr);
-            gap: 0;
-        }
-        .summary dt {
-            color: var(--muted);
-            font-size: 0.85rem;
-        }
-        .summary dd {
-            margin-bottom: 8px;
-            text-align: left;
-            white-space: normal;
-        }
-        .summary dd.total {
-            padding-top: 0;
-            border-top: 0;
-        }
+    .cost {
+        margin: 1rem 0 0.2rem;
+        font-size: 1.1rem;
+        font-weight: 650;
     }
     .small {
         font-size: 0.85rem;
     }
-    .track {
-        border-left: 3px solid var(--accent);
-        padding-left: 0.75rem;
-        margin-top: 1rem;
+    .more {
+        max-width: 26rem;
+        margin: 0.4rem auto 1rem;
+        text-align: left;
+    }
+    .more summary {
+        cursor: pointer;
+        text-align: center;
+        color: var(--accent-ink);
+        font-weight: 650;
+    }
+    dl {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px 16px;
+        margin: 0.6rem 0;
+    }
+    dd {
+        margin: 0;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+    .note-card {
+        max-width: 30rem;
+        margin: 1rem auto;
+        padding: 16px 18px;
+        border: 2px solid var(--accent);
+        border-radius: 18px;
+        background: var(--accent-softer);
+    }
+    .note-card p {
+        margin: 0.4rem 0 0.8rem;
+    }
+    .note-head {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+    }
+    .note-head h3 {
+        margin: 0;
+        font-size: 1.1rem;
+    }
+    .key {
+        width: 24px;
+        height: 24px;
+        fill: none;
+        stroke: var(--accent);
+        stroke-width: 2;
+        stroke-linecap: round;
+    }
+    .note-card :global(label.check) {
+        justify-content: center;
+        font-weight: 600;
+    }
+    .note-card .warn {
+        text-align: left;
     }
     button.big {
         font-size: 1.1rem;
-        padding: 0.7rem 1.4rem;
+        padding: 0.75rem 1.6rem;
+    }
+    .status {
+        display: grid;
+        gap: 8px;
+        justify-items: center;
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--accent-softer);
+    }
+    .status p {
+        margin: 0;
+    }
+    .done {
+        color: var(--ok);
+        font-weight: 650;
+    }
+    .waiting {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 650;
+    }
+    .spinner {
+        width: 18px;
+        height: 18px;
+        border: 3px solid var(--track);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin {
+        to {
+            rotate: 360deg;
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .spinner {
+            animation-duration: 3s;
+        }
+    }
+    .raw {
+        color: var(--muted);
+        font-size: 0.8rem;
+    }
+    .dev {
+        margin-top: 1.2rem;
+        padding: 14px 16px;
+        border: 1px dashed var(--line);
+        border-radius: 14px;
+        text-align: left;
+    }
+    .dev h3 {
+        margin: 0 0 0.4rem;
+        font-size: 0.95rem;
+    }
+    .dev dd {
+        word-break: break-all;
+    }
+    @media (max-width: 479px) {
+        .pools {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+        }
+        .pools button {
+            grid-column: span 2;
+        }
+        .pools button:nth-child(n + 4) {
+            grid-column: span 3;
+        }
+        dl {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 0;
+        }
+        dd {
+            margin-bottom: 6px;
+            text-align: left;
+        }
     }
 </style>

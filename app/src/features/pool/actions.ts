@@ -18,10 +18,12 @@ export interface Action {
     id: string;
     label: Key;
     component: Component<{ nav: Nav }>;
+    /** Shown in developer mode only. */
+    dev?: boolean;
 }
 
 export const ACTIONS: Action[] = [
     { id: 'deposit', label: 'tab.deposit', component: Deposit },
     { id: 'withdraw', label: 'tab.withdraw', component: Withdraw },
-    { id: 'check', label: 'tab.check', component: Check },
+    { id: 'check', label: 'tab.check', component: Check, dev: true },
 ];
