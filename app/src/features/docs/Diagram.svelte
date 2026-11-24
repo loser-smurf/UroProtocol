@@ -6,7 +6,7 @@
     import Arrow from './Arrow.svelte';
     import BoxView from './Box.svelte';
     import Connector from './Connector.svelte';
-    import type { Diagram } from './modules';
+    import type { Diagram } from './content/types';
 
     let { diagram }: { diagram: Diagram } = $props();
 </script>

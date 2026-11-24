@@ -1,7 +1,12 @@
 <script lang="ts">
     // 12.5: is a note deposited, still inserting, spent? From the full pool lists only.
-    import { pickNote } from '../lib/pickNote';
-    import { noteStatus, syncPool, type NoteStatus } from '../lib/sync';
+    import { pickNote } from '../../lib/pickNote';
+    import type { Nav } from '../../app/tabs';
+    import { t } from '../../i18n/index.svelte';
+    import { noteStatus, syncPool, type NoteStatus } from '../../lib/sync';
+
+    // Every tab gets `nav` (app/tabs.ts); this one does not need it.
+    let { nav: _nav }: { nav: Nav } = $props();
 
     let status: NoteStatus | null = $state(null);
     let busy = $state(false);
@@ -28,22 +33,22 @@
 </script>
 
 <section class="card">
-    <h2>Check a note</h2>
-    <p class="muted">The page downloads the whole pool and looks the note up locally; nobody learns which note you hold.</p>
+    <h2>{t('check.title')}</h2>
+    <p class="muted">{t('check.intro')}</p>
     <input type="file" accept=".note,text/plain" onchange={onFile} data-testid="check-file" />
-    {#if busy}<p class="muted">Syncing the pool…</p>{/if}
+    {#if busy}<p class="muted">{t('check.syncing')}</p>{/if}
     {#if error}<p class="error" data-testid="check-error">{error}</p>{/if}
     {#if status}
         <div data-testid="check-result">
             {#if !status.deposited}
-                <p data-testid="status-deposited">Not deposited (or the deposit is not on chain yet).</p>
+                <p data-testid="status-deposited">{t('check.notDeposited')}</p>
             {:else}
-                <p data-testid="status-deposited">Deposited as leaf {status.leaf}.</p>
-                {#if status.copies > 1}<p class="warn">Deposited {status.copies} times: only one can ever be withdrawn.</p>{/if}
-                {#if status.pending}<p class="warn" data-testid="status-pending">Its insertion is still running.</p>{/if}
+                <p data-testid="status-deposited">{t('check.deposited', { leaf: status.leaf ?? '' })}</p>
+                {#if status.copies > 1}<p class="warn">{t('check.copies', { n: status.copies })}</p>{/if}
+                {#if status.pending}<p class="warn" data-testid="status-pending">{t('check.pending')}</p>{/if}
             {/if}
-            <p data-testid="status-spent">{status.spent ? 'Spent: already withdrawn.' : 'Not spent.'}</p>
-            <p class="muted">Anonymity set: {status.anonymitySet} deposits, {status.withdrawn} withdrawn.</p>
+            <p data-testid="status-spent">{status.spent ? t('check.spent') : t('check.notSpent')}</p>
+            <p class="muted">{t('check.set', { deposits: status.anonymitySet, withdrawn: status.withdrawn })}</p>
         </div>
     {/if}
 </section>

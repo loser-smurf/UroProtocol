@@ -1,0 +1,64 @@
+<script lang="ts">
+    // Pool facts from the checked sync (12.3 "anonymity set", plus the details for a test run).
+    import { EXPLORER } from '../lib/config';
+    import { t } from '../i18n/index.svelte';
+    import type { Synced } from '../lib/sync';
+    import { coins } from './format';
+
+    let { synced, syncedAt, onRefresh, busy }: { synced: Synced; syncedAt: number; onRefresh: () => void; busy: boolean } =
+        $props();
+</script>
+
+<div class="info" data-testid="pool-info">
+    <div><span class="muted">{t('pool.pool')}</span> <span class="mono">{synced.poolFriendly}</span></div>
+    <div class="grid">
+        <div><span class="muted">{t('pool.denomination')}</span><br /><strong>{coins(synced.denomination)}</strong></div>
+        <div>
+            <span class="muted">{t('pool.depositNow')}</span><br />{coins(synced.depositValue)}
+            <span class="muted small">({t('pool.depositNowNote')})</span>
+        </div>
+        <div><span class="muted">{t('pool.relayerFee')}</span><br />{coins(synced.relayerFee)}</div>
+        <div>
+            <span class="muted">{t('pool.deposits')}</span><br /><strong data-testid="pool-deposits"
+                >{synced.checked.deposits}</strong
+            >
+        </div>
+        <div><span class="muted">{t('pool.withdrawn')}</span><br />{synced.checked.withdrawn}</div>
+        <div>
+            <span class="muted">{t('pool.inserted')}</span><br />{synced.checked.completed}
+            {synced.checked.complete ? '' : t('pool.oneInProgress')}
+        </div>
+        <div>
+            <span class="muted">{t('pool.data')}</span><br />{synced.source === 'indexer'
+                ? t('pool.dataIndexer')
+                : t('pool.dataDirect')}
+        </div>
+    </div>
+    <div class="muted small">
+        {t('pool.root')} <span class="mono">{synced.checked.root.slice(0, 18)}…</span>
+        {t('pool.matches', { time: new Date(syncedAt).toLocaleTimeString() })}
+        {#if synced.indexerProblem}· {t('pool.indexerNotUsed', { reason: synced.indexerProblem })}{/if}
+    </div>
+    <div class="row">
+        <button onclick={onRefresh} disabled={busy} data-testid="refresh">{busy ? t('pool.syncing') : t('pool.refresh')}</button>
+        <a href={`${EXPLORER}/${synced.poolFriendly}`} target="_blank" rel="noreferrer noopener">{t('pool.explorer')}</a>
+    </div>
+</div>
+
+<style>
+    .info {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 0.75rem;
+        margin: 0.75rem 0;
+    }
+    .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 0.5rem;
+        margin: 0.5rem 0;
+    }
+    .small {
+        font-size: 0.85rem;
+    }
+</style>

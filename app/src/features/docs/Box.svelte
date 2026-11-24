@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { Box } from './modules';
+    import type { Box } from './content/types';
     import Rich from './Rich.svelte';
     let { box, num = null }: { box: Box; num?: number | null } = $props();
 </script>

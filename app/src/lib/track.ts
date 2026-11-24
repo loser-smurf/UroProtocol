@@ -28,11 +28,3 @@ export async function track(
     }
     return null;
 }
-
-export function ago(utime: number | null): string {
-    if (utime === null) return '';
-    const s = Math.max(0, Math.floor(Date.now() / 1000) - utime);
-    if (s < 90) return `${s} s ago`;
-    if (s < 5400) return `${Math.round(s / 60)} min ago`;
-    return `${(s / 3600).toFixed(1)} h ago`;
-}

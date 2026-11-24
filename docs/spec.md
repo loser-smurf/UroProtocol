@@ -661,6 +661,8 @@ Checked on testnet (2026-11-23): the indexer built a snapshot of the real pool (
 
 What this does not protect: anyone who can run this browser profile can decrypt the notes (the key is next to them), and an injected script could read every stored note (threat model FE14, FE15).
 
+**Structure and languages** (branch `frontend`, 2026-11-24). `app/src` is split by feature: `app/` (shell, header, wallet bar, `tabs.ts`, the list of tabs), `features/<tab>/` (deposit, withdraw, check, docs; Docs content in `features/docs/content/{en,ru}.ts`), `ui/` (shared components and amount formatting), `lib/` (chain, sync, prover, vault: unchanged logic), `i18n/` (strings). A new tab is one entry in `tabs.ts` and a folder in `features/`. The interface is in English or Russian (`i18n/en.ts`, `i18n/ru.ts`; the Russian table must have every English key, checked by the type checker and a test), English by default unless the browser's language is Russian. The choice is the only thing in `localStorage` (`uroprotocol-lang`): no note, nothing sent anywhere. Warnings from the Rust client are shown by their code in the chosen language; other Rust error messages stay in English. Amounts are shown in Gram (`COIN` in `i18n/index.svelte.ts`).
+
 ## 28. Relayer (step 13, 2026-11-23)
 
 **Decisions (owner):** send through Acton (no key in the relayer); check what the pool will check, before sending; one fixed fee of 0.05 TON (since v2.1 the fee follows gas prices, §30); the web client's relayers are fixed at build time, the CLI takes any by hand. Threat model RL1–RL11, questions 62–63.

@@ -86,7 +86,7 @@ test('deposit, check and withdraw screens talk only to allowed hosts and never l
     // 12.3: anonymity set, then the note must be saved before anything can be sent.
     await expect(page.getByTestId('anonymity-set')).toContainText('0');
     await expect(page.getByTestId('small-set')).toBeVisible();
-    await expect(page.getByTestId('deposit-amount')).toHaveText('1.227201356 TON');
+    await expect(page.getByTestId('deposit-amount')).toHaveText('1.227201356 Gram');
     await expect(page.getByTestId('deposit')).toBeDisabled();
     await expect(page.getByTestId('confirm-saved')).toBeDisabled();
     await expect(page.getByTestId('deposit')).toBeDisabled();
@@ -242,6 +242,7 @@ test('the Docs tab is static: ten modules with fixed diagrams, no requests, no C
     await page.goto('/');
     await expect(page.getByTestId('anonymity-set')).toBeVisible();
     const seen = record(page.context());
+    await page.getByTestId('lang-ru').click();
     await page.getByTestId('tab-docs').click();
     await expect(page.getByTestId('docs-modules').locator('button')).toHaveCount(10);
     // Boxes in each module's diagrams (fixed HTML, nothing to drag or zoom).
@@ -265,6 +266,7 @@ test('on a phone Docs opens on the module list, and a module opens its diagram w
     await page.setViewportSize({ width: 390, height: 800 });
     await setup(page);
     await page.goto('/');
+    await page.getByTestId('lang-ru').click();
     await page.getByTestId('tab-docs').click();
     await expect(page.getByTestId('docs-modules').locator('button')).toHaveCount(10);
     await expect(page.getByTestId('docs')).toHaveCount(0);
@@ -291,7 +293,9 @@ for (const width of [320, 390, 1024, 1400]) {
         await setup(page);
         await page.goto('/');
         await page.getByTestId('tab-docs').click();
-        for (let i = 0; i < 10; i++) {
+        // Both languages: English and Russian texts differ in length.
+        for (const [lang, i] of ['en', 'ru'].flatMap((l) => [...Array(10).keys()].map((k) => [l, k] as const))) {
+            if (i === 0) await page.getByTestId(`lang-${lang}`).click();
             await page.getByTestId(`docs-module-${i}`).click();
             const problems = await page.evaluate(() => {
                 const out: string[] = [];
@@ -308,12 +312,67 @@ for (const width of [320, 390, 1024, 1400]) {
                 }
                 return out;
             });
-            expect(problems, `module ${i}`).toEqual([]);
+            expect(problems, `${lang} module ${i}`).toEqual([]);
             // On a phone a module opens on its own page; go back to the list.
             if (await page.getByTestId('docs-back').isVisible()) await page.getByTestId('docs-back').click();
         }
     });
 }
+
+test('EN/RU switch: English by default, Russian on request, remembered, the open Docs module kept', async ({
+    page,
+}) => {
+    await setup(page);
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.getByTestId('tab-deposit')).toContainText('Deposit');
+    await expect(page.getByTestId('insecure')).toContainText('TESTNET ONLY');
+    await expect(page.getByTestId('lang-en')).toHaveAttribute('aria-pressed', 'true');
+
+    await page.getByTestId('lang-ru').click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
+    await expect(page.getByTestId('tab-deposit')).toContainText('Депозит');
+    await expect(page.getByTestId('insecure')).toContainText('ТОЛЬКО ТЕСТОВАЯ СЕТЬ');
+    await expect(page.getByTestId('anonymity-set')).toContainText('Анонимное множество');
+    await expect(page.getByTestId('deposit-amount')).toHaveText('1.227201356 Gram');
+
+    // Docs: the same module stays open across a switch.
+    await page.getByTestId('tab-docs').click();
+    await page.getByTestId('docs-module-6').click();
+    await expect(page.getByTestId('docs')).toContainText('Кто что видит');
+    await page.getByTestId('lang-en').click();
+    await expect(page.getByTestId('docs')).toContainText('Who sees what');
+    await expect(page.getByTestId('docs-diagram').getByTestId('docs-box')).toHaveCount(5);
+
+    // Remembered after a reload; nothing but the language is stored, and no request was made for it.
+    await page.getByTestId('lang-ru').click();
+    await page.reload();
+    await expect(page.getByTestId('tab-withdraw')).toContainText('Вывод');
+    expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(['uroprotocol-lang']);
+    expect(await cspViolations(page)).toEqual([]);
+});
+
+test('every English key has a Russian translation and the other way round', async () => {
+    const { en } = await import('../src/i18n/en');
+    const { ru } = await import('../src/i18n/ru');
+    expect(Object.keys(ru).sort()).toEqual(Object.keys(en).sort());
+    for (const [k, v] of Object.entries(ru)) {
+        expect(v.trim(), k).not.toBe('');
+        // Same placeholders in both languages.
+        const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+        expect(ph(v), k).toEqual(ph(en[k as keyof typeof en]));
+    }
+    const docs = await import('../src/features/docs/content');
+    expect(docs.MODULES.ru.length).toBe(docs.MODULES.en.length);
+    docs.MODULES.ru.forEach((m, i) => {
+        const e = docs.MODULES.en[i]!;
+        expect(
+            m.diagrams.map((d) => d.kind),
+            `module ${i}`,
+        ).toEqual(e.diagrams.map((d) => d.kind));
+        expect(m.cards.length, `module ${i}`).toBe(e.cards.length);
+    });
+});
 
 test('an unavailable archive falls back immediately and a stalled response can be retried', async ({ page }) => {
     await setup(page);

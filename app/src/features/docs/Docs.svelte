@@ -3,12 +3,18 @@
     // phone the tab opens on the list alone; a module opens on its own page with a way back. The
     // diagrams are fixed HTML/CSS (src/docs). Static: no requests, no secrets.
     import { onMount } from 'svelte';
-    import Diagram from '../docs/Diagram.svelte';
-    import { MODULES } from '../docs/modules';
-    import Rich from '../docs/Rich.svelte';
+    import type { Nav } from '../../app/tabs';
+    import { i18n, t } from '../../i18n/index.svelte';
+    import { MODULES } from './content';
+    import Diagram from './Diagram.svelte';
+    import Rich from './Rich.svelte';
+
+    // Every tab gets `nav` (app/tabs.ts); this one does not need it.
+    let { nav: _nav }: { nav: Nav } = $props();
 
     let current = $state(0);
-    const mod = $derived(MODULES[current]!);
+    const modules = $derived(MODULES[i18n.lang]);
+    const mod = $derived(modules[current]!);
 
     /** Same breakpoint as the CSS below. */
     const PHONE = '(max-width: 760px)';
@@ -36,10 +42,10 @@
     }
 </script>
 
-<div class="layout" lang="ru">
+<div class="layout" lang={i18n.lang}>
     {#if !phone || !opened}
-        <nav class="modules" aria-label="Модули" data-testid="docs-modules">
-            {#each MODULES as m, i (m.title)}
+        <nav class="modules" aria-label={t('docs.modules')} data-testid="docs-modules">
+            {#each modules as m, i (i)}
                 <button
                     class:active={!phone && current === i}
                     onclick={() => open(i)}
@@ -59,7 +65,7 @@
     {#if !phone || opened}
     <article class="module" data-testid="docs">
         {#if phone}
-            <button class="back" onclick={backToList} data-testid="docs-back">← Все модули</button>
+            <button class="back" onclick={backToList} data-testid="docs-back">{t('docs.back')}</button>
         {/if}
         <h2>{mod.title}</h2>
         <p class="lead"><Rich text={mod.lead} /></p>
@@ -90,13 +96,13 @@
         </div>
         <div class="pager">
             <button onclick={() => open(Math.max(0, current - 1))} disabled={current === 0} data-testid="docs-prev"
-                >← Назад</button
+                >{t('docs.prev')}</button
             >
             <button
                 class="primary"
-                onclick={() => open(Math.min(MODULES.length - 1, current + 1))}
-                disabled={current === MODULES.length - 1}
-                data-testid="docs-next">Дальше →</button
+                onclick={() => open(Math.min(modules.length - 1, current + 1))}
+                disabled={current === modules.length - 1}
+                data-testid="docs-next">{t('docs.next')}</button
             >
         </div>
     </article>

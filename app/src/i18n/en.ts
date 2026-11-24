@@ -1,0 +1,176 @@
+// English strings. Every key here must also exist in ru.ts (checked by the type checker).
+// Placeholders: {name}. The coin's name comes from COIN.
+
+export const en = {
+    'app.testnet': 'testnet',
+    'app.insecure':
+        'TESTNET ONLY. The proving key comes from an INSECURE test setup: anyone can forge proofs for this pool. Never deposit real value.',
+    'app.footer':
+        "Notes and proofs are made in this browser and never leave it; notes are kept here encrypted until withdrawn. This page talks only to its own server, toncenter testnet and your wallet's TON Connect bridge.",
+    'app.language': 'Language',
+
+    'tab.deposit': 'Deposit',
+    'tab.withdraw': 'Withdraw',
+    'tab.check': 'Check a note',
+    'tab.docs': 'Docs',
+
+    'wallet.disconnect': 'Disconnect',
+    'wallet.connect': 'Connect wallet',
+    'wallet.pick':
+        'Pick a testnet wallet. Its TON Connect bridge will see your IP address, your wallet address and what you sign.',
+    'wallet.open': 'Open {name}',
+    'wallet.approveMobile': 'Approve in the app, then come back to this page.',
+    'wallet.approveDesktop':
+        'On a computer the link shows a QR code: scan it with {name} on your phone, approve, and come back to this tab. Keep this tab open until it shows your address.',
+    'wallet.approveExtension': 'Approve the connection in the {name} extension.',
+    'wallet.waiting': 'Waiting for the wallet…',
+    'wallet.faucetBefore': 'Need testnet {coin}?',
+    'wallet.faucetAfter':
+        "gives some for free. A 1 {coin} deposit needs about 1.23 {coin} plus the wallet's fee, a withdrawal about 0.05 {coin}.",
+    'wallet.mainnet':
+        'The wallet answered from mainnet. This page works on testnet only: switch the wallet to a testnet account and connect again.',
+    'wallet.declined': 'The connection was declined in the wallet.',
+
+    'pool.pool': 'Pool',
+    'pool.denomination': 'Denomination',
+    'pool.depositNow': 'Deposit now',
+    'pool.depositNowNote': "gas at today's prices; unspent part refunded",
+    'pool.relayerFee': 'Relayer fee',
+    'pool.deposits': 'Deposits',
+    'pool.withdrawn': 'Withdrawn',
+    'pool.inserted': 'Inserted',
+    'pool.oneInProgress': '(one in progress)',
+    'pool.data': 'Data',
+    'pool.dataIndexer': 'indexer, checked',
+    'pool.dataDirect': 'full history (toncenter)',
+    'pool.root': 'Root',
+    'pool.matches': 'matches the pool · synced {time}',
+    'pool.indexerNotUsed': 'indexer not used: {reason}',
+    'pool.syncing': 'Syncing…',
+    'pool.refresh': 'Refresh',
+    'pool.explorer': 'Pool in the explorer',
+
+    'deposit.title': 'Deposit',
+    'deposit.pool': 'Pool:',
+    'deposit.syncing': 'Syncing pool history…',
+    'deposit.anonymitySet': 'Anonymity set: {deposits} deposits, {withdrawn} withdrawn.',
+    'deposit.smallSet':
+        'Small anonymity set: with only {deposits} deposits, a withdrawal is easy to link to its deposit.',
+    'deposit.retrySync': 'Retry sync',
+    'deposit.amountBefore': 'The wallet sends exactly',
+    'deposit.amountAfter':
+        ": {pool} plus {gas} {coin} for the tree insertion at today's gas prices. About 0.07 {coin} of it comes back a few seconds later.",
+    'deposit.create': 'Create deposit note',
+    'deposit.kept': 'The note is kept in this browser, encrypted.',
+    'deposit.downloaded': 'Note file downloaded.',
+    'deposit.downloadAgain': 'Download it again',
+    'deposit.downloadAlso': 'Also download the note file (recommended)',
+    'deposit.confirmFile':
+        "I saved the note file. Without it (or this browser's copy) the deposit cannot be withdrawn.",
+    'deposit.confirmBrowser':
+        'I understand the note is only in this browser: clearing site data, a private window or losing this device loses the deposit for good. A downloaded file prevents that.',
+    'deposit.button': 'Deposit {pool}',
+    'deposit.confirmInWallet': 'Confirm in your wallet…',
+    'deposit.link': 'Without a wallet: ton:// link',
+    'deposit.connectHint': 'Connect a testnet wallet (top right) to deposit with one button.',
+    'deposit.noBrowserCopy':
+        'This browser cannot keep a copy of the note (private window or storage blocked): the file is the only copy.',
+    'deposit.follow': 'I sent it with the link: follow the deposit',
+    'deposit.sent': 'Sent to the pool.',
+    'deposit.ready': 'Deposited as leaf {leaf} ({ago}) and inserted into the tree.',
+    'deposit.privacyHint': 'For real privacy you would wait at least a day and withdraw to a new address.',
+    'deposit.withdrawThis': 'Withdraw this deposit',
+    'deposit.another': 'Make another deposit',
+    'deposit.inserting': 'On chain as leaf {leaf}; the pool is inserting it into the tree (5 steps, usually seconds)…',
+    'deposit.waiting': 'Waiting for the deposit to appear on chain… ({min} min)',
+    'deposit.slow':
+        "Taking longer than usual. Testnet sometimes delays the pool's messages (once by 34 minutes); the funds are safe and the page keeps checking.",
+    'deposit.explorer': 'Pool transactions in the explorer',
+    'deposit.errNotSynced': 'the pool is not synced yet',
+    'deposit.errRecheck': 'could not re-check the pool before sending: {error}',
+    'deposit.errInserting':
+        'The pool is still inserting the previous deposit. A deposit sent now would be refused and returned minus gas: wait a minute and try again.',
+
+    'common.retrying': 'toncenter: {error} (retrying)',
+    'common.ago.s': '{n} s ago',
+    'common.ago.min': '{n} min ago',
+    'common.ago.h': '{n} h ago',
+
+    'withdraw.title': 'Withdraw',
+    'withdraw.kept': 'Notes kept in this browser (encrypted):',
+    'withdraw.notSent': ' · not sent?',
+    'withdraw.deleteOne': 'Delete from this browser',
+    'withdraw.deleteAll': 'Delete all notes from this browser',
+    'withdraw.unreadable': '{n} stored note(s) could not be read here. Use the note file.',
+    'withdraw.orPick': 'Or pick a saved note file:',
+    'withdraw.pick': 'Pick the note file you saved when depositing:',
+    'withdraw.checking': 'Checking pool history and deposit status…',
+    'withdraw.reading': 'Reading the note file…',
+    'withdraw.notDeposited': 'This note is not deposited (or not on chain yet).',
+    'withdraw.spent': 'This note is already withdrawn.',
+    'withdraw.pending': 'The deposit is still being inserted; press Refresh in a minute.',
+    'withdraw.ready': 'Deposited as leaf {leaf} {ago}; {amount} {coin} can be withdrawn.',
+    'withdraw.recipient': 'Recipient wallet address',
+    'withdraw.myWallet': 'My connected wallet',
+    'withdraw.checkingAddress': 'Checking the address…',
+    'withdraw.goesTo': 'goes to',
+    'withdraw.relayerKeeps': 'The relayer keeps {fee} {coin} and pays the gas; your wallet is not involved.',
+    'withdraw.walletPays': 'Your wallet pays about {gas} {coin} for the withdrawal; what it does not use comes back.',
+    'withdraw.ack': 'I read these warnings and want to withdraw anyway.',
+    'withdraw.sentBy': 'Sent by',
+    'withdraw.relayerRoute': 'Relayer {host} (a fresh, empty address can receive)',
+    'withdraw.noRelayer': 'No relayer in this build (set VITE_RELAYERS when building).',
+    'withdraw.relayerTerms': 'Fee {fee} {coin}, relayer wallet',
+    'withdraw.working': 'Working…',
+    'withdraw.button': 'Withdraw {amount} {coin}',
+    'withdraw.link': 'Without a wallet: ton:// link',
+    'withdraw.connectHint': 'Connect a testnet wallet (top right) to withdraw with one button, or pick a relayer.',
+    'withdraw.proofReady': 'Proof made and checked in this browser.',
+    'withdraw.followLink': 'I sent it with the link: follow the withdrawal',
+    'withdraw.sentToPool': 'Sent to the pool.',
+    'withdraw.paid': 'Paid: the pool marked the note spent and sent {amount} {coin} to',
+    'withdraw.recipientExplorer': 'Recipient in the explorer',
+    'withdraw.explorerNote': '(the explorer learns your IP and this address)',
+    'withdraw.waitingPool': 'Waiting for the pool: proof check, nullifier, payout (usually under a minute)…',
+    'withdraw.retrySync': 'Retry sync',
+    'withdraw.deleteConfirmOne': 'Delete the {pool} note from this browser?',
+    'withdraw.deleteConfirmAll': 'Delete all {n} notes from this browser?',
+    'withdraw.deleteWarning':
+        'Without its file, a deleted note can never be withdrawn. Anyone who gets this device could otherwise see which deposit is yours.',
+    'withdraw.progressKey': 'Downloading the proving key: {loaded} / {total} MB',
+    'withdraw.progressKeyNoTotal': 'Downloading the proving key…',
+    'withdraw.progressSync': 'Syncing the pool (the whole deposit list)…',
+    'withdraw.progressCheck': 'Checking the proving key against the pinned hash…',
+    'withdraw.progressProve': 'Making the proof (a few seconds)…',
+    'withdraw.errPick': 'pick a note and a recipient',
+    'withdraw.errRelayer': 'the relayer is not available',
+
+    'warn.own-wallet':
+        'The wallet that sends the withdrawal is public on chain as its sender, and the TON Connect bridge sees your IP address. Sending it from your own wallet links that wallet to this withdrawal: use one with no connection to your deposit, or wait for the relayer.',
+    'warn.recipient-is-depositor': 'The recipient is the address that made the deposit: this links them directly.',
+    'warn.recent-deposit': 'Less than 24 hours since the deposit: timing alone can link the two.',
+    'warn.small-set': 'Small anonymity set: only {n} deposits in this pool.',
+    'warn.relayer-sees-ip':
+        'The relayer sees your IP address and when you withdraw (not your deposit). Reach it through Tor if that matters.',
+    'warn.recipient-is-sender':
+        'The recipient is the wallet that sends the withdrawal: anyone can see the payout land where the withdrawal came from. Fine for a test, never for privacy.',
+
+    'check.title': 'Check a note',
+    'check.intro':
+        'The page downloads the whole pool and looks the note up locally; nobody learns which note you hold.',
+    'check.syncing': 'Syncing the pool…',
+    'check.notDeposited': 'Not deposited (or the deposit is not on chain yet).',
+    'check.deposited': 'Deposited as leaf {leaf}.',
+    'check.copies': 'Deposited {n} times: only one can ever be withdrawn.',
+    'check.pending': 'Its insertion is still running.',
+    'check.spent': 'Spent: already withdrawn.',
+    'check.notSpent': 'Not spent.',
+    'check.set': 'Anonymity set: {deposits} deposits, {withdrawn} withdrawn.',
+
+    'docs.modules': 'Modules',
+    'docs.back': '← All modules',
+    'docs.prev': '← Back',
+    'docs.next': 'Next →',
+};
+
+export type Key = keyof typeof en;

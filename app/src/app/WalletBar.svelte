@@ -1,8 +1,9 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { FAUCET } from './config';
-    import { connect, connector, wallets, type Wallet, type WalletInfo } from './wallet';
-    import { prover } from './prover';
+    import { FAUCET } from '../lib/config';
+    import { connect, connector, wallets, type Wallet, type WalletInfo } from '../lib/wallet';
+    import { t } from '../i18n/index.svelte';
+    import { prover } from '../lib/prover';
 
     let wallet: Wallet | null = $state(null);
     let friendly = $state('');
@@ -14,9 +15,9 @@
 
     function explain(message: string): string {
         if (/wrong network/i.test(message)) {
-            return 'The wallet answered from mainnet. This page works on testnet only: switch the wallet to a testnet account and connect again.';
+            return t('wallet.mainnet');
         }
-        if (/reject|declin/i.test(message)) return 'The connection was declined in the wallet.';
+        if (/reject|declin/i.test(message)) return t('wallet.declined');
         return message;
     }
 
@@ -64,17 +65,14 @@
     {#if wallet}
         <span class="badge">testnet</span>
         <span class="mono" data-testid="wallet-address">{friendly}</span>
-        <button onclick={() => connector.disconnect()}>Disconnect</button>
+        <button onclick={() => connector.disconnect()}>{t('wallet.disconnect')}</button>
     {:else}
-        <button onclick={pick} data-testid="connect">Connect wallet</button>
+        <button onclick={pick} data-testid="connect">{t('wallet.connect')}</button>
     {/if}
 </div>
 {#if picking && !wallet}
     <div class="card">
-        <p>
-            Pick a testnet wallet. Its TON Connect bridge will see your IP address, your wallet address and what you
-            sign.
-        </p>
+        <p>{t('wallet.pick')}</p>
         <div class="row">
             {#each list as w (w.appName)}
                 <button onclick={() => choose(w)} data-testid={`wallet-${w.appName}`}>{w.name}</button>
@@ -83,24 +81,23 @@
         {#if waiting}
             {#if waiting.url}
                 <p>
-                    <a class="open" href={waiting.url} rel="noreferrer noopener" target="_blank">Open {waiting.name}</a>
+                    <a class="open" href={waiting.url} rel="noreferrer noopener" target="_blank"
+                        >{t('wallet.open', { name: waiting.name })}</a
+                    >
                 </p>
                 {#if mobile}
-                    <p class="muted">Approve in the app, then come back to this page.</p>
+                    <p class="muted">{t('wallet.approveMobile')}</p>
                 {:else}
-                    <p class="muted">
-                        On a computer the link shows a QR code: scan it with {waiting.name} on your phone, approve, and
-                        come back to this tab. Keep this tab open until it shows your address.
-                    </p>
+                    <p class="muted">{t('wallet.approveDesktop', { name: waiting.name })}</p>
                 {/if}
             {:else}
-                <p class="muted">Approve the connection in the {waiting.name} extension.</p>
+                <p class="muted">{t('wallet.approveExtension', { name: waiting.name })}</p>
             {/if}
-            <p class="muted" data-testid="wallet-waiting">Waiting for the wallet…</p>
+            <p class="muted" data-testid="wallet-waiting">{t('wallet.waiting')}</p>
         {/if}
         <p class="muted small">
-            Need testnet TON? <a href={FAUCET} rel="noreferrer noopener" target="_blank">@testgiver_ton_bot</a> gives some
-            for free. A 1 TON deposit needs about 1.23 TON plus the wallet's fee, a withdrawal about 0.05 TON.
+            {t('wallet.faucetBefore')} <a href={FAUCET} rel="noreferrer noopener" target="_blank">@testgiver_ton_bot</a>
+            {t('wallet.faucetAfter')}
         </p>
     </div>
 {/if}

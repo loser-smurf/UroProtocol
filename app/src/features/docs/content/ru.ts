@@ -1,46 +1,7 @@
-// Content of the Docs tab: one module per topic, each with fixed diagrams drawn in HTML/CSS
-// (Diagram.svelte) and explanation cards. Text may use **bold**. Amounts are in Gram at today's
-// network prices.
+// Docs content in Russian. Amounts are in Gram at today's network prices.
+import type { Module } from './types';
 
-/** Obsidian-style colours: 1 red, 2 orange, 3 yellow, 4 green, 5 cyan, 6 purple. */
-export type Color = 1 | 2 | 3 | 4 | 5 | 6;
-
-export interface Box {
-    icon?: string;
-    title: string;
-    text?: string;
-    color?: Color;
-}
-
-export type Diagram =
-    /** Boxes left to right, an arrow (optionally labelled) between each pair. */
-    | { kind: 'flow'; title?: string; steps: Box[]; labels?: string[]; numbered?: boolean }
-    /** One box with arrows to several boxes; `horizontal`: side by side on wide screens. */
-    | { kind: 'fan'; title?: string; from: Box; to: Box[]; labels?: string[]; horizontal?: boolean }
-    /** Several boxes into one, and out to several others; which goes where is unknown. */
-    | { kind: 'mix'; title?: string; left: Box[]; center: Box; right: Box[]; hidden: string };
-
-export interface Table {
-    head: string[];
-    rows: string[][];
-}
-
-export interface Card {
-    icon?: string;
-    title: string;
-    text?: string[];
-    table?: Table;
-    color?: Color;
-}
-
-export interface Module {
-    title: string;
-    lead: string;
-    diagrams: Diagram[];
-    cards: Card[];
-}
-
-export const MODULES: Module[] = [
+export const ru: Module[] = [
     {
         title: 'Введение',
         lead: 'Сервис, который помогает перевести Gram так, чтобы **никто не мог связать**, откуда деньги пришли и куда ушли. Сейчас работает только в **тестовой сети**: только тестовые монеты.',
