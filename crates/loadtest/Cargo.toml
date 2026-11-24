@@ -1,0 +1,22 @@
+[package]
+name = "loadtest"
+version = "0.1.0"
+description = "UroProtocol mass test: many testnet wallets deposit and withdraw through a relayer (TESTNET ONLY)."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tonpool-loadtest"
+path = "src/main.rs"
+
+[dependencies]
+ark-bls12-381.workspace = true
+cli = { path = "../cli" }
+common = { path = "../common" }
+ed25519-dalek.workspace = true
+prover = { path = "../prover" }
+serde_json.workspace = true
+ureq.workspace = true
+zeroize.workspace = true

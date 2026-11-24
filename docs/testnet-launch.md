@@ -96,8 +96,29 @@ and `Content-Type: application/wasm` for `.wasm`. No analytics, no CDN, no acces
 - In the browser's network panel: only the app host, `testnet.toncenter.com`, the indexer, the relayer and the TON Connect bridges; one `/v1/snapshot` request per sync round, not one per pool.
 - The site, the docs and the README say **testnet** and **INSECURE setup**.
 
+## 6. Mass test
+
+`tonpool-loadtest` runs the whole cycle from many test wallets at once: each deposits into one pool, waits for its insertion, proves locally, withdraws through the relayer to **one** recipient and waits for the payout. It links every deposit to its withdrawal on purpose: use it only with test wallets and test TON.
+
+1. Put the private keys of testnet **W5 (v5r1)** wallets into `loadtest/keys.txt` (the whole `loadtest/` folder is git-ignored), one per line in hex: the 32-byte seed (64 digits) or seed + public key (128 digits). Lines starting with `#` are skipped. Each wallet is the key's W5 wallet in workchain 0, subwallet 0; it is deployed by its first transfer if it is not yet.
+2. Settings in `.env` or the environment:
+
+    ```
+    LOADTEST_RECIPIENT=<the one address that receives every withdrawal>
+    LOADTEST_RELAYER=https://relayer.example.org     # or http://127.0.0.1:8788
+    LOADTEST_DENOMINATION=1000000000                 # pool, nanoton (default 1 TON)
+    LOADTEST_PARALLEL=4                              # wallets at once (1..64)
+    TONPOOL_INDEXER=https://indexer.example.org      # optional: sync through the indexer
+    ```
+
+3. `cargo run --release -p loadtest --bin tonpool-loadtest -- --dry-run` prints every wallet's address and balance and whether it can pay a deposit (1 TON pool: at least ~1.28 TON). Fund the ones marked `NOT ENOUGH` (testnet faucet), then run with `--yes`.
+4. The report lists, per wallet, the deposit tries and the seconds of each step (deposit, insertion, prove, relay, payout), with averages and maxima; it is also written to `loadtest/report-<time>.json` (addresses and times only).
+
+The pool runs one insertion at a time and refuses a deposit sent during another's insertion (it bounces back, spec §2); the tool sends such a deposit again, up to 5 times, and counts it. A note is kept in `loadtest/notes/` (owner-only) from just before its deposit until its payout: after a failed run, finish it with `tonpool withdraw --note loadtest/notes/<file>`. Keys and notes are never printed or put in the report. The signatures carry testnet's wallet id, so mainnet wallets of the same keys refuse them.
+
 ## Not covered yet
 
+- `tonpool-loadtest` is tested offline (W5 layout against a live testnet wallet's address, signatures, keys file, a dry run against testnet) but has not yet sent a real transaction: run it first with one wallet.
 - No load test: 1000 visitors are estimated, not measured (indexer one request per visit; toncenter ~25 getter calls per visit in the background; relayer a few withdrawals a minute, queue of 8).
 - The time of one relayer send on testnet is not measured; if it is above ~37 s, the last request in a full queue misses the web client's 300 s timeout.
 - The relayer key on a server (question 63) and the INSECURE setup (question 51) make this unsuitable for real value.

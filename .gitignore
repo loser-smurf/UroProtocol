@@ -33,6 +33,8 @@ global.libraries.toml
 # Mnemonic and wallet files
 *.mnemonic
 wallets.toml
+# Mass test: private keys, notes in flight and reports (crates/loadtest).
+/loadtest/
 global.wallets.toml
 
 # Deposit notes (secret): never in the repository

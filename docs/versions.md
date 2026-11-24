@@ -36,6 +36,8 @@ Indexer (`crates/indexer`, approved 2026-11-23, step 11): `axum` 0.8.9 with `def
 
 CLI (`crates/cli`, approved 2026-11-23): `ureq` 3.5.2, `default-features = false`, `rustls` only (no gzip, no native-tls). It pulls in, among others, `rustls` 0.23.46, `ring` 0.17.14, `rustls-webpki` 0.103.17, `webpki-roots` 1.0.12, `http` 1.5.0, `httparse` 1.10.1, `ureq-proto` 0.7.1 and `base64` 0.23.1 (exact set in `Cargo.lock`). The prover and `common` do not depend on it.
 
+Mass test (`crates/loadtest`, approved 2026-11-24, testnet only): `ed25519-dalek` 2.2.0 with `std` and `zeroize` only (no `fast` tables, no `rand_core`), for the signatures of its own W5 test wallets. It pulls in `curve25519-dalek` 4.1.3, `ed25519` 2.2.3 and `signature` 2.2.0, and uses the workspace `sha2` 0.10.9. No other crate depends on it: the prover, `common`, the CLI and the clients never sign wallet messages.
+
 ## Security tools (2026-11-23, questions 4 and 52)
 
 | Tool        | Version | Use                                                                                                                    |

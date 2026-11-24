@@ -67,6 +67,7 @@ npm run gen:toy             # toy verifier and wrapper (INSECURE setup)
 cargo run -p cli --bin tonpool -- <note new | deposit | sync | status | withdraw>
 cargo run -p indexer --bin tonpool-indexer                          # every pool, 127.0.0.1:8787
 RELAYER_ADDRESS=<wallet> cargo run -p relayer --bin tonpool-relayer   # every pool, one wallet, 127.0.0.1:8788
+cargo run --release -p loadtest --bin tonpool-loadtest -- --dry-run   # testnet mass test (docs/testnet-launch.md §6)
 
 npm run build:app && npm run serve:app   # web client on 127.0.0.1:4173 (app/dist only)
 npm run test:app                         # Playwright, mocked chain

@@ -232,6 +232,27 @@ impl Toncenter {
         r["state"].as_str().map(str::to_string).ok_or_else(|| CliError::new("toncenter: no account state"))
     }
 
+    /// State and balance (nanoton) of an account. Used only by the testnet mass test
+    /// (`crates/loadtest`) for its own wallets.
+    pub fn account_balance(&self, account: &TonAddress) -> Result<(String, u128), CliError> {
+        let r = self.call("getAddressInformation", &[("address", to_raw(account))], None)?;
+        let state = r["state"].as_str().ok_or_else(|| CliError::new("toncenter: no account state"))?;
+        let balance = match &r["balance"] {
+            Value::String(s) => s.parse().ok(),
+            Value::Number(n) => n.as_u64().map(u128::from),
+            _ => None,
+        }
+        .ok_or_else(|| CliError::new("toncenter: no account balance"))?;
+        Ok((state.to_string(), balance))
+    }
+
+    /// Broadcasts an external message. Used only by the testnet mass test (`crates/loadtest`);
+    /// the CLI itself never sends (it hands links to the user's wallet).
+    pub fn send_boc(&self, boc: &[u8]) -> Result<(), CliError> {
+        let body = serde_json::json!({ "boc": common::ton_address::base64_encode(boc, false) });
+        self.call("sendBoc", &[], Some(&body)).map(|_| ())
+    }
+
     fn transactions_from(&self, account: &TonAddress, archival: bool) -> Result<Vec<Tx>, CliError> {
         const PAGE: usize = 50;
         let mut all: Vec<Tx> = Vec::new();
