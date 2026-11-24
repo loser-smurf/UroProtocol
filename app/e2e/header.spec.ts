@@ -21,6 +21,7 @@ async function connected(page: Page, width: number): Promise<string> {
     await page.goto('/');
     await page.getByTestId('connect').click();
     await page.getByTestId('wallet-uroe2e').click();
+    await expect(page.getByTestId('wallet-close')).toHaveCount(0); // the dialog closes itself
     const pill = page.getByTestId('wallet-pill');
     await expect(pill).toHaveAttribute('title', /^0Q/);
     return (await pill.getAttribute('title'))!;

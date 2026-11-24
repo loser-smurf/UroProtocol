@@ -29,19 +29,22 @@ test('inside a wallet browser the page connects to that wallet only, without a l
     expect(await cspViolations(page)).toEqual([]);
 });
 
-test('a wallet extension in this browser is offered first, the QR code only on request', async ({ page }) => {
+test('on a computer: the QR code and the wallet list together; a success closes the dialog', async ({ page }) => {
     await offline(page);
     await injectWallet(page, RAW);
     await page.goto('/');
     await page.getByTestId('connect').click();
-    await expect(page.getByTestId('wallet-uroe2e')).toBeVisible();
-    // Wallets that are not in this browser are not listed; no bridge is contacted yet.
-    await expect(page.getByTestId('wallet-tonkeeper')).toHaveCount(0);
-    await expect(page.getByTestId('wallet-qr')).toHaveCount(0);
-    await page.getByTestId('wallet-show-qr').click();
     await expect(page.getByTestId('wallet-qr')).toBeVisible();
     await expect(page.getByTestId('wallet-link')).toHaveAttribute('href', /^tc:\/\/\?v=2&id=[0-9a-f]{64}&/);
+    await expect(page.getByTestId('wallet-uroe2e')).toContainText('in this browser');
+    await expect(page.getByTestId('wallet-app-tonkeeper')).toBeVisible();
+    await expect(page.getByTestId('wallet-waiting')).toHaveText('Keep this tab open until it connects.');
+    // One line about the bridge, the details behind it; the faucet in one line, no amounts.
+    await expect(page.locator('.modal')).toContainText('The TON Connect server sees your IP and wallet address.');
+    await expect(page.locator('.modal')).not.toContainText('1.23');
     await page.getByTestId('wallet-uroe2e').click();
+    await expect(page.getByTestId('wallet-connected')).toContainText('Connected: 0QCr');
+    await expect(page.getByTestId('wallet-close')).toHaveCount(0);
     await expect(page.getByTestId('wallet-pill')).toBeVisible();
     expect(await cspViolations(page)).toEqual([]);
 });
@@ -49,30 +52,23 @@ test('a wallet extension in this browser is offered first, the QR code only on r
 test.describe('on a phone', () => {
     test.use({ userAgent: IPHONE, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-    test('one link opens the installed wallet app; an app can be chosen; the site address can be copied', async ({
-        page,
-    }) => {
+    test('no QR code: big wallet buttons that open the app; the site address can be copied', async ({ page }) => {
         await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
         await offline(page);
+        await page.context().route('https://app.tonkeeper.com/**', (r) => r.abort());
         await page.goto('/');
         await page.getByTestId('connect').click();
-        await expect(page.getByTestId('wallet-open-any')).toHaveAttribute('href', /^tc:\/\/\?v=2&id=[0-9a-f]{64}&/);
+        await expect(page.getByTestId('wallet-app-tonkeeper')).toBeVisible();
         await expect(page.getByTestId('wallet-qr')).toHaveCount(0);
+        const opened = page.context().waitForEvent('request', (r) => r.url().startsWith('https://app.tonkeeper.com/'));
+        await page.getByTestId('wallet-app-tonkeeper').click();
+        expect((await opened).url()).toMatch(/^https:\/\/app\.tonkeeper\.com\/ton-connect\?v=2&id=[0-9a-f]{64}&/);
+        await expect(page.getByTestId('wallet-waiting')).toBeVisible();
 
+        await page.getByText("Or open this site in the wallet's browser").click();
         await page.getByTestId('wallet-copy-site').click();
         await expect(page.getByTestId('wallet-copy-site')).toHaveText('Copied');
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('http://127.0.0.1:4173/');
-
-        await page.getByText('Or choose the app').click();
-        await page.getByTestId('wallet-app-tonkeeper').click();
-        await expect(page.getByRole('link', { name: /^Open / })).toHaveAttribute(
-            'href',
-            /^https:\/\/app\.tonkeeper\.com\/ton-connect\?v=2&id=[0-9a-f]{64}&/,
-        );
-        await expect(page.getByTestId('wallet-open-any')).toHaveCount(0);
-        // Back to the link for any installed wallet.
-        await page.getByTestId('wallet-show-link').click();
-        await expect(page.getByTestId('wallet-open-any')).toBeVisible();
         expect(await cspViolations(page)).toEqual([]);
     });
 });

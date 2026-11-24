@@ -15,6 +15,7 @@
     import { prover } from '../lib/prover';
     import { shortAddress } from '../lib/address';
     import { screen } from '../lib/media.svelte';
+    import { devMode } from '../lib/devmode.svelte';
 
     let wallet: Wallet | null = $state(null);
     let friendly = $state('');
@@ -25,6 +26,18 @@
     let picking = $state(false);
     let waiting: { name: string; url: string | null } | null = $state(null);
     let error = $state('');
+    /** The dialog's state: picking a wallet, waiting for it, connected (closes itself), failed. */
+    let phase: 'pick' | 'waiting' | 'connected' | 'failed' = $state('pick');
+    let mainnet = $state(false);
+    let rawError = $state('');
+    const session = $derived(sessionOf(link));
+    function sessionOf(l: string): string {
+        try {
+            return l ? (new URL(l).searchParams.get('id') ?? '') : '';
+        } catch {
+            return '';
+        }
+    }
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
     function explain(message: string): string {
@@ -40,15 +53,22 @@
             async (w) => {
                 wallet = w;
                 waiting = null;
-                picking = false;
                 error = '';
                 friendly = w
                     ? (await prover.json<{ nonBounceable: string }>('addressInfo', [w.account.address])).nonBounceable
                     : '';
+                // Connected from the dialog: say so for a second, then close it.
+                if (w && picking) {
+                    phase = 'connected';
+                    setTimeout(() => (picking = false), 1000);
+                } else picking = false;
             },
             (e) => {
                 waiting = null;
+                rawError = e.message;
+                mainnet = /wrong network/i.test(e.message);
                 error = explain(e.message);
+                phase = 'failed';
             },
         );
         connector.restoreConnection().catch(() => {});
@@ -57,17 +77,23 @@
 
     // Inside a wallet's browser: that wallet only. A wallet extension in this browser: offered
     // first, a QR code on request. Otherwise the QR code (computer) or the app link (phone).
+    // Inside a wallet's browser: that wallet only. A computer: the QR code next to the list of
+    // wallets. A phone: the list only, each opening its app.
     async function pick() {
         error = '';
+        rawError = '';
+        mainnet = false;
         link = '';
         waiting = null;
+        phase = 'pick';
         try {
             choices = await walletChoices();
             picking = true;
             if (choices.embedded) choose(choices.embedded);
-            else if (choices.injected.length === 0) showLink();
+            else if (!mobile) showLink();
         } catch (e) {
-            error = e instanceof Error ? e.message : String(e);
+            rawError = e instanceof Error ? e.message : String(e);
+            error = t('wallet.failed');
         }
     }
 
@@ -77,8 +103,10 @@
         waiting = null;
         try {
             link = connectAnyLink(choices.remote);
+            phase = 'waiting';
         } catch (e) {
-            error = e instanceof Error ? e.message : String(e);
+            rawError = e instanceof Error ? e.message : String(e);
+            error = t('wallet.failed');
         }
     }
 
@@ -134,7 +162,11 @@
         error = '';
         link = '';
         try {
-            waiting = { name: w.name, url: connect(w) };
+            const url = connect(w);
+            waiting = { name: w.name, url };
+            phase = 'waiting';
+            // A wallet app: open it right away (this click is the user's gesture).
+            if (url) window.open(url, '_blank', 'noopener,noreferrer');
         } catch (e) {
             error = e instanceof Error ? e.message : String(e);
         }
@@ -179,7 +211,7 @@
     onpointerdown={outside}
     onkeydown={(e) => e.key === 'Escape' && ((picking = false), (menuOpen = false))}
 />
-{#if picking && !wallet}
+{#if picking}
     <div class="backdrop" role="presentation" onclick={() => (picking = false)}></div>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="wallet-title">
         <div class="top">
@@ -191,83 +223,99 @@
                 data-testid="wallet-close">×</button
             >
         </div>
-        <p class="muted">{t('wallet.pick')}</p>
-        {#if choices?.embedded && waiting}
-            <div class="waiting">
-                <p class="muted">{t('wallet.approveEmbedded', { name: waiting.name })}</p>
-                <p class="muted" data-testid="wallet-waiting">{t('wallet.waiting')}</p>
+        <p class="net"><span>{t('wallet.testnetBadge')}</span></p>
+
+        {#if phase === 'connected'}
+            <p class="state ok" role="status" data-testid="wallet-connected">
+                ✓ {t('wallet.connectedShort', { address: shortAddress(friendly) })}
+            </p>
+        {:else if phase === 'failed'}
+            <div class="state bad" role="alert">
+                <p data-testid="wallet-error">{error}</p>
+                {#if mainnet}
+                    <details class="how">
+                        <summary>{t('wallet.mainnetHow')}</summary>
+                        <p>{t('wallet.mainnetSteps')}</p>
+                    </details>
+                {/if}
+                <button class="primary" onclick={pick} data-testid="wallet-retry">{t('wallet.retry')}</button>
             </div>
-        {/if}
-        {#if choices && !choices.embedded}
-            {#if choices.injected.length > 0}
-                <h3 class="sub">{t('wallet.installed')}</h3>
-                <div class="choices">
+        {:else if choices?.embedded}
+            <div class="state" role="status">
+                <p>
+                    <span class="spinner" aria-hidden="true"></span>
+                    {t('wallet.approveEmbedded', { name: waiting?.name ?? choices.embedded.name })}
+                </p>
+            </div>
+        {:else if choices}
+            <div class="pickers" class:split={!mobile && link}>
+                {#if !mobile && link}
+                    <div class="qrbox">
+                        <QrCode text={link} label={t('wallet.qrTitle')} testid="wallet-qr" />
+                        <p class="muted small">{t('wallet.scan')}</p>
+                    </div>
+                {/if}
+                <div class="list">
                     {#each choices.injected as w (w.appName)}
                         <button class="choice" onclick={() => choose(w)} data-testid={`wallet-${w.appName}`}>
                             <span class="initial" aria-hidden="true">{w.name.slice(0, 1)}</span>
                             <span>{w.name}</span>
+                            <span class="tag">{t('wallet.inBrowser')}</span>
                         </button>
                     {/each}
+                    {#each choices.remote.filter((r) => !choices?.injected.some((i) => i.appName === r.appName)) as w (w.appName)}
+                        <button class="choice" onclick={() => choose(w)} data-testid={`wallet-app-${w.appName}`}>
+                            <span class="initial" aria-hidden="true">{w.name.slice(0, 1)}</span>
+                            <span>{w.name}</span>
+                        </button>
+                    {/each}
+                    {#if !mobile && link}
+                        <a class="secondary" href={link} data-testid="wallet-link">{t('wallet.qrLink')}</a>
+                    {/if}
                 </div>
-            {/if}
-            {#if waiting}
-                <div class="waiting">
-                    {#if waiting.url}
-                        <a class="open" href={waiting.url} rel="noreferrer noopener" target="_blank"
+            </div>
+            {#if phase === 'waiting'}
+                <div class="state" role="status">
+                    <p><span class="spinner" aria-hidden="true"></span>{t('wallet.waitingConfirm')}</p>
+                    {#if waiting?.url}
+                        <a href={waiting.url} rel="noreferrer noopener" target="_blank"
                             >{t('wallet.open', { name: waiting.name })}</a
                         >
-                        <p class="muted">{t('wallet.approveMobile')}</p>
-                    {:else}
-                        <p class="muted">{t('wallet.approveExtension', { name: waiting.name })}</p>
                     {/if}
-                    <p class="muted" data-testid="wallet-waiting">{t('wallet.waiting')}</p>
+                    <p class="muted tiny" data-testid="wallet-waiting">{t('wallet.keepTab')}</p>
                 </div>
             {/if}
             {#if mobile}
-                {#if link}
-                    <div class="waiting">
-                        <a class="open" href={link} data-testid="wallet-open-any">{t('wallet.openApp')}</a>
-                        <p class="muted">{t('wallet.openAppHint')}</p>
-                    </div>
-                {:else}
-                    <button onclick={showLink} data-testid="wallet-show-link">{t('wallet.otherApp')}</button>
-                {/if}
-                <details class="more">
-                    <summary>{t('wallet.pickApp')}</summary>
-                    <div class="choices">
-                        {#each choices.remote as w (w.appName)}
-                            <button class="choice" onclick={() => choose(w)} data-testid={`wallet-app-${w.appName}`}>
-                                <span class="initial" aria-hidden="true">{w.name.slice(0, 1)}</span>
-                                <span>{w.name}</span>
-                            </button>
-                        {/each}
-                    </div>
-                </details>
-                <div class="site">
-                    <h3 class="sub">{t('wallet.inWalletBrowser')}</h3>
+                <details class="how">
+                    <summary>{t('wallet.inWalletBrowser')}</summary>
                     <p class="muted small">{t('wallet.inWalletBrowserHint')}</p>
                     <button onclick={copySite} data-testid="wallet-copy-site"
                         >{siteCopied ? t('wallet.copied') : t('wallet.copySite')}</button
                     >
-                </div>
-            {:else if link}
-                <div class="qrbox">
-                    <QrCode text={link} label={t('wallet.qrTitle')} testid="wallet-qr" />
-                    <p class="muted small">{t('wallet.qrHint')}</p>
-                    <a class="small" href={link} data-testid="wallet-link">{t('wallet.qrLink')}</a>
-                </div>
-            {:else if !waiting}
-                <button onclick={showLink} data-testid="wallet-show-qr">{t('wallet.showQr')}</button>
-            {/if}
-            {#if link && !waiting}
-                <p class="muted small" data-testid="wallet-waiting">{t('wallet.waiting')}</p>
+                </details>
             {/if}
         {/if}
-        <p class="muted small">
+
+        <details class="privacy small">
+            <summary
+                ><span class="i" aria-hidden="true">i</span>{t('wallet.privacyLine')}
+                <span class="more">{t('wallet.more')}</span></summary
+            >
+            <p class="muted">{t('wallet.privacyMore')}</p>
+        </details>
+        <p class="muted tiny faucet">
             {t('wallet.faucetBefore')} <a href={FAUCET} rel="noreferrer noopener" target="_blank">@testgiver_ton_bot</a>
-            {t('wallet.faucetAfter')}
         </p>
-        {#if error}<p class="error" data-testid="wallet-error">{error}</p>{/if}
+        {#if devMode.on}
+            <div class="dev" data-testid="wallet-dev">
+                <p class="tiny"><strong>{t('wallet.devBridges')}</strong></p>
+                {#each [...new Set((choices?.remote ?? []).map((r) => r.bridgeUrl))] as b (b)}
+                    <p class="mono tiny">{b}</p>
+                {/each}
+                {#if session}<p class="mono tiny">{t('wallet.devSession')} {session}</p>{/if}
+                {#if rawError}<p class="mono tiny" data-testid="wallet-raw-error">{rawError}</p>{/if}
+            </div>
+        {/if}
     </div>
 {/if}
 {#if error && !picking}<p class="error toast" data-testid="wallet-error">{error}</p>{/if}
@@ -408,11 +456,146 @@
         font-size: 1.6rem;
         line-height: 1;
     }
-    .choices {
+    .net {
+        margin: -4px 0 12px;
+        text-align: center;
+    }
+    .net span {
+        padding: 2px 10px;
+        border-radius: 999px;
+        background: var(--warn-bg);
+        color: var(--warn-fg);
+        font-size: 0.8rem;
+        font-weight: 650;
+    }
+    .pickers {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-        gap: 10px;
-        margin: 14px 0;
+        gap: 14px;
+    }
+    .pickers.split {
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: start;
+    }
+    .qrbox {
+        display: grid;
+        gap: 6px;
+        justify-items: center;
+        width: 220px;
+        text-align: center;
+    }
+    .qrbox p {
+        margin: 0;
+    }
+    .list {
+        display: grid;
+        gap: 8px;
+    }
+    .tag {
+        margin-left: auto;
+        font-size: 0.75rem;
+        color: var(--ok);
+    }
+    a.secondary {
+        justify-self: start;
+        font-size: 0.9rem;
+    }
+    .state {
+        display: grid;
+        gap: 6px;
+        justify-items: center;
+        margin: 14px 0 6px;
+        padding: 12px;
+        border-radius: 14px;
+        background: #f4f1f9;
+        text-align: center;
+    }
+    .state p {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+    }
+    .state.ok {
+        display: block;
+        background: var(--ok-bg);
+        color: var(--ok);
+        font-weight: 650;
+    }
+    .state.bad {
+        background: #fdecee;
+        color: var(--bad);
+    }
+    .spinner {
+        width: 16px;
+        height: 16px;
+        border: 3px solid var(--track);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin {
+        to {
+            rotate: 360deg;
+        }
+    }
+    .how summary {
+        cursor: pointer;
+        color: var(--accent-ink);
+        font-weight: 600;
+    }
+    .how {
+        margin: 10px 0;
+    }
+    .privacy {
+        margin: 14px 0 4px;
+    }
+    .privacy summary {
+        cursor: pointer;
+        color: var(--muted);
+        list-style: none;
+    }
+    .privacy summary::-webkit-details-marker {
+        display: none;
+    }
+    .privacy .i {
+        display: inline-grid;
+        place-items: center;
+        width: 16px;
+        height: 16px;
+        margin-right: 6px;
+        border: 1px solid currentColor;
+        border-radius: 50%;
+        font-size: 0.7rem;
+        font-style: italic;
+        font-family: Georgia, serif;
+    }
+    .privacy .more {
+        color: var(--accent);
+        text-decoration: underline;
+    }
+    .tiny {
+        font-size: 0.78rem;
+    }
+    .faucet {
+        margin: 6px 0 0;
+    }
+    .dev {
+        margin-top: 10px;
+        padding: 8px 10px;
+        border: 1px dashed var(--line);
+        border-radius: 10px;
+        word-break: break-all;
+    }
+    .dev p {
+        margin: 2px 0;
+    }
+    @media (max-width: 560px) {
+        .pickers.split {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .qrbox {
+            width: auto;
+        }
     }
     .choice {
         display: flex;
@@ -441,33 +624,8 @@
         color: #fff;
         font-weight: 750;
     }
-    .waiting {
-        display: grid;
-        gap: 6px;
-        padding: 16px;
-        border-radius: 18px;
-        background: #f4f1f9;
-        text-align: center;
-    }
-    .waiting p {
-        margin: 0;
-    }
-    a.open {
-        justify-self: center;
-        padding: 0.7rem 1.2rem;
-        border-radius: 12px;
-        background: var(--accent);
-        color: #fff;
-        font-weight: 650;
-        text-decoration: none;
-    }
     .small {
         font-size: 0.85rem;
-    }
-    .sub {
-        margin: 14px 0 0;
-        font-size: 1rem;
-        letter-spacing: -0.01em;
     }
     .qrbox {
         display: grid;
@@ -481,20 +639,6 @@
     }
     .more {
         margin: 12px 0;
-    }
-    .more summary {
-        cursor: pointer;
-        color: var(--accent-ink);
-        font-weight: 650;
-    }
-    .site {
-        display: grid;
-        gap: 6px;
-        justify-items: start;
-        margin: 6px 0 12px;
-    }
-    .site p {
-        margin: 0;
     }
     .toast {
         margin: 0;
