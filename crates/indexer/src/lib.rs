@@ -94,6 +94,9 @@ async fn snapshot(published: Published) -> Response {
                 (header::CONTENT_TYPE, "application/json".to_string()),
                 (header::CACHE_CONTROL, format!("public, max-age={MAX_AGE_SECS}")),
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+                // The web client runs on another origin. Public data, the same for everyone, read
+                // without cookies or credentials: any page may read it.
+                (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".to_string()),
             ],
             bytes,
         )

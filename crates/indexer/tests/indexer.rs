@@ -118,6 +118,9 @@ fn serves_the_whole_snapshot_and_nothing_else() {
     assert_eq!(r.status().as_u16(), 200);
     assert_eq!(r.headers()["content-type"], "application/json");
     assert_eq!(r.headers()["cache-control"], "public, max-age=10");
+    // Readable by the web client on another origin; no credentials are ever allowed.
+    assert_eq!(r.headers()["access-control-allow-origin"], "*");
+    assert!(r.headers().get("access-control-allow-credentials").is_none());
     assert!(r.headers().get("set-cookie").is_none());
     let body = r.body_mut().read_to_string().unwrap();
     assert_eq!(body, expected);

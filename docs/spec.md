@@ -589,7 +589,7 @@ The Chromium row was measured on 2026-11-23 with Playwright on the same page (se
 **Indexer** (`crates/indexer`, binary `tonpool-indexer`, axum 0.8.9 with `http1` and `tokio` only, tokio 1.54.1):
 
 - every 20 s rebuilds every canonical testnet pool from its full history (same code as the CLI); a pool's lists replace its previous ones only if they give the pool's current root and the pool is canonical, otherwise that pool keeps its last good lists; the bundle is published once at least one pool has lists;
-- one route, `GET /v1/snapshot`, the same bytes for everyone, `Cache-Control: public, max-age=10`; no path or query parameter is read, every other path is 404, other methods 405;
+- one route, `GET /v1/snapshot`, the same bytes for everyone, `Cache-Control: public, max-age=10`, `Access-Control-Allow-Origin: *` (the web client is on another origin; no credentials, 2026-11-24); no path or query parameter is read, every other path is 404, other methods 405;
 - no request logging: no `tracing` feature in axum, no middleware, nothing written per request. CI checks that the HTTP stack (axum, hyper, tower, tokio) depends on no logging crate. **Operators:** a reverse proxy or TLS terminator in front must not keep access logs either;
 - binds `127.0.0.1:8787` by default (`TONPOOL_INDEXER_BIND`); uses its own toncenter key.
 
