@@ -166,9 +166,9 @@
             gap: 6px;
         }
     }
-    /* The icon alone is the logo where the name does not fit beside the controls: under 400 px,
+    /* The icon alone is the logo where the name does not fit beside the controls: under 380 px,
        and at 480-559 px, where the language is two buttons and "Disconnect" is in the row. */
-    @media (max-width: 399px), (min-width: 480px) and (max-width: 559px) {
+    @media (max-width: 379px), (min-width: 480px) and (max-width: 559px) {
         .wordmark span {
             position: absolute;
             width: 1px;
@@ -187,18 +187,29 @@
             width: 34px;
             height: 34px;
         }
+        /* Phone: the tabs are one line from the left edge, as wide as their text, scrolling
+           sideways if they ever do not fit; all the same height, clear of the line below. */
         .tabs {
-            display: grid;
-            grid-auto-flow: column;
-            grid-auto-columns: minmax(0, 1fr);
-            white-space: normal;
+            gap: 8px;
+            justify-content: flex-start;
+            overflow-x: auto;
+            scrollbar-width: none;
+            margin: 2px 0 10px;
+            padding-bottom: 0;
+        }
+        .tabs::-webkit-scrollbar {
+            display: none;
         }
         .tabs button {
-            justify-content: center;
-            padding: 7px 4px;
-            font-size: 0.78rem;
-            text-align: center;
+            flex: 0 0 auto;
+            padding: 8px 12px;
+            font-size: 0.9rem;
             line-height: 1.2;
+        }
+    }
+    @media (max-width: 479px) {
+        .wordmark {
+            font-size: 1.15rem;
         }
     }
 </style>

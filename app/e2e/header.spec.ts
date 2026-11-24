@@ -114,8 +114,68 @@ test('on a phone the address opens a menu: copy, and a disconnect that really di
     // The language menu: "EN ▾" opens EN and RU.
     await pickLang(page, 'ru');
     await expect(page.getByTestId('lang-menu')).toHaveText(/RU/);
-    await expect(page.getByTestId('connect')).toHaveText('Подключить кошелёк');
+    await expect(page.getByTestId('connect')).toHaveText('Подключить');
 });
+
+// The phone header: row 1 logo (with the name from 380 px), language and wallet, all about 40 px
+// and centred; row 2 the tabs on one line from the left edge, same height, clear of the line.
+for (const width of [360, 390, 430]) {
+    for (const wallet of [false, true]) {
+        test(`phone header at ${width}px, ${wallet ? 'connected' : 'not connected'}`, async ({ page }) => {
+            if (wallet) await connected(page, width);
+            else {
+                await page.setViewportSize({ width, height: 800 });
+                await page.context().route('https://testnet.toncenter.com/**', (r) => r.abort());
+                await watchCsp(page);
+                await page.goto('/');
+            }
+            for (const lang of ['en', 'ru'] as const) {
+                await pickLang(page, lang);
+                const problems = await page.evaluate(() => {
+                    const out: string[] = [];
+                    const header = document.querySelector('header')!;
+                    const h = header.getBoundingClientRect();
+                    const r = (q: string) => header.querySelector(q)!.getBoundingClientRect();
+                    const logo = r('.wordmark');
+                    const name = r('.wordmark span');
+                    if (window.innerWidth >= 380 && name.width < 50) out.push('logo name hidden');
+                    if (Math.abs(logo.left - 16) > 1) out.push(`logo at ${logo.left}px, not at the 16 px gutter`);
+                    const lang = r('[data-testid="lang-menu"]');
+                    const w = r('[data-testid="wallet-pill"], [data-testid="connect"]');
+                    for (const [n, b] of [
+                        ['language', lang],
+                        ['wallet', w],
+                    ] as const) {
+                        if (b.height < 38 || b.height > 44) out.push(`${n} is ${b.height}px high`);
+                        const mid = (x: DOMRect) => x.top + x.height / 2;
+                        if (Math.abs(mid(b) - mid(logo)) > 3) out.push(`${n} not centred with the logo`);
+                        if (b.right > window.innerWidth - 15) out.push(`${n} past the right gutter`);
+                    }
+                    const tabs = [...header.querySelectorAll('nav.tabs button')].map((b) => b.getBoundingClientRect());
+                    const first = tabs[0]!;
+                    if (Math.abs(first.left - logo.left) > 1) out.push('first tab not at the logo edge');
+                    for (const t of tabs) {
+                        if (Math.abs(t.top - first.top) > 0.5 || Math.abs(t.height - first.height) > 0.5)
+                            out.push('tabs of different height or line');
+                        if (t.height > 40) out.push(`a tab wraps (${t.height}px)`);
+                    }
+                    for (let i = 1; i < tabs.length; i++)
+                        if (tabs[i]!.left - tabs[i - 1]!.right > 12) out.push('large gap between tabs');
+                    if (h.bottom - Math.max(...tabs.map((t) => t.bottom)) < 8) out.push('tabs touch the line below');
+                    if (first.top < Math.max(logo.bottom, lang.bottom, w.bottom)) out.push('tabs overlap row 1');
+                    if (document.documentElement.scrollWidth > window.innerWidth) out.push('page scrolls sideways');
+                    return out;
+                });
+                expect(problems, lang).toEqual([]);
+            }
+            if (wallet) {
+                // "Disconnect" is reachable: in the menu behind the wallet chip.
+                await page.getByTestId('wallet-pill').click();
+                await expect(page.getByTestId('wallet-disconnect')).toBeVisible();
+            }
+        });
+    }
+}
 
 // Screenshot baselines are rendered on macOS (fonts differ elsewhere); there is no dark theme.
 for (const width of [375, 1280]) {

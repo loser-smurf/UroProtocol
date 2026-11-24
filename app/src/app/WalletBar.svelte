@@ -154,6 +154,7 @@
         >
             <i aria-hidden="true"></i>
             <span class="mono" data-testid="wallet-address">{shortAddress(friendly)}</span>
+            {#if screen.narrow}<span class="caret" aria-hidden="true">▾</span>{/if}
         </button>
         {#if !screen.narrow}
             <button onclick={disconnect} data-testid="wallet-disconnect">{t('wallet.disconnect')}</button>
@@ -169,7 +170,9 @@
         {#if copied}<span class="note" role="status" data-testid="wallet-copied">{t('wallet.copied')}</span>{/if}
         {#if copyFailed}<span class="note bad" role="status">{t('wallet.copyFailed')}</span>{/if}
     {:else}
-        <button class="primary" onclick={pick} data-testid="connect">{t('wallet.connect')}</button>
+        <button class="primary" onclick={pick} data-testid="connect"
+            >{screen.narrow ? t('wallet.connectShort') : t('wallet.connect')}</button
+        >
     {/if}
 </div>
 <svelte:window
@@ -506,6 +509,15 @@
         from {
             opacity: 0;
             scale: 0.96;
+        }
+    }
+    .caret {
+        flex-shrink: 0;
+        font-size: 0.75em;
+    }
+    @media (max-width: 479px) {
+        .bar > button {
+            min-height: 40px;
         }
     }
     @media (max-width: 719px) {
