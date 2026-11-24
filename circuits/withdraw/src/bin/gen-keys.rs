@@ -1,19 +1,20 @@
-//! `gen-keys --production-testnet`: the owner's one-time **solo** trusted setup for the testnet
-//! v2 pools (spec §1b). NOT an MPC ceremony: users trust the owner not to have kept the setup
-//! randomness. Testnet only; mainnet needs a real ceremony (open question 68).
+//! `gen-keys --production-testnet | --production-mainnet`: the owner's one-time **solo** trusted
+//! setup for the testnet v2 or the mainnet v1 pools (spec §1b). NOT an MPC ceremony: users trust
+//! the owner not to have kept the setup randomness (open question 68).
 //!
 //!   cargo run --release -p withdraw --features production-setup --bin gen-keys -- --production-testnet
+//!   cargo run --release -p withdraw --features production-setup --bin gen-keys -- --production-mainnet
 //!
 //! - Randomness: the operating system's (`getrandom`), fetched for every sampled value; no seed,
 //!   no saved state. The setup's secret values never leave arkworks' setup function.
-//! - Output: `keys/testnet-v2/{withdraw_pk.bin, withdraw_vk.json, keys.sha256}`. These are public
+//! - Output: `keys/testnet-v2/` or `keys/mainnet-v1/` (`withdraw_pk.bin, withdraw_vk.json, keys.sha256`). These are public
 //!   and are committed. Refuses if any of them exists.
 //! - Refuses in CI (`CI` set), without a terminal, and without the typed confirmation.
 //! - Before writing, proves a FAKE note with the new key and checks that the new verification key
 //!   accepts it and the INSECURE test key does not.
 
 use std::io::{BufRead, IsTerminal, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
 use common::ext_data::ExtData;
@@ -25,11 +26,11 @@ use withdraw::{PrivateInputs, PublicInputs, prove, verify};
 
 /// Tree depth of the pools (spec §29).
 const DEPTH: usize = 20;
-const CONFIRM: &str = "generate testnet-v2 keys";
-
-fn out_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../keys/testnet-v2")
-}
+/// (flag, key set folder, what is typed to confirm, description)
+const MODES: [(&str, &str, &str, &str); 2] = [
+    ("--production-testnet", "testnet-v2", "generate testnet-v2 keys", "the TESTNET v2 pools"),
+    ("--production-mainnet", "mainnet-v1", "generate mainnet-v1 keys", "the MAINNET v1 pools (real funds)"),
+];
 
 fn main() -> ExitCode {
     match run() {
@@ -43,13 +44,13 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args != ["--production-testnet"] {
-        return Err("usage: gen-keys --production-testnet  (the owner's one-time testnet setup)".into());
-    }
+    let usage = "usage: gen-keys --production-testnet | --production-mainnet  (the owner's one-time setup)";
+    let [flag] = args.as_slice() else { return Err(usage.into()) };
+    let (_, set, confirm, what) = MODES.iter().find(|m| m.0 == flag).copied().ok_or(usage)?;
     if std::env::var_os("CI").is_some_and(|v| !v.is_empty()) {
         return Err("refusing to run in CI: production keys are generated once, by the owner, locally".into());
     }
-    let dir = out_dir();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../keys").join(set);
     for f in [keys::PK_FILE, keys::VK_FILE, keys::SUMS_FILE] {
         if dir.join(f).exists() {
             return Err(format!(
@@ -61,13 +62,13 @@ fn run() -> Result<(), String> {
     if !std::io::stdin().is_terminal() {
         return Err("needs a terminal to confirm".into());
     }
-    println!("Solo trusted setup for the TESTNET v2 pools (not an MPC ceremony; testnet only).");
+    println!("Solo trusted setup for {what} (not an MPC ceremony).");
     println!("Output: {}", dir.display());
-    print!("Type \"{CONFIRM}\" to continue: ");
+    print!("Type \"{confirm}\" to continue: ");
     std::io::stdout().flush().map_err(|e| e.to_string())?;
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line).map_err(|e| e.to_string())?;
-    if line.trim() != CONFIRM {
+    if line.trim() != confirm {
         return Err("not confirmed; nothing generated".into());
     }
 
@@ -78,7 +79,7 @@ fn run() -> Result<(), String> {
     // Read back exactly as every consumer will.
     keys::read_key_set(&dir).map_err(|e| format!("written keys do not read back: {}", e.0))?;
     println!("\nwrote {}:\n{sums}", dir.display());
-    println!("Next: commit keys/testnet-v2/ and run the switch (docs/testnet-launch.md, \"Production keys\").");
+    println!("Next: commit keys/{set}/ (docs/testnet-launch.md, \"Production keys\").");
     println!("Keep a copy of withdraw_pk.bin outside the repository as a backup.");
     Ok(())
 }
