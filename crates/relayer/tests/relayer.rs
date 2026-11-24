@@ -362,3 +362,211 @@ fn a_minimum_out_of_range_stops_the_relayer() {
     c.world.0.lock().unwrap().down = true;
     assert_eq!(c.relayer.info().unwrap_err().status, 503);
 }
+
+// ------------------------------------------------------------------ send queue (RL14-RL17)
+
+/// A sender that holds every send until opened, and records how many ran at once.
+#[derive(Clone, Default)]
+struct Gate(Arc<(Mutex<GateState>, std::sync::Condvar)>);
+
+#[derive(Default)]
+struct GateState {
+    open: bool,
+    active: usize,
+    max_active: usize,
+    started: usize,
+    sent: Vec<Vec<u8>>,
+}
+
+impl Sender for Gate {
+    fn send(&self, _: u128, body: &[u8]) -> Result<(), String> {
+        let (m, cv) = &*self.0;
+        let mut g = m.lock().unwrap();
+        g.active += 1;
+        g.started += 1;
+        g.max_active = g.max_active.max(g.active);
+        cv.notify_all();
+        while !g.open {
+            g = cv.wait(g).unwrap();
+        }
+        g.sent.push(body.to_vec());
+        g.active -= 1;
+        cv.notify_all();
+        Ok(())
+    }
+}
+
+impl Gate {
+    fn open(&self) {
+        let (m, cv) = &*self.0;
+        m.lock().unwrap().open = true;
+        cv.notify_all();
+    }
+    /// Waits until `n` sends have started.
+    fn wait_started(&self, n: usize) {
+        let (m, cv) = &*self.0;
+        let mut g = m.lock().unwrap();
+        while g.started < n {
+            g = cv.wait_timeout(g, Duration::from_secs(30)).unwrap().0;
+        }
+    }
+    fn state<T>(&self, f: impl FnOnce(&GateState) -> T) -> T {
+        f(&self.0.0.lock().unwrap())
+    }
+}
+
+/// `n` FAKE notes in one tree, a relayer with this queue length and a gated sender.
+struct Queue {
+    world: Shared,
+    gate: Gate,
+    url: String,
+    bodies: Vec<Vec<u8>>,
+}
+
+fn queue(n: usize, queue_len: usize) -> Queue {
+    let notes: Vec<String> =
+        (0..n).map(|_| prover::generate_note(&to_raw(&pool()), DENOMINATION).unwrap().to_string()).collect();
+    let leaves: Vec<Fr> = notes.iter().map(|n| NoteEnvelope::parse(n).unwrap().note.commitment()).collect();
+    let world = Shared::default();
+    world.0.lock().unwrap().roots.push(prover::build_tree(&leaves).unwrap().root());
+    let key = prover::load_proving_key(PK).unwrap();
+    let bodies = notes
+        .iter()
+        .map(|n| prover::prove(&key, n, &leaves, &to_raw(&addr(0xa1)), &to_raw(&relayer_addr()), FEE).unwrap().body_boc)
+        .collect();
+    let gate = Gate::default();
+    let relayer =
+        Relayer::new(pool(), relayer_addr(), DENOMINATION, key, Box::new(world.clone()), Box::new(gate.clone()), 4)
+            .with_queue_len(queue_len);
+    Queue { world, gate, url: start(relayer), bodies }
+}
+
+/// Status, `Retry-After` and body of an answer; `Err` if the client gave up.
+type Answer = Result<(u16, Option<String>, String), String>;
+
+/// Posts in a thread. `timeout`: the client gives up.
+fn post_async(url: &str, body: &[u8], timeout: Option<Duration>) -> std::thread::JoinHandle<Answer> {
+    let url = format!("{url}/v1/withdraw");
+    let payload = format!("{{\"body\":\"{}\"}}", b64(body));
+    std::thread::spawn(move || {
+        let a: ureq::Agent =
+            ureq::Agent::config_builder().http_status_as_error(false).timeout_global(timeout).build().into();
+        let mut r = a.post(&url).send(payload).map_err(|e| e.to_string())?;
+        let retry = r.headers().get("retry-after").map(|v| v.to_str().unwrap().to_string());
+        Ok((r.status().as_u16(), retry, r.body_mut().read_to_string().unwrap_or_default()))
+    })
+}
+
+/// Lets the server take a request that was just sent (no observable "queued" state).
+fn settle() {
+    std::thread::sleep(Duration::from_millis(300));
+}
+
+#[test]
+fn the_queue_sends_in_order_one_at_a_time_and_a_full_queue_answers_503() {
+    let q = queue(3, 2);
+    let a = post_async(&q.url, &q.bodies[0], None);
+    q.gate.wait_started(1);
+    let b = post_async(&q.url, &q.bodies[1], None);
+    settle();
+    // The queue (A sending, B waiting) is full: C is told at once, with a time to come back.
+    let (status, retry, _) = post_async(&q.url, &q.bodies[2], None).join().unwrap().unwrap();
+    assert_eq!((status, retry.as_deref()), (503, Some("30")));
+    // B again (also as other proof bytes would be: the key is the nullifier hash) while queued.
+    let (status, _, text) = post_async(&q.url, &q.bodies[1], None).join().unwrap().unwrap();
+    assert_eq!(status, 503, "{text}"); // the queue is full before the duplicate check
+    q.gate.open();
+    assert_eq!(a.join().unwrap().unwrap().0, 202);
+    assert_eq!(b.join().unwrap().unwrap().0, 202);
+    q.gate.state(|g| {
+        assert_eq!(g.sent, vec![q.bodies[0].clone(), q.bodies[1].clone()], "not in arrival order");
+        assert_eq!(g.max_active, 1, "two sends at once");
+    });
+}
+
+#[test]
+fn a_note_waiting_in_the_queue_is_not_queued_twice() {
+    let q = queue(2, 3);
+    let a = post_async(&q.url, &q.bodies[0], None);
+    q.gate.wait_started(1);
+    let b = post_async(&q.url, &q.bodies[1], None);
+    settle();
+    let (status, _, text) = post_async(&q.url, &q.bodies[1], None).join().unwrap().unwrap();
+    assert_eq!(status, 409);
+    assert!(text.contains("already waiting"), "{text}");
+    // The note being sent right now is refused as well (already sent or queued).
+    assert_eq!(post_async(&q.url, &q.bodies[0], None).join().unwrap().unwrap().0, 409);
+    q.gate.open();
+    assert_eq!((a.join().unwrap().unwrap().0, b.join().unwrap().unwrap().0), (202, 202));
+    assert_eq!(q.gate.state(|g| g.sent.len()), 2);
+}
+
+#[test]
+fn a_check_that_went_stale_in_the_queue_is_not_sent() {
+    // RL15: B passed every check on arrival; while it waited the root left the history.
+    let q = queue(2, 2);
+    let a = post_async(&q.url, &q.bodies[0], None);
+    q.gate.wait_started(1);
+    let b = post_async(&q.url, &q.bodies[1], None);
+    settle();
+    q.world.0.lock().unwrap().roots.clear();
+    q.gate.open();
+    assert_eq!(a.join().unwrap().unwrap().0, 202);
+    let (status, _, text) = b.join().unwrap().unwrap();
+    assert_eq!(status, 409);
+    assert!(text.contains("root"), "{text}");
+    assert_eq!(q.gate.state(|g| g.sent.clone()), vec![q.bodies[0].clone()]);
+
+    // The same for a note spent meanwhile (by another relayer or by the user).
+    let q = queue(2, 2);
+    let a = post_async(&q.url, &q.bodies[0], None);
+    q.gate.wait_started(1);
+    let b = post_async(&q.url, &q.bodies[1], None);
+    settle();
+    let w = parse_withdraw(&parse_boc(&q.bodies[1]).unwrap()).unwrap();
+    let spent = nullifier_address(&nullifier_code(), &pool(), &to_be_bytes(&w.nullifier_hash));
+    q.world.0.lock().unwrap().nullifiers.push(spent);
+    q.gate.open();
+    assert_eq!(a.join().unwrap().unwrap().0, 202);
+    assert_eq!(b.join().unwrap().unwrap().0, 409);
+    assert_eq!(q.gate.state(|g| g.sent.len()), 1);
+}
+
+#[test]
+fn a_client_that_leaves_the_queue_frees_its_place_and_is_not_sent() {
+    // RL17. A is sending; B gives up while waiting; C then gets B's place.
+    let q = queue(3, 2);
+    let a = post_async(&q.url, &q.bodies[0], None);
+    q.gate.wait_started(1);
+    let b = post_async(&q.url, &q.bodies[1], Some(Duration::from_millis(500)));
+    assert!(b.join().unwrap().is_err(), "B should have timed out");
+    settle();
+    let c = post_async(&q.url, &q.bodies[2], None);
+    settle();
+    q.gate.open();
+    assert_eq!(a.join().unwrap().unwrap().0, 202);
+    assert_eq!(c.join().unwrap().unwrap().0, 202);
+    q.gate.state(|g| assert_eq!(g.sent, vec![q.bodies[0].clone(), q.bodies[2].clone()]));
+    // B was never sent, so it is not locked: it can be sent now.
+    assert_eq!(post_async(&q.url, &q.bodies[1], None).join().unwrap().unwrap().0, 202);
+}
+
+#[test]
+fn a_client_that_leaves_during_its_send_does_not_let_the_next_send_start() {
+    // RL16: A's client disconnects while A is being sent; B must still wait for A's send.
+    let q = queue(2, 2);
+    let a = post_async(&q.url, &q.bodies[0], Some(Duration::from_millis(500)));
+    q.gate.wait_started(1);
+    assert!(a.join().unwrap().is_err(), "A should have timed out");
+    let b = post_async(&q.url, &q.bodies[1], None);
+    settle();
+    assert_eq!(q.gate.state(|g| g.started), 1, "B started while A was still sending");
+    q.gate.open();
+    assert_eq!(b.join().unwrap().unwrap().0, 202);
+    q.gate.state(|g| {
+        assert_eq!(g.max_active, 1);
+        assert_eq!(g.sent.len(), 2, "A's send completes although its client left");
+    });
+    // A was sent: locked like any sent note (RL13).
+    assert_eq!(post_async(&q.url, &q.bodies[0], None).join().unwrap().unwrap().0, 409);
+}

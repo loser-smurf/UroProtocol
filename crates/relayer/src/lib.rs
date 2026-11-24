@@ -5,10 +5,15 @@
 //!
 //! HTTP: `GET /v1/info` (network, pool, relayer address, fee at today's prices) and `POST /v1/withdraw` with
 //! `{"body": "<base64 BOC>"}`. Nothing is logged per request; errors carry no request data.
+//!
+//! A withdrawal that passes every check waits in a bounded FIFO queue for its send turn (one
+//! send at a time: the wallet's seqno); the request is answered when the network took the
+//! message. In its turn the chain checks run again, since the root, the prices or the note may
+//! have changed while it waited (threat model RL14-RL17).
 
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -25,7 +30,7 @@ use common::note::TonAddress;
 use common::ton_address::{base64_decode, to_friendly, to_raw};
 use common::ton_cell::{nullifier_address, nullifier_code, parse_boc, serialize_boc};
 use prover::LoadedKey;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Largest request body accepted (a withdraw body is about 500 bytes as base64).
 pub const MAX_BODY: usize = 4096;
@@ -36,6 +41,12 @@ pub const MAX_BODY: usize = 4096;
 /// the nullifier shard and costs the relayer one withdrawal's gas, at most once per this period
 /// per note (RL4, RL13).
 pub const RETRY_AFTER: Duration = Duration::from_secs(600);
+/// Withdrawals checked and waiting for their send turn, the one being sent included. A send
+/// takes tens of seconds (spec §28), so the last in a full queue still gets its answer well
+/// within the web client's 300 s timeout. More get 503 at once (RL14).
+pub const QUEUE_LEN: usize = 8;
+/// `Retry-After` (seconds) of a 503: about one send.
+pub const RETRY_AFTER_BUSY: u32 = 30;
 /// How long the fee in `GET /v1/info` is reused before the pool's minimum is read again, so a
 /// flood of info requests does not become a flood of RPC calls.
 pub const FEE_CACHE: Duration = Duration::from_secs(30);
@@ -79,8 +90,28 @@ pub struct Relayer {
     in_flight: Mutex<HashMap<[u8; 32], Instant>>,
     retry_after: Duration,
     fee_cache: Mutex<Option<(Instant, u128)>>,
-    send_lock: Mutex<()>,
+    /// The send turn: fair (FIFO), held by the blocking send itself (RL16).
+    send_turn: Arc<tokio::sync::Mutex<()>>,
     checks: Arc<Semaphore>,
+    queue: Arc<Semaphore>,
+    /// Nullifier hashes waiting in the queue or being sent (RL14).
+    queued: Mutex<HashSet<[u8; 32]>>,
+}
+
+/// A place in the send queue; dropping it (sent, refused, or the client went away) frees the
+/// place and the note's queue entry (RL17).
+pub struct Queued {
+    relayer: Arc<Relayer>,
+    key: [u8; 32],
+    _slot: OwnedSemaphorePermit,
+}
+
+impl Drop for Queued {
+    fn drop(&mut self) {
+        if let Ok(mut q) = self.relayer.queued.lock() {
+            q.remove(&self.key);
+        }
+    }
 }
 
 impl Relayer {
@@ -104,9 +135,17 @@ impl Relayer {
             in_flight: Mutex::new(HashMap::new()),
             retry_after: RETRY_AFTER,
             fee_cache: Mutex::new(None),
-            send_lock: Mutex::new(()),
+            send_turn: Arc::new(tokio::sync::Mutex::new(())),
             checks: Arc::new(Semaphore::new(max_checks)),
+            queue: Arc::new(Semaphore::new(QUEUE_LEN)),
+            queued: Mutex::new(HashSet::new()),
         }
+    }
+
+    /// Another queue length (tests use a short one).
+    pub fn with_queue_len(mut self, len: usize) -> Relayer {
+        self.queue = Arc::new(Semaphore::new(len));
+        self
     }
 
     /// Another wait before a nullifier hash may be sent again (tests use a short one).
@@ -161,8 +200,16 @@ impl Relayer {
             Ok(false) => return Err(refuse(400, "the proof does not verify for these inputs")),
             Err(_) => return Err(refuse(400, "the proof points are not valid")),
         }
-        // After the proof, so a junk request costs no RPC call. Exactly today's fee: prices
-        // moved since the client read it, then the client asks again (RL10).
+        // After the proof, so a junk request costs no RPC call.
+        let min = self.chain_checks(&w)?;
+        // Re-serialized from the parsed cell: exactly what was checked is what gets sent.
+        Ok((w, serialize_boc(&cell), min))
+    }
+
+    /// The checks that depend on the chain (RL3, RL10), done when a request arrives and again
+    /// in its send turn (RL15). Returns the pool's minimum: the value to send. Exactly today's
+    /// fee: if prices moved since the client read it, the client asks again (RL10).
+    fn chain_checks(&self, w: &ParsedWithdraw) -> Result<u128, Refused> {
         let (fee, min) = self.fee_now()?;
         if w.fee != fee {
             return Err(refuse(409, "the fee is not this relayer's fee at today's prices; fetch /v1/info again"));
@@ -174,39 +221,64 @@ impl Relayer {
         if self.chain.nullifier_exists(&nullifier).map_err(|_| refuse(503, "chain unavailable"))? {
             return Err(refuse(409, "this note is already spent or being withdrawn"));
         }
-        // Re-serialized from the parsed cell: exactly what was checked is what gets sent.
-        Ok((w, serialize_boc(&cell), min))
+        Ok(min)
     }
 
-    /// Checks, then sends once per nullifier hash per [`RETRY_AFTER`] (RL4, RL13). Returns
-    /// when the network took the message (or the send failed).
-    pub fn relay(&self, body_b64: &str) -> Result<(), Refused> {
-        let (w, boc, min) = self.check(body_b64)?;
+    /// A note sent within [`RETRY_AFTER`] (RL4).
+    fn recently_sent(&self, key: &[u8; 32]) -> Result<bool, Refused> {
+        let mut f = self.in_flight.lock().map_err(|_| refuse(500, "internal"))?;
+        f.retain(|_, t| t.elapsed() < self.retry_after);
+        Ok(f.contains_key(key))
+    }
+
+    /// A place in the send queue for a checked withdrawal: 503 if the queue is full, 409 if
+    /// this note is already queued or was sent recently (RL4, RL14).
+    pub fn enqueue(self: &Arc<Self>, w: &ParsedWithdraw) -> Result<Queued, Refused> {
+        let key = to_be_bytes(&w.nullifier_hash);
+        if self.recently_sent(&key)? {
+            return Err(sent_recently());
+        }
+        let slot = self.queue.clone().try_acquire_owned().map_err(|_| refuse(503, "busy, try again"))?;
+        if !self.queued.lock().map_err(|_| refuse(500, "internal"))?.insert(key) {
+            return Err(refuse(409, "this note is already waiting to be sent"));
+        }
+        Ok(Queued { relayer: self.clone(), key, _slot: slot })
+    }
+
+    /// Sends a checked withdrawal in its send turn (the caller holds `send_turn`): the chain
+    /// checks again (RL15), once per nullifier hash per [`RETRY_AFTER`] (RL4, RL13).
+    fn send_in_turn(&self, w: &ParsedWithdraw, boc: &[u8]) -> Result<(), Refused> {
+        let min = self.chain_checks(w)?;
         let key = to_be_bytes(&w.nullifier_hash);
         {
-            let mut f = self.in_flight.lock().map_err(|_| refuse(500, "internal"))?;
-            f.retain(|_, t| t.elapsed() < self.retry_after);
-            if f.contains_key(&key) {
-                return Err(refuse(
-                    409,
-                    "this note was sent a few minutes ago; if the withdrawal does not arrive, try again in 10 minutes",
-                ));
+            if self.recently_sent(&key)? {
+                return Err(sent_recently());
             }
             // The check above just saw no nullifier account: the earlier send (if any) was
             // refused by the pool or has not arrived yet.
-            f.insert(key, Instant::now());
+            self.in_flight.lock().map_err(|_| refuse(500, "internal"))?.insert(key, Instant::now());
         }
-        let result = (|| {
-            let _one = self.send_lock.lock().map_err(|_| refuse(500, "internal"))?;
-            self.sender.send(min, &boc).map_err(|_| refuse(502, "sending failed"))
-        })();
-        if result.is_err() {
-            if let Ok(mut f) = self.in_flight.lock() {
-                f.remove(&key);
-            }
+        let result = self.sender.send(min, boc).map_err(|_| refuse(502, "sending failed"));
+        if result.is_err()
+            && let Ok(mut f) = self.in_flight.lock()
+        {
+            f.remove(&key);
         }
         result
     }
+
+    /// Checks, then sends in turn (blocking; not from inside the async runtime). Returns when
+    /// the network took the message (or the send failed). The HTTP route does the same through
+    /// the queue.
+    pub fn relay(&self, body_b64: &str) -> Result<(), Refused> {
+        let (w, boc, _) = self.check(body_b64)?;
+        let _turn = self.send_turn.blocking_lock();
+        self.send_in_turn(&w, &boc)
+    }
+}
+
+fn sent_recently() -> Refused {
+    refuse(409, "this note was sent a few minutes ago; if the withdrawal does not arrive, try again in 10 minutes")
 }
 
 /// A public API without cookies or credentials: any page may call it (the web client is on
@@ -243,9 +315,25 @@ async fn info(State(r): State<Arc<Relayer>>) -> Response {
     }
 }
 
+fn busy() -> Response {
+    let mut r = json(StatusCode::SERVICE_UNAVAILABLE, r#"{"error":"busy, try again"}"#.into());
+    r.headers_mut().insert(header::RETRY_AFTER, RETRY_AFTER_BUSY.into());
+    r
+}
+
+fn refused(e: Refused) -> Response {
+    if e.status == 503 && e.reason.starts_with("busy") {
+        return busy();
+    }
+    json(
+        StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_REQUEST),
+        serde_json::json!({ "error": e.reason }).to_string(),
+    )
+}
+
 async fn withdraw(State(r): State<Arc<Relayer>>, body: Bytes) -> Response {
     let Ok(permit) = r.checks.clone().try_acquire_owned() else {
-        return json(StatusCode::SERVICE_UNAVAILABLE, r#"{"error":"busy, try again"}"#.into());
+        return busy();
     };
     let parsed: Option<String> = serde_json::from_slice::<serde_json::Value>(&body)
         .ok()
@@ -253,18 +341,37 @@ async fn withdraw(State(r): State<Arc<Relayer>>, body: Bytes) -> Response {
     let Some(b64) = parsed else {
         return json(StatusCode::BAD_REQUEST, r#"{"error":"expected {\"body\": \"<base64 BOC>\"}"}"#.into());
     };
+    // 1. Every check, before the request may take a place in the queue (RL14).
+    let relayer = r.clone();
+    let checked = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        relayer.check(&b64)
+    })
+    .await;
+    let (w, boc) = match checked {
+        Ok(Ok((w, boc, _))) => (w, boc),
+        Ok(Err(e)) => return refused(e),
+        Err(_) => return json(StatusCode::INTERNAL_SERVER_ERROR, r#"{"error":"internal"}"#.into()),
+    };
+    // 2. A place in the queue, then the send turn in arrival order. If the client goes away
+    // while waiting, both guards drop here and nothing is sent (RL17).
+    let queued = match r.enqueue(&w) {
+        Ok(q) => q,
+        Err(e) => return refused(e),
+    };
+    let turn = r.send_turn.clone().lock_owned().await;
+    // 3. The blocking send owns the turn: it is released only when the send is over, even if
+    // this request is dropped meanwhile (RL16).
     let relayer = r.clone();
     let outcome = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        relayer.relay(&b64)
+        let _turn = turn;
+        let _queued = queued;
+        relayer.send_in_turn(&w, &boc)
     })
     .await;
     match outcome {
         Ok(Ok(())) => json(StatusCode::ACCEPTED, r#"{"status":"sent"}"#.into()),
-        Ok(Err(e)) => json(
-            StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_REQUEST),
-            serde_json::json!({ "error": e.reason }).to_string(),
-        ),
+        Ok(Err(e)) => refused(e),
         Err(_) => json(StatusCode::INTERNAL_SERVER_ERROR, r#"{"error":"internal"}"#.into()),
     }
 }
