@@ -369,14 +369,14 @@ test('EN/RU switch: English by default, Russian on request, remembered, the open
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByTestId('tab-deposit')).toContainText('Deposit');
-    await expect(page.getByTestId('insecure')).toContainText('Testnet: do not send real money');
+    await expect(page.getByTestId('insecure')).toContainText('Testnet — do not send real money');
     await expect(page.getByTestId('lang-en')).toHaveAttribute('aria-pressed', 'true');
 
     await pickLang(page, 'ru');
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
     await expect(page.getByTestId('tab-deposit')).toContainText('Депозит');
-    await expect(page.getByTestId('insecure')).toContainText('Тестовая сеть: не отправляйте настоящие деньги');
-    await expect(page.getByTestId('anonymity-set')).toContainText('Низкая приватность: в пуле всего 0 депозитов');
+    await expect(page.getByTestId('insecure')).toContainText('Тестовая сеть — не отправляйте настоящие деньги');
+    await expect(page.getByTestId('anonymity-set')).toContainText('В пуле 0 депозитов');
     await expect(page.getByTestId('deposit-amount')).toHaveText('1.227201356 Gram');
 
     // Docs: the same module stays open across a switch.
@@ -406,17 +406,15 @@ test('the Mode tab switches between the user view and developer mode, which show
     await expect(page.getByTestId('pool-info')).toHaveCount(0);
     await expect(page.getByTestId('refresh')).toHaveCount(0);
     await expect(page.getByTestId('anonymity-set')).toHaveText(
-        'Low privacy: only 0 deposits in this pool. A withdrawal is easy to link to you.',
+        /^\s*Low privacy\s*0 deposits in the pool — a withdrawal is easy to link to you\s*$/,
     );
-    await expect(page.getByTestId('deposit-cost')).toHaveText(
-        'You pay ≈ 1.15 Gram (1 Gram into the pool + ≈ 0.15 fee)',
-    );
+    await expect(page.getByTestId('deposit-cost')).toHaveText(/^\s*You pay\s*≈ 1\.15 Gram\s*$/);
     await expect(page.getByTestId('deposit-asks')).toHaveText(
-        'The wallet asks for 1.23 Gram; the rest comes back in a few seconds.',
+        '1 Gram into the pool + ≈ 0.15 fee. The wallet asks for 1.23; the rest comes back.',
     );
     await expect(page.getByTestId('deposit-details')).not.toHaveAttribute('open');
     await expect(page.getByTestId('deposit-dev')).toHaveCount(0);
-    await expect(page.getByTestId('insecure')).toHaveText('Testnet: do not send real money');
+    await expect(page.getByTestId('insecure')).toHaveText('Testnet — do not send real money');
     await expect(page.getByTestId('tab-check')).toHaveCount(0);
     await expect(page.locator('footer')).toHaveText(
         'Notes and proofs are made in your browser and never sent anywhere.',
@@ -484,6 +482,50 @@ test('one deposit screen: the button opens the wallet at once, plain words for a
         expect(out, `${width}px`).toBe(0);
     }
     expect(await cspViolations(page)).toEqual([]);
+});
+
+test('Deposit on a phone: 3-column amounts, note card on the first screen, sticky Deposit button', async ({ page }) => {
+    await setup(page);
+    for (const [width, height] of [
+        [360, 780],
+        [390, 844],
+        [430, 932],
+    ]) {
+        for (const lang of ['en', 'ru'] as const) {
+            await page.setViewportSize({ width, height });
+            await page.goto('/');
+            await pickLang(page, lang);
+            await expect(page.getByTestId('note-card')).toBeVisible();
+            const problems = await page.evaluate(() => {
+                const out: string[] = [];
+                const r = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+                const pools = [...document.querySelectorAll('.pools button')].map((b) => b.getBoundingClientRect());
+                const cols = [pools[0]!.left, pools[1]!.left, pools[2]!.left];
+                if (Math.abs(pools[3]!.left - cols[0]!) > 1 || Math.abs(pools[4]!.left - cols[1]!) > 1)
+                    out.push('bottom amounts not in the top columns');
+                for (const p of pools) if (p.height < 42 || p.height > 48) out.push(`amount ${p.height}px high`);
+                for (const b of document.querySelectorAll('.pools button'))
+                    if (b.scrollWidth > b.clientWidth) out.push(`"${b.textContent}" cut`);
+                if (document.querySelector('.status')!.getBoundingClientRect().height > 0)
+                    out.push('network chip shown');
+                if (r('.deposit h2').width > 1) out.push('card title shown');
+                if (r('[data-testid="note-card"]').top > window.innerHeight)
+                    out.push('note card below the first screen');
+                const go = r('.go');
+                // Sticky: on the first screen, at the bottom while the card runs past it.
+                if (go.bottom > window.innerHeight + 1) out.push(`Deposit below the screen (${go.bottom})`);
+                const cost = r('[data-testid="deposit-cost"] strong');
+                const label = r('[data-testid="deposit-cost"] span');
+                if (Math.abs(cost.top - label.top) > 4) out.push('cost row wraps');
+                if (getComputedStyle(document.querySelector('[data-testid="anonymity-set"]')!).textAlign !== 'left')
+                    out.push('privacy not left-aligned');
+                if (document.documentElement.scrollWidth > window.innerWidth) out.push('page scrolls sideways');
+                return out;
+            });
+            expect(problems, `${width}px ${lang}`).toEqual([]);
+        }
+    }
+    await expect(page.getByTestId('deposit')).toHaveAttribute('title', 'Сначала сохраните ноту');
 });
 
 test('every English key has a Russian translation and the other way round', async () => {

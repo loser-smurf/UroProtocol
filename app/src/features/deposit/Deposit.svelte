@@ -17,7 +17,7 @@
     import { prover } from '../../lib/prover';
     import { addNote, markNoteSent, session, type SessionNote } from '../../lib/session.svelte';
     import { lastSync, syncPool, type NoteStatus, type Synced } from '../../lib/sync';
-    import { plural, t } from '../../i18n/index.svelte';
+    import { COIN, plural, t, type Key } from '../../i18n/index.svelte';
     import { devMode } from '../../lib/devmode.svelte';
     import { track } from '../../lib/track';
     import { approx, coins } from '../../ui/format';
@@ -57,6 +57,16 @@
     const cost = $derived(BigInt(amount) - DEPOSIT_REFUND_ABOUT);
     const deposits = $derived(depositsOf(synced));
     const privacy = $derived(deposits < PRIVACY_LOW ? 'low' : deposits < PRIVACY_GOOD ? 'medium' : 'good');
+    const PRIVACY_TITLE: Record<'low' | 'medium' | 'good', Key> = {
+        low: 'dep.privLowTitle',
+        medium: 'dep.privMediumTitle',
+        good: 'dep.privGoodTitle',
+    };
+    const PRIVACY_TEXT: Record<'low' | 'medium' | 'good', Key> = {
+        low: 'dep.privLowText',
+        medium: 'dep.privMediumText',
+        good: 'dep.privGoodText',
+    };
 
     onMount(() => {
         const off = connector.onStatusChange((w) => (connected = w !== null));
@@ -250,7 +260,7 @@
 </script>
 
 <section class="card deposit">
-    <h2>{t('deposit.title')}</h2>
+    <h2 class="title">{t('deposit.title')}</h2>
 
     {#if !sent}
         <div class="segmented pools" role="group" aria-label={t('deposit.pool')}>
@@ -273,23 +283,30 @@
 
         {#if synced}
             <PoolInfo {synced} {syncedAt} busy={syncing} onRefresh={refresh} />
-            <p class={`privacy ${privacy}`} data-testid="anonymity-set">
-                {#if privacy === 'low'}
-                    <span data-testid="small-set"
-                        >{t('dep.privacyLow', { n: deposits, word: plural(deposits, ['dep.d1', 'dep.d2', 'dep.d5']) })}</span
+            <div class={`privacy ${privacy}`} data-testid="anonymity-set">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    {#if privacy === 'good'}<path d="M5 12l5 5 9-10" />{:else}<path d="M12 3l10 18H2z" /><path
+                            d="M12 10v5M12 18v.5"
+                        />{/if}
+                </svg>
+                <div>
+                    <strong>{t(PRIVACY_TITLE[privacy])}</strong>
+                    <span class="why" data-testid={privacy === 'low' ? 'small-set' : undefined}
+                        >{t(PRIVACY_TEXT[privacy], { n: deposits, word: plural(deposits, ['dep.d1', 'dep.d2', 'dep.d5']) })}</span
                     >
-                {:else if privacy === 'medium'}
-                    {t('dep.privacyMedium', { n: deposits, word: plural(deposits, ['dep.d1', 'dep.d2', 'dep.d5']) })}
-                {:else}
-                    {t('dep.privacyGood', { n: deposits, word: plural(deposits, ['dep.d1', 'dep.d2', 'dep.d5']) })}
-                {/if}
-            </p>
+                </div>
+            </div>
 
-            <p class="cost" data-testid="deposit-cost">
-                {t('dep.cost', { cost: approx(cost), pool: approx(choice.denomination), fee: approx(gas - DEPOSIT_REFUND_ABOUT) })}
-            </p>
-            <p class="muted small" data-testid="deposit-asks">
-                {t('dep.asks', { amount: approx(amount) })}
+            <div class="cost" data-testid="deposit-cost">
+                <span>{t('dep.costLabel')}</span>
+                <strong>≈ {approx(cost)} {COIN}</strong>
+            </div>
+            <p class="muted cost-note" data-testid="deposit-asks">
+                {t('dep.costNote', {
+                    pool: approx(choice.denomination),
+                    fee: approx(gas - DEPOSIT_REFUND_ABOUT),
+                    amount: approx(amount),
+                })}
             </p>
             <details class="more" open={devMode.on} data-testid="deposit-details">
                 <summary>{t('dep.more')}</summary>
@@ -342,7 +359,7 @@
                 {/if}
             </div>
 
-            <div class="row">
+            <div class="row go">
                 <button
                     class="primary big"
                     onclick={deposit}
@@ -452,12 +469,41 @@
         min-height: 46px;
         font-size: 1.02rem;
     }
+    .pools button {
+        white-space: nowrap;
+    }
+    /* Desktop: the five amounts in one row; narrower screens wrap or use the grid below. */
+    @media (min-width: 640px) {
+        .pools {
+            flex-wrap: nowrap;
+        }
+    }
     .privacy {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
         max-width: 34rem;
         margin: 0.6rem auto;
-        padding: 0.55rem 0.8rem;
+        padding: 0.5rem 0.75rem;
         border-radius: 12px;
-        font-weight: 600;
+        text-align: left;
+    }
+    .privacy svg {
+        flex-shrink: 0;
+        width: 18px;
+        height: 18px;
+        margin-top: 2px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+    .privacy strong {
+        display: block;
+    }
+    .privacy .why {
+        font-size: 0.875rem;
     }
     .privacy.low {
         background: #fdf1e5;
@@ -472,22 +518,36 @@
         color: var(--ok);
     }
     .cost {
-        margin: 1rem 0 0.2rem;
-        font-size: 1.1rem;
-        font-weight: 650;
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+        max-width: 34rem;
+        margin: 1rem auto 0.2rem;
+        font-size: 1.05rem;
+    }
+    .cost strong {
+        white-space: nowrap;
+        font-size: 1.15rem;
+    }
+    .cost-note {
+        max-width: 34rem;
+        margin: 0 auto;
+        font-size: 0.8125rem;
+        text-align: left;
     }
     .small {
         font-size: 0.85rem;
     }
     .more {
-        max-width: 26rem;
+        max-width: 34rem;
         margin: 0.4rem auto 1rem;
         text-align: left;
     }
     .more summary {
         cursor: pointer;
-        text-align: center;
         color: var(--accent-ink);
+        font-size: 0.875rem;
         font-weight: 650;
     }
     dl {
@@ -599,16 +659,65 @@
     .dev dd {
         word-break: break-all;
     }
+    /* Phone: no card title (the switch above names it), a 3-column amount grid, everything
+       that runs over one line left-aligned, a tighter rhythm and a sticky Deposit button. */
     @media (max-width: 479px) {
+        .deposit {
+            padding: 16px;
+            text-align: left;
+        }
+        .title {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }
         .pools {
             display: grid;
-            grid-template-columns: repeat(6, minmax(0, 1fr));
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 8px;
+            margin-bottom: 12px;
         }
         .pools button {
-            grid-column: span 2;
+            min-height: 44px;
+            padding: 0 4px;
+            font-size: 0.9375rem;
+            letter-spacing: 0;
         }
-        .pools button:nth-child(n + 4) {
-            grid-column: span 3;
+        .privacy,
+        .cost {
+            margin: 12px 0 0;
+        }
+        .cost-note {
+            margin: 2px 0 0;
+        }
+        .more {
+            margin: 6px 0 12px;
+        }
+        .note-card {
+            margin: 12px 0;
+            padding: 14px;
+        }
+        .note-head {
+            justify-content: flex-start;
+        }
+        .note-card :global(.row),
+        .note-card :global(label.check) {
+            justify-content: flex-start;
+        }
+        .go {
+            position: sticky;
+            bottom: 0;
+            z-index: 5;
+            margin: 0 -16px -16px;
+            padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+            border-radius: 0 0 20px 20px;
+            background: var(--card);
+            box-shadow: 0 -6px 16px #2317441a;
+        }
+        .go button {
+            width: 100%;
         }
         dl {
             grid-template-columns: minmax(0, 1fr);

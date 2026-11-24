@@ -170,6 +170,21 @@
         font-size: 0.9rem;
         line-height: 1.55;
     }
+    /* Phone: the yellow banner already says testnet; the network chip stays on wider screens. */
+    @media (max-width: 479px) {
+        .status {
+            display: none;
+        }
+        .banner {
+            justify-content: flex-start;
+            gap: 6px;
+            padding: 10px 12px;
+            font-size: 0.875rem;
+        }
+        .shell.narrow {
+            padding-top: 0.75rem;
+        }
+    }
     @media (max-width: 1180px) {
         .header {
             flex-wrap: wrap;
