@@ -93,6 +93,8 @@ test('deposit and withdraw through the page on testnet', async ({ page }) => {
     const note = (await readFile(file, 'utf8')).trim();
     await page.getByTestId('confirm-saved').check();
     await page.getByTestId('deposit').click();
+    await expect(page.getByTestId('deposit-summary')).toBeVisible();
+    await page.getByTestId('deposit-confirm').click();
     await expect(page.getByTestId('deposit-sent')).toBeVisible({ timeout: 600_000 });
     // The page follows the deposit itself (question 58: an insertion once took 34 minutes).
     await expect(page.getByTestId('deposit-ready')).toBeVisible({ timeout: 45 * 60_000 });

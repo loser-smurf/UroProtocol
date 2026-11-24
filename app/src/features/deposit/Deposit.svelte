@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onDestroy, onMount } from 'svelte';
-    import { EXPLORER, POOLS, SMALL_SET } from '../../lib/config';
+    import { DEPOSIT_REFUND_ABOUT, EXPLORER, POOLS, SMALL_SET } from '../../lib/config';
     import PoolInfo from '../../ui/PoolInfo.svelte';
     import SyncProgress from '../../ui/SyncProgress.svelte';
     import { downloadNote, tonAmount } from '../../lib/notefile';
@@ -28,6 +28,8 @@
     let link = $state('');
     let preparing = $state(false);
     let sending = $state(false);
+    /** The summary before sending: deposit, gas, what comes back, the total. */
+    let reviewing = $state(false);
     let sent = $state(false);
     let tracked: NoteStatus | null = $state(null);
     let trackError = $state('');
@@ -129,6 +131,15 @@
         }
     }
 
+    /** The deposit button: first the summary, then the wallet. */
+    function review() {
+        if (!synced || !current || !kept || !understood || sending || sent) return;
+        error = '';
+        reviewing = true;
+    }
+
+    const gasPart = $derived(BigInt(amount) - BigInt(choice.denomination));
+
     async function deposit() {
         if (!synced || !current || !kept || !understood || sending || sent) return;
         error = '';
@@ -151,6 +162,7 @@
             error = e instanceof Error ? e.message : String(e);
         } finally {
             sending = false;
+            reviewing = false;
         }
     }
 
@@ -198,7 +210,7 @@
     }
 </script>
 
-<section class="card">
+<section class="card deposit">
     <h2>{t('deposit.title')}</h2>
     <p class="label">{t('deposit.pool')}</p>
     <div class="segmented pools" role="group" aria-label={t('deposit.pool')}>
@@ -256,11 +268,11 @@
         <div class="row">
             <button
                 class="primary big"
-                onclick={deposit}
-                disabled={!kept || !understood || !connected || sending || syncing}
+                onclick={review}
+                disabled={!kept || !understood || !connected || sending || syncing || reviewing}
                 data-testid="deposit"
             >
-                {sending ? t('deposit.confirmInWallet') : t('deposit.button', { pool: coins(choice.denomination) })}
+                {t('deposit.button', { pool: coins(choice.denomination) })}
             </button>
             {#if devMode.on}
                 <button onclick={useLink} disabled={!kept || !understood || sending || syncing} data-testid="show-link"
@@ -268,6 +280,32 @@
                 >
             {/if}
         </div>
+        {#if reviewing}
+            <div class="summary" data-testid="deposit-summary">
+                <h3>{t('deposit.summaryTitle')}</h3>
+                <dl>
+                    <dt>{t('deposit.summaryPool')}</dt>
+                    <dd data-testid="summary-pool">{coins(choice.denomination)}</dd>
+                    <dt>{t('deposit.summaryGas')}</dt>
+                    <dd data-testid="summary-gas">{coins(gasPart.toString())}</dd>
+                    <dt>{t('deposit.summaryRefund')}</dt>
+                    <dd data-testid="summary-refund">≈ {coins(DEPOSIT_REFUND_ABOUT.toString())}</dd>
+                    <dt class="total">{t('deposit.summarySends')}</dt>
+                    <dd class="total" data-testid="summary-sends">{coins(amount)}</dd>
+                    <dt>{t('deposit.summaryCost')}</dt>
+                    <dd data-testid="summary-cost">≈ {coins((BigInt(amount) - DEPOSIT_REFUND_ABOUT).toString())}</dd>
+                </dl>
+                <p class="muted small">{t('deposit.summaryNote')}</p>
+                <div class="row">
+                    <button class="primary big" onclick={deposit} disabled={sending || syncing} data-testid="deposit-confirm"
+                        >{sending ? t('deposit.confirmInWallet') : t('deposit.summaryConfirm')}</button
+                    >
+                    <button onclick={() => (reviewing = false)} disabled={sending} data-testid="deposit-back"
+                        >{t('deposit.summaryBack')}</button
+                    >
+                </div>
+            </div>
+        {/if}
         {#if !connected}<p class="muted">{t('deposit.connectHint')}</p>{/if}
         {#if current && !session.stored}
             <p class="warn" data-testid="no-browser-copy">{t('deposit.noBrowserCopy')}</p>
@@ -320,6 +358,75 @@
     }
     .pools {
         margin-bottom: 0.75rem;
+    }
+    /* Centred, as one column: the texts, the buttons and the summary. */
+    .deposit {
+        text-align: center;
+    }
+    .deposit :global(.row) {
+        justify-content: center;
+    }
+    .deposit :global(label.check) {
+        justify-content: center;
+        text-align: left;
+        max-width: 34rem;
+        margin-inline: auto;
+    }
+    .summary {
+        margin: 1rem auto 0;
+        max-width: 26rem;
+        padding: 16px 18px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--accent-softer);
+    }
+    .summary h3 {
+        margin: 0 0 0.6rem;
+        font-size: 1.05rem;
+    }
+    .summary dl {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px 16px;
+        margin: 0 0 0.6rem;
+        text-align: left;
+    }
+    .summary dd {
+        margin: 0;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+    .summary .total {
+        padding-top: 6px;
+        border-top: 1px solid var(--line);
+        font-weight: 700;
+    }
+    /* Phone: each label above its amount, so long amounts never leave the box. */
+    @media (max-width: 479px) {
+        .summary {
+            padding: 14px;
+        }
+        .summary dl {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 0;
+        }
+        .summary dt {
+            color: var(--muted);
+            font-size: 0.85rem;
+        }
+        .summary dd {
+            margin-bottom: 8px;
+            text-align: left;
+            white-space: normal;
+        }
+        .summary dd.total {
+            padding-top: 0;
+            border-top: 0;
+        }
+    }
+    .small {
+        font-size: 0.85rem;
     }
     .track {
         border-left: 3px solid var(--accent);

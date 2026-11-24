@@ -4,6 +4,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { pickLang } from './lang';
+import { injectWallet } from './wallet-mock';
 import { cspViolations, expectClean, noteSecret, record, storageDump, vaultDump, watchCsp } from './guard';
 
 /** An empty canonical pool v2.1: 1 TON, deposit value 1.227201356 TON at today's prices, no deposits. */
@@ -401,6 +402,46 @@ test('the Mode tab switches between the user view and developer mode, which show
     expect(await page.evaluate(() => localStorage.getItem('uroprotocol-dev'))).toBeNull();
     await page.getByTestId('tab-pool').click();
     await expect(page.getByTestId('pool-info')).toContainText('Updated');
+    expect(await cspViolations(page)).toEqual([]);
+});
+
+test('the deposit button first shows the summary: pool, gas, refund, total; the wallet only after confirming', async ({
+    page,
+}) => {
+    await setup(page);
+    await injectWallet(page, `0:${'ab'.repeat(32)}`); // fake; this test wallet sends nothing
+    await page.goto('/');
+    await page.getByTestId('connect').click();
+    await page.getByTestId('wallet-uroe2e').click();
+    await expect(page.getByTestId('wallet-pill')).toBeVisible();
+    await expect(page.getByTestId('anonymity-set')).toBeVisible();
+    await page.getByTestId('generate').click();
+    await page.getByTestId('confirm-saved').check();
+    await page.getByTestId('deposit').click();
+
+    const summary = page.getByTestId('deposit-summary');
+    await expect(summary).toBeVisible();
+    await expect(page.getByTestId('summary-pool')).toHaveText('1 Gram');
+    await expect(page.getByTestId('summary-gas')).toHaveText('0.227201356 Gram');
+    await expect(page.getByTestId('summary-refund')).toHaveText('≈ 0.0736 Gram');
+    await expect(page.getByTestId('summary-sends')).toHaveText('1.227201356 Gram');
+    await expect(page.getByTestId('summary-cost')).toHaveText('≈ 1.153601356 Gram');
+    await expect(page.getByTestId('deposit-sent')).toHaveCount(0);
+    // Every amount stays inside the summary box, also on a phone.
+    for (const width of [1280, 390, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        const out = await page.evaluate(() => {
+            const box = document.querySelector('[data-testid="deposit-summary"]')!.getBoundingClientRect();
+            return [...document.querySelectorAll('[data-testid="deposit-summary"] dd')]
+                .map((d) => d.getBoundingClientRect())
+                .filter((r) => r.right > box.right + 1 || r.left < box.left - 1).length;
+        });
+        expect(out, `${width}px`).toBe(0);
+    }
+
+    await page.getByTestId('deposit-back').click();
+    await expect(summary).toHaveCount(0);
+    await expect(page.getByTestId('deposit')).toBeEnabled();
     expect(await cspViolations(page)).toEqual([]);
 });
 

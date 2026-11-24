@@ -56,6 +56,7 @@
 
 <style>
     .info {
+        text-align: left;
         border: 1px solid var(--line);
         border-radius: 16px;
         background: #faf7ff;
@@ -75,7 +76,8 @@
         font-size: 0.85rem;
     }
     .compact {
-        justify-content: space-between;
+        justify-content: center;
+        gap: 12px;
         margin: 0.75rem 0;
     }
 </style>

@@ -27,6 +27,10 @@ export const TESTNET_CHAIN = '-3';
 /** Anonymity rules shared with the CLI (poolsync::client). */
 export const SMALL_SET = 20;
 
+/** About how much of a deposit's gas part comes back to the wallet a few seconds later (the
+ * measured insertion leaves about 0.0736 TON unused; spec §30). Shown as an estimate only. */
+export const DEPOSIT_REFUND_ABOUT = 73_600_000n;
+
 /** Explorer for links the user may open (navigation, not fetched by the page). */
 export const EXPLORER = 'https://testnet.tonviewer.com';
 /** Testnet faucet bot. */
