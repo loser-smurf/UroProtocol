@@ -107,3 +107,48 @@ label.check {
     flex-wrap: wrap;
     align-items: center;
 }
+/* Diagram colours (Docs), as in Obsidian canvas: 1 red, 2 orange, 3 yellow, 4 green, 5 cyan, 6 purple. */
+.c1 {
+    --c-fill: #fdecee;
+    --c-stroke: #e93147;
+}
+.c2 {
+    --c-fill: #fdf1e5;
+    --c-stroke: #ec7500;
+}
+.c3 {
+    --c-fill: #fdf7e2;
+    --c-stroke: #e0ac00;
+}
+.c4 {
+    --c-fill: #e8f8ee;
+    --c-stroke: #08b94e;
+}
+.c5 {
+    --c-fill: #e4f7f7;
+    --c-stroke: #00bfbc;
+}
+.c6 {
+    --c-fill: #efeafd;
+    --c-stroke: #7852ee;
+}
+@media (prefers-color-scheme: dark) {
+    .c1 {
+        --c-fill: #3a1d22;
+    }
+    .c2 {
+        --c-fill: #3a2a18;
+    }
+    .c3 {
+        --c-fill: #37301a;
+    }
+    .c4 {
+        --c-fill: #18321f;
+    }
+    .c5 {
+        --c-fill: #173333;
+    }
+    .c6 {
+        --c-fill: #29213f;
+    }
+}

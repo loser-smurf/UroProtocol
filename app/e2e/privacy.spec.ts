@@ -237,49 +237,25 @@ test('without browser storage the note file is saved at once and required', asyn
     await expect(page.getByTestId('confirm-saved')).toBeEnabled();
 });
 
-test('the Docs tab is static: a canvas board and a text view, no requests, no CSP violations', async ({ page }) => {
+test('the Docs tab is static: ten modules with fixed diagrams, no requests, no CSP violations', async ({ page }) => {
     await setup(page);
     await page.goto('/');
     await expect(page.getByTestId('anonymity-set')).toBeVisible();
     const seen = record(page.context());
     await page.getByTestId('tab-docs').click();
-    // Ten modules in a vertical list, each with its own board (cards and arrows).
     await expect(page.getByTestId('docs-modules').locator('button')).toHaveCount(10);
-    const expected = [
-        [4, 2],
-        [3, 2],
-        [5, 4],
-        [5, 4],
-        [10, 8],
-        [10, 4],
-        [7, 4],
-        [14, 6],
-        [7, 4],
-        [3, 2],
-    ];
-    for (const [i, [cards, arrows]] of expected.entries()) {
+    // Boxes in each module's diagrams (fixed HTML, nothing to drag or zoom).
+    const boxes = [3, 3, 5, 5, 9, 5, 5, 8, 5, 3];
+    for (const [i, n] of boxes.entries()) {
         await page.getByTestId(`docs-module-${i}`).click();
-        const board = page.getByTestId('docs-canvas');
-        await expect(board.locator('foreignObject')).toHaveCount(cards!);
-        await expect(board.locator('path.edge')).toHaveCount(arrows!);
-        // No card's text is cut off at the card's edge.
-        const clipped = await page.evaluate(
-            () =>
-                [...document.querySelectorAll('.board foreignObject > div')].filter(
-                    (c) => c.scrollHeight - c.clientHeight > 2,
-                ).length,
-        );
-        expect(clipped, `module ${i}`).toBe(0);
+        await expect(page.getByTestId('docs-diagram').getByTestId('docs-box')).toHaveCount(n);
     }
-    const svg = page.getByTestId('docs-canvas').locator('svg.board');
-    const before = await svg.getAttribute('viewBox');
-    await page.getByTestId('zoom-in').click();
-    expect(await svg.getAttribute('viewBox')).not.toBe(before);
-    await page.getByTestId('zoom-fit').click();
-    expect(await svg.getAttribute('viewBox')).toBe(before);
-    await page.getByTestId('docs-mode-text').click();
-    await expect(page.getByTestId('docs')).toContainText('Как работает UroProtocol');
-    await expect(page.getByTestId('docs').locator('tbody tr')).toHaveCount(4 + 5 + 5);
+    await expect(page.locator('svg, canvas')).toHaveCount(0);
+    await page.getByTestId('docs-module-0').click();
+    await page.getByTestId('docs-next').click();
+    await expect(page.getByTestId('docs')).toContainText('Идея: общая копилка');
+    await page.getByTestId('docs-prev').click();
+    await expect(page.getByTestId('docs')).toContainText('Введение');
     await page.waitForTimeout(500);
     expect(seen.filter((r) => r.host !== '127.0.0.1:4173')).toEqual([]);
     expect(await cspViolations(page)).toEqual([]);
