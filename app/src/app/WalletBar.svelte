@@ -145,7 +145,16 @@
         width: 8px;
         height: 8px;
         border-radius: 50%;
+        flex-shrink: 0;
         background: #7454cf;
+    }
+    /* An address is one unbreakable line; if a screen is ever too narrow, it is cut, not wrapped. */
+    .connected .mono {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        word-break: normal;
     }
     .backdrop {
         position: fixed;
@@ -269,12 +278,19 @@
         }
     }
     @media (max-width: 560px) {
-        .bar {
-            white-space: normal;
+        .bar > * {
+            flex: 1 1 auto;
         }
-        .bar button {
+        .bar > button {
+            flex: 0 0 auto;
             padding: 0.5rem 0.8rem;
             font-size: 0.9rem;
+        }
+        .bar > button.primary {
+            flex: 1 1 auto;
+        }
+        .connected {
+            min-width: 0;
         }
     }
     @media (max-width: 520px) {

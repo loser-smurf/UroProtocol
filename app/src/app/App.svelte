@@ -171,11 +171,18 @@
             text-align: center;
             line-height: 1.2;
         }
+        /* Phone: logo and language on the first row, the wallet on its own full-width row, then
+           the tabs; a connected address then always fits on one line. */
         .actions {
+            display: contents;
+        }
+        .actions :global(.langs) {
+            margin-left: auto;
+        }
+        .actions :global(.bar) {
+            order: 2;
             flex-basis: 100%;
-            justify-content: space-between;
-            gap: 6px;
-            margin: 0 0 8px;
+            margin: 2px 0 10px;
         }
     }
 </style>

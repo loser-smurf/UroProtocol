@@ -10,6 +10,7 @@ import { chmod, copyFile, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { injectWallet } from './wallet-mock';
 import { cspViolations, expectClean, noteSecret, record, storageDump, watchCsp } from './guard';
 
 const run = promisify(execFile);
@@ -52,84 +53,6 @@ async function sendWithActon(message: { address: string; amount: string; payload
     }
 }
 
-async function injectWallet(page: Page) {
-    await page.exposeBinding('__e2eSend', async (_src, msg: { address: string; amount: string; payload: string }) => {
-        await sendWithActon(msg);
-    });
-    // Test-only entry: added to the wallets list by the test, never shipped in public/wallets.json.
-    await page.route('**/wallets.json', async (route) => {
-        const list = await (await route.fetch()).json();
-        list.push({
-            app_name: 'uroe2e',
-            name: 'E2E test wallet',
-            image: './icon.png',
-            about_url: 'http://127.0.0.1:4173',
-            bridge: [{ type: 'js', key: 'uroe2e' }],
-            platforms: ['chrome'],
-            features: [{ name: 'SendTransaction', maxMessages: 4 }],
-        });
-        await route.fulfill({ json: list });
-    });
-    await page.addInitScript(
-        ({ raw }) => {
-            const device = {
-                platform: 'browser',
-                appName: 'uroe2e',
-                appVersion: '1',
-                maxProtocolVersion: 2,
-                features: ['SendTransaction', { name: 'SendTransaction', maxMessages: 4 }],
-            };
-            const connectEvent = {
-                event: 'connect',
-                id: 1,
-                payload: {
-                    items: [{ name: 'ton_addr', address: raw, network: '-3', publicKey: '', walletStateInit: '' }],
-                    device,
-                },
-            };
-            let connected = false;
-            (window as unknown as Record<string, unknown>).uroe2e = {
-                tonconnect: {
-                    deviceInfo: device,
-                    walletInfo: {
-                        name: 'E2E test wallet',
-                        app_name: 'uroe2e',
-                        image: './icon.png',
-                        about_url: '',
-                        platforms: ['chrome'],
-                    },
-                    protocolVersion: 2,
-                    isWalletBrowser: false,
-                    connect: async () => {
-                        connected = true;
-                        return connectEvent;
-                    },
-                    restoreConnection: async () =>
-                        connected
-                            ? connectEvent
-                            : { event: 'connect_error', id: 1, payload: { code: 0, message: 'no' } },
-                    send: async (req: { method: string; params: string[]; id: string }) => {
-                        if (req.method === 'sendTransaction') {
-                            const tx = JSON.parse(req.params[0]!) as {
-                                messages: { address: string; amount: string; payload: string }[];
-                            };
-                            for (const m of tx.messages)
-                                await (window as unknown as { __e2eSend: (m: unknown) => Promise<void> }).__e2eSend(m);
-                            return { id: req.id, result: 'te6cckEBAQEAAgAAAEysuc0=' };
-                        }
-                        return { id: req.id, result: {} };
-                    },
-                    listen: () => () => {},
-                    disconnect: async () => {
-                        connected = false;
-                    },
-                },
-            };
-        },
-        { raw: DEPLOYER_RAW },
-    );
-}
-
 /** Polls the "Check a note" tab until `done` holds (testnet insertions can take a while). */
 async function waitForStatus(page: Page, file: string, done: (text: string) => boolean, minutes: number) {
     const deadline = Date.now() + minutes * 60_000;
@@ -147,7 +70,7 @@ async function waitForStatus(page: Page, file: string, done: (text: string) => b
 
 test('deposit and withdraw through the page on testnet', async ({ page }) => {
     await watchCsp(page);
-    await injectWallet(page);
+    await injectWallet(page, DEPLOYER_RAW, sendWithActon);
     const seen = record(page.context());
     await page.goto('/');
 

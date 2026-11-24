@@ -3,6 +3,7 @@
 // FE10, FE13).
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { injectWallet } from './wallet-mock';
 import { cspViolations, expectClean, noteSecret, record, storageDump, vaultDump, watchCsp } from './guard';
 
 /** An empty canonical pool v2.1: 1 TON, deposit value 1.227201356 TON at today's prices, no deposits. */
@@ -321,6 +322,35 @@ for (const width of [320, 390, 1024, 1400]) {
             expect(problems, `${lang} module ${i}`).toEqual([]);
             // On a phone a module opens on its own page; go back to the list.
             if (await page.getByTestId('docs-back').isVisible()) await page.getByTestId('docs-back').click();
+        }
+    });
+}
+
+for (const width of [320, 390, 700]) {
+    test(`a connected wallet address stays on one line in the header at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await setup(page);
+        // Fake address for layout only; the test wallet sends nothing.
+        await injectWallet(page, `0:${'ab'.repeat(32)}`);
+        await page.goto('/');
+        await page.getByTestId('connect').click();
+        await page.getByTestId('wallet-uroe2e').click();
+        const address = page.getByTestId('wallet-address');
+        await expect(address).toBeVisible();
+        for (const lang of ['en', 'ru']) {
+            await page.getByTestId(`lang-${lang}`).click();
+            const problems = await page.evaluate(() => {
+                const out: string[] = [];
+                const a = document.querySelector('[data-testid="wallet-address"]')!;
+                const line = parseFloat(getComputedStyle(a).lineHeight);
+                if (a.getBoundingClientRect().height > line * 1.5) out.push('address wraps');
+                if (a.scrollWidth > a.clientWidth + 1) out.push('address cut');
+                if (document.documentElement.scrollWidth > window.innerWidth) out.push('page scrolls sideways');
+                const bar = document.querySelector('[data-testid="wallet-bar"]')!.getBoundingClientRect();
+                if (bar.right > window.innerWidth || bar.left < 0) out.push('wallet bar off screen');
+                return out;
+            });
+            expect(problems, lang).toEqual([]);
         }
     });
 }
