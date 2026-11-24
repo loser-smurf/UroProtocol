@@ -284,3 +284,15 @@ The owner asked for deposits of `1 TON + gas` with the gas computed up front (sp
 - **Deposit value at the network's prices (34, 35).** It is computed in the contract from the current config: `getDepositValue()`, exact match required. A price change before a deposit just changes the amount. A rise in the middle of an insertion stalls it without loss, and anyone can finish it (DV5, tested with a tenfold price rise).
 - **Commitment 0 is refused on chain (32)**, error 416, tested together with a mutation.
 - **Found while testing:** a pool with more than 4 levels per step would stall every deposit, because its steps exceed the gas bound. `Init` now refuses it (DV6).
+
+## 65. Pool v2.1 deployed (2026-11-24)
+
+- All four canonical pools were deployed from `deployer-v5` with `scripts/deploy_pool.tolk --net testnet <denomination>`, 0.2 TON each: 1 TON `kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl`, 10 TON `kQAgYv3jJ5u2cpnsG8pJUtfsREceU4FDYn4nWvP0NAqmv9J3`, 50 TON `kQDdwdpGzDYUTShz4d0N6NkR-EQk50hvg383piENKl9TxIOo`, 100 TON `kQDTYF2GwJW2kWo7SIFukubWAF3CRdEs3r-OIHpfmTkhhciL`.
+- The code includes the 650 000 gas bound per insertion step. The address is the hash of code and data, so the deployed code is exactly the committed `pool_code.boc`.
+- Checked on chain right after the deploy:
+    - every getter returns the expected parameters;
+    - 0 deposits, the empty-tree root;
+    - deposit value `denomination + 0.227201356 TON`;
+    - withdraw minimum 43 146 672 nanoton, the same as in the emulator.
+- `tonpool sync` accepts the 1 TON and 100 TON pools; their roots match.
+- Not yet run: a deposit and withdraw cycle on v2.1. The wallet has 0.18 TON left, and the cycle needs about 1.35 TON.

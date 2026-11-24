@@ -725,7 +725,7 @@ depositValue = denomination
 
 **Pools.** There are four canonical pools: **1, 10, 50 and 100 TON** (owner's choice). Each is its own anonymity set, and its address is `hash(code, denomination, 20, 30, 4, null)`. Clients accept only these four (`poolsync::pool::DENOMINATIONS`). A 0.1 TON pool was dropped: the deposit gas (~0.18 TON) and the relayer fee floor would eat most of it.
 
-| Pool    | Address (testnet, not deployed yet)                | Deposit now (emulator = testnet prices) | Relayer fee |
+| Pool    | Address (testnet, deployed 2026-11-24)             | Deposit now (emulator = testnet prices) | Relayer fee |
 | ------- | -------------------------------------------------- | --------------------------------------- | ----------- |
 | 1 TON   | `kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl` | 1.227 TON                               | 0.05 TON    |
 | 10 TON  | `kQAgYv3jJ5u2cpnsG8pJUtfsREceU4FDYn4nWvP0NAqmv9J3` | 10.227 TON                              | 0.05 TON    |
