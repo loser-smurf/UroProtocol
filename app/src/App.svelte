@@ -5,11 +5,13 @@
     import Deposit from './screens/Deposit.svelte';
     import Withdraw from './screens/Withdraw.svelte';
     import Check from './screens/Check.svelte';
+    import Docs from './screens/Docs.svelte';
 
     const tabs = [
         { id: 'deposit', label: 'Deposit' },
         { id: 'withdraw', label: 'Withdraw' },
         { id: 'check', label: 'Check a note' },
+        { id: 'docs', label: 'Docs' },
     ] as const;
     let selectedNote: SessionNote | null = $state(null);
     onMount(() => void loadSaved());
@@ -38,8 +40,10 @@
         <Deposit onWithdraw={withdrawDeposit} />
     {:else if tab === 'withdraw'}
         <Withdraw initialNote={selectedNote} />
-    {:else}
+    {:else if tab === 'check'}
         <Check />
+    {:else}
+        <Docs />
     {/if}
     <footer class="muted">
         Notes and proofs are made in this browser and never leave it; notes are kept here encrypted until withdrawn. This page talks only to its own server, toncenter

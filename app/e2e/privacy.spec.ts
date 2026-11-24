@@ -237,6 +237,20 @@ test('without browser storage the note file is saved at once and required', asyn
     await expect(page.getByTestId('confirm-saved')).toBeEnabled();
 });
 
+test('the Docs tab is static: no requests, no CSP violations', async ({ page }) => {
+    await setup(page);
+    await page.goto('/');
+    await expect(page.getByTestId('anonymity-set')).toBeVisible();
+    const seen = record(page.context());
+    await page.getByTestId('tab-docs').click();
+    await expect(page.getByTestId('docs')).toContainText('Как работает UroProtocol');
+    await expect(page.getByTestId('docs').locator('svg')).toBeVisible();
+    await expect(page.getByTestId('docs').locator('tbody tr')).toHaveCount(4 + 5 + 5);
+    await page.waitForTimeout(500);
+    expect(seen.filter((r) => r.host !== '127.0.0.1:4173')).toEqual([]);
+    expect(await cspViolations(page)).toEqual([]);
+});
+
 test('an unavailable archive falls back immediately and a stalled response can be retried', async ({ page }) => {
     await setup(page);
     await page.addInitScript(() => {
