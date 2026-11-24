@@ -1,6 +1,6 @@
 <script lang="ts">
-    // Pool facts from the checked sync: the time and a refresh button; in developer mode every
-    // detail (12.3 "anonymity set", and the details for a test run).
+    // Pool facts from the checked sync, in developer mode only (the user view syncs by itself
+    // and re-checks before sending): every detail (12.3 "anonymity set", and the details for a test run).
     import { EXPLORER } from '../lib/config';
     import { t } from '../i18n/index.svelte';
     import type { Synced } from '../lib/sync';
@@ -47,11 +47,6 @@
         <a href={`${EXPLORER}/${synced.poolFriendly}`} target="_blank" rel="noreferrer noopener">{t('pool.explorer')}</a>
     </div>
 </div>
-{:else}
-    <div class="row compact" data-testid="pool-info">
-        <span class="muted small">{t('pool.updated', { time: new Date(syncedAt).toLocaleTimeString() })}</span>
-        <button onclick={onRefresh} disabled={busy} data-testid="refresh">{busy ? t('pool.syncing') : t('pool.refresh')}</button>
-    </div>
 {/if}
 
 <style>
@@ -74,10 +69,5 @@
     }
     .small {
         font-size: 0.85rem;
-    }
-    .compact {
-        justify-content: center;
-        gap: 12px;
-        margin: 0.75rem 0;
     }
 </style>

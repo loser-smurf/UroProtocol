@@ -226,11 +226,18 @@
     {#if syncing}<SyncProgress />{/if}
     {#if synced}
         <PoolInfo {synced} {syncedAt} busy={syncing} onRefresh={refresh} />
-        <p data-testid="anonymity-set">
-            {t('deposit.anonymitySet', { deposits: synced.checked.deposits, withdrawn: synced.checked.withdrawn })}
-        </p>
-        {#if synced.checked.deposits < SMALL_SET}
-            <p class="warn" data-testid="small-set">{t('deposit.smallSet', { deposits: synced.checked.deposits })}</p>
+        {#if devMode.on || synced.checked.deposits >= SMALL_SET}
+            <p data-testid="anonymity-set">
+                {t('deposit.anonymitySet', { deposits: synced.checked.deposits, withdrawn: synced.checked.withdrawn })}
+            </p>
+            {#if synced.checked.deposits < SMALL_SET}
+                <p class="warn" data-testid="small-set">{t('deposit.smallSet', { deposits: synced.checked.deposits })}</p>
+            {/if}
+        {:else}
+            <!-- User view: a small set is said once, in the warning (it names the size). -->
+            <p class="warn" data-testid="anonymity-set">
+                <span data-testid="small-set">{t('deposit.smallSet', { deposits: synced.checked.deposits })}</span>
+            </p>
         {/if}
     {/if}
     {#if error}
@@ -249,6 +256,11 @@
                   })
                 : t('deposit.amountAfterShort')}
         </p>
+        {#if !devMode.on}
+            <p class="muted" data-testid="deposit-refund">
+                {t('deposit.refundLine', { refund: coins(DEPOSIT_REFUND_ABOUT.toString()) })}
+            </p>
+        {/if}
         {#if !current}
             <button onclick={prepareNote} disabled={preparing || syncing} data-testid="generate">{t('deposit.create')}</button>
         {/if}

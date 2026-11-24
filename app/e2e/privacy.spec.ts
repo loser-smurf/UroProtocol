@@ -350,7 +350,7 @@ test('EN/RU switch: English by default, Russian on request, remembered, the open
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
     await expect(page.getByTestId('tab-deposit')).toContainText('Депозит');
     await expect(page.getByTestId('insecure')).toContainText('ТОЛЬКО ТЕСТОВАЯ СЕТЬ');
-    await expect(page.getByTestId('anonymity-set')).toContainText('Анонимное множество');
+    await expect(page.getByTestId('anonymity-set')).toContainText(/нонимное множество/);
     await expect(page.getByTestId('deposit-amount')).toHaveText('1.227201356 Gram');
 
     // Docs: the same module stays open across a switch.
@@ -375,10 +375,15 @@ test('the Mode tab switches between the user view and developer mode, which show
     await setup(page);
     await page.goto('/');
     await expect(page.getByTestId('anonymity-set')).toBeVisible();
-    // Short view: the time and a refresh button, no address, root or source.
-    await expect(page.getByTestId('pool-info')).toContainText('Updated');
-    await expect(page.getByTestId('pool-info')).not.toContainText('kQCguF4');
-    await expect(page.getByTestId('pool-deposits')).toHaveCount(0);
+    // User view: no pool table and no refresh button; the small set said once, with its size;
+    // what is sent and what comes back on separate lines.
+    await expect(page.getByTestId('pool-info')).toHaveCount(0);
+    await expect(page.getByTestId('refresh')).toHaveCount(0);
+    await expect(page.getByTestId('anonymity-set')).toHaveText(/^Small anonymity set: with only 0 deposits/);
+    await expect(page.locator('section.card')).not.toContainText('Anonymity set:');
+    await expect(page.getByTestId('deposit-refund')).toHaveText(
+        'About 0.0736 Gram of unused gas will come back after the deposit.',
+    );
     await expect(page.getByTestId('show-link')).toHaveCount(0);
     await expect(page.locator('footer')).toHaveText('Notes and proofs are made in this browser and never leave it.');
 
@@ -401,7 +406,7 @@ test('the Mode tab switches between the user view and developer mode, which show
     await page.getByTestId('dev-off').click();
     expect(await page.evaluate(() => localStorage.getItem('uroprotocol-dev'))).toBeNull();
     await page.getByTestId('tab-pool').click();
-    await expect(page.getByTestId('pool-info')).toContainText('Updated');
+    await expect(page.getByTestId('pool-info')).toHaveCount(0);
     expect(await cspViolations(page)).toEqual([]);
 });
 
@@ -598,6 +603,8 @@ test('other pools sync in the background; a pool seen in this tab shows at once;
     page,
 }) => {
     await setup(page);
+    // Developer mode: its refresh button is used below.
+    await page.addInitScript(() => localStorage.setItem('uroprotocol-dev', '1'));
     const calls: string[] = [];
     await mockPools(page, calls);
 

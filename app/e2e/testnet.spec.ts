@@ -99,7 +99,7 @@ test('deposit and withdraw through the page on testnet', async ({ page }) => {
     // The page follows the deposit itself (question 58: an insertion once took 34 minutes).
     await expect(page.getByTestId('deposit-ready')).toBeVisible({ timeout: 45 * 60_000 });
     console.log((await page.getByTestId('deposit-ready').textContent())?.trim());
-    await expect(page.getByTestId('pool-info')).toBeVisible();
+    await expect(page.getByTestId('anonymity-set')).toBeVisible();
 
     // Withdraw to the depositor itself: every warning must show and be ticked (FE13).
     await page.getByTestId('withdraw-deposit').click();
