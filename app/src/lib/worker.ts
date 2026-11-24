@@ -1,7 +1,9 @@
 // Web Worker: all WASM runs here (notes, history checks, proofs), off the UI thread. Same origin
 // only; receives the note from the page and never sends it anywhere else (FE4).
 import init, * as wasm from '../../../crates/prover/pkg-web/prover.js';
-import keyUrl from '../../../circuits/withdraw/artifacts/withdraw_pk.bin?url';
+// The active key set (keys/ACTIVE, the same as prover::KEY_SET; a Playwright-free check in
+// scripts/check_repo.sh keeps them equal).
+import keyUrl from '../../../keys/insecure-test/withdraw_pk.bin?url';
 
 export type Progress = { phase: 'sync' | 'key' | 'check' | 'prove'; loaded?: number; total?: number };
 export type Request = { id: number; method: string; args: unknown[] };
@@ -20,6 +22,7 @@ const CALLS: Record<string, (...a: never[]) => string> = {
     historyFromSnapshot: wasm.historyFromSnapshot,
     checkHistory: wasm.checkHistory,
     noteInfo: wasm.noteInfo,
+    deprecatedPoolNotice: wasm.deprecatedPoolNotice,
     noteStatus: wasm.noteStatus,
     withdrawWarnings: wasm.withdrawWarnings,
     depositBody: wasm.depositBody,

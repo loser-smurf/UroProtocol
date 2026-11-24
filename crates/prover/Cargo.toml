@@ -1,7 +1,7 @@
 [package]
 name = "prover"
 version = "0.1.0"
-description = "Client-side prover: notes, tree, Groth16 withdraw proofs; builds for wasm32-unknown-unknown (INSECURE setup)."
+description = "Client-side prover: notes, tree, Groth16 withdraw proofs; builds for wasm32-unknown-unknown (key set in keys/ACTIVE)."
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
@@ -32,6 +32,9 @@ getrandom = { workspace = true, features = ["wasm_js"] }
 poolsync = { path = "../poolsync" }
 serde_json.workspace = true
 wasm-bindgen.workspace = true
+
+[dev-dependencies]
+poolsync = { path = "../poolsync" }
 
 [package.metadata.wasm-pack.profile.release]
 # The binary is built from our sources only; skip downloading binaryen at build time.

@@ -35,9 +35,25 @@ pub const DEPTH: usize = 20;
 /// The only network this prover makes notes and proofs for.
 pub const NETWORK: Network = Network::Testnet;
 
-/// SHA-256 of `withdraw_pk.bin`, pinned at build time (`npm run gen:withdraw` writes it; CI
-/// checks that it equals the generator's output).
-pub const PROVING_KEY_SHA256: &str = include_str!("../../../circuits/withdraw/artifacts/withdraw_pk.sha256");
+/// The withdraw key set every client uses (`keys/<KEY_SET>/`). It must equal `keys/ACTIVE`, from
+/// which the pool code's verifier is generated (tested in `tests/prover.rs`). Switching sets is
+/// a change of this name, the two paths below and `app/src/lib/worker.ts`.
+pub const KEY_SET: &str = "insecure-test";
+/// `keys.sha256` of that set: the pinned hashes of its proving and verification keys.
+pub const KEYS_SHA256: &str = include_str!("../../../keys/insecure-test/keys.sha256");
+/// The proving key for the native clients (CLI, relayer, mass test). The browser fetches the same
+/// file as a separate asset instead, so it is not compiled into the WASM.
+#[cfg(not(target_arch = "wasm32"))]
+pub const PROVING_KEY: &[u8] = include_bytes!("../../../keys/insecure-test/withdraw_pk.bin");
+
+/// SHA-256 of the pinned proving key (`withdraw_pk.bin` in [`KEYS_SHA256`]).
+pub fn proving_key_sha256() -> &'static str {
+    KEYS_SHA256
+        .lines()
+        .find_map(|l| l.strip_suffix("  withdraw_pk.bin"))
+        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        .expect("keys.sha256 pins withdraw_pk.bin")
+}
 
 /// Prover error: a message for the user. Never contains note contents.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,11 +102,11 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Checks `bytes` against [`PROVING_KEY_SHA256`], then deserializes them. The points are not
+/// Checks `bytes` against [`proving_key_sha256`], then deserializes them. The points are not
 /// re-checked (subgroup, on-curve): the pinned hash already fixes every byte, and the checks
 /// would cost seconds in a browser.
 pub fn load_proving_key(bytes: &[u8]) -> Result<LoadedKey, ProverError> {
-    if sha256_hex(bytes) != PROVING_KEY_SHA256.trim() {
+    if sha256_hex(bytes) != proving_key_sha256() {
         return Err(ProverError::new("proving key hash mismatch: refusing a key that is not the pinned one"));
     }
     let pk = ProvingKey::<Bls12_381>::deserialize_uncompressed_unchecked(bytes)

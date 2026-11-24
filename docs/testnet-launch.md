@@ -12,6 +12,20 @@ How to put the web client, the indexer and the relayer online for a public **tes
 
 One indexer and one relayer serve all five pools (spec §25, §28). Run **exactly one** relayer per wallet: two processes on one wallet clash on its seqno.
 
+## 0. Production keys (spec §1b) — once, by the owner
+
+The pools must not run the INSECURE test keys. Before deploying:
+
+1. Import two fresh testnet wallets into Acton (never `deployer-v5`: its mnemonic is exposed):
+   `acton wallet import --name deployer-testnet-v2 --version v5r1 --local` and the same for `relayer-testnet-v2`. Fund the deployer with about 1.1 TON (five pools × 0.2 TON plus fees) and the relayer with about 0.5 TON.
+2. Generate the keys, in a terminal, on your own machine (not in CI, not on a server):
+   `cargo run --release -p withdraw --features production-setup --bin gen-keys -- --production-testnet`
+   and type the confirmation. It writes `keys/testnet-v2/` and prints the two hashes.
+3. Copy `keys/testnet-v2/withdraw_pk.bin` somewhere outside the repository as a backup.
+4. Commit `keys/testnet-v2/`, then switch everything to it: `sh scripts/switch_keys.sh testnet-v2`, run `cargo test --workspace`, `acton test`, `sh scripts/check_repo.sh`, and commit. Tag the last commit before the switch `testnet-v2.1-insecure` (the CLI there can still withdraw from the old pools).
+5. `sh scripts/deploy_testnet_v2.sh` (emulation, nothing sent; it checks keys → verifier → pool code → clients), then, on your explicit go-ahead, `sh scripts/deploy_testnet_v2.sh --net testnet`. It writes `deployments/testnet.json` and checks each pool's code on chain (`cargo run -p cli --bin tonpool-deployment -- verify`).
+6. Rebuild and publish the web client (its pool addresses follow from the new pool code), restart the indexer and the relayer with `RELAYER_ADDRESS` = the address of `relayer-testnet-v2`.
+
 ## 1. Pools
 
 The pool code did not change with the relayer fee (the fee is checked by clients and the relayer, not by the contract), so the deployed pools stay. As of 2026-11-24:

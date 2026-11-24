@@ -246,6 +246,18 @@ impl Toncenter {
         Ok((state.to_string(), balance))
     }
 
+    /// The code BOC of an account (`None` if it has no code: not deployed). Used to check a
+    /// deployment against the pool code this build embeds.
+    pub fn account_code(&self, account: &TonAddress) -> Result<Option<Vec<u8>>, CliError> {
+        let r = self.call("getAddressInformation", &[("address", to_raw(account))], None)?;
+        match r["code"].as_str() {
+            None | Some("") => Ok(None),
+            Some(b64) => common::ton_address::base64_decode(b64)
+                .map(Some)
+                .ok_or_else(|| CliError::new("toncenter: account code is not base64")),
+        }
+    }
+
     /// Broadcasts an external message. Used only by the testnet mass test (`crates/loadtest`);
     /// the CLI itself never sends (it hands links to the user's wallet).
     pub fn send_boc(&self, boc: &[u8]) -> Result<(), CliError> {

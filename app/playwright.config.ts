@@ -1,6 +1,6 @@
 // Playwright (12.8). `npm run test:app` runs the local tests (mocked chain); with
 // E2E_TESTNET=1 it also runs the full cycle on testnet (real toncenter, the canonical pool,
-// transactions sent by Acton from deployer-v5).
+// transactions sent by Acton from relayer-testnet-v2).
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({

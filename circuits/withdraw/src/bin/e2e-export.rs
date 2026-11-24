@@ -1,7 +1,7 @@
 //! End-to-end vectors (step 8.1): N FAKE deposits -> Merkle tree -> Groth16 proofs for deposit
 //! `k` -> `e2e.{json,bin}` for the Acton test `tests/e2e.test.tolk`.
 //!
-//! `e2e-export <out_dir> <pool_code.boc> <N> <k>`
+//! `e2e-export <keys_dir> <out_dir> <pool_code.boc> <N> <k>` (keys: the active set, `keys/ACTIVE`)
 //!
 //! The Acton test makes the same N deposits on the canonical test pool (address computed from
 //! `pool_code.boc`), checks that the on-chain root equals the root computed here, and withdraws
@@ -18,7 +18,7 @@
 //! length: `Deposit` of deposit k's commitment and `Withdraw` with proof kind 0. The Acton test
 //! compares them with the contract's own encoding and sends them as they are.
 //!
-//! Run through `npm run gen:withdraw`. INSECURE fixed-seed setup and FAKE notes: test data only.
+//! Run through `npm run gen:withdraw`. FAKE notes and seeded proof blinding: test data only.
 
 use std::{fs, path::Path};
 
@@ -32,7 +32,7 @@ use common::note::{Network, NoteEnvelope, TonAddress};
 use common::ton_cell::{PoolParams, parse_boc, pool_address, serialize_boc};
 use common::vectors::fake_note;
 use serde_json::json;
-use withdraw::{PrivateInputs, PublicInputs, insecure_setup, prove, verify};
+use withdraw::{PrivateInputs, PublicInputs, prove, verify};
 
 #[path = "export_util/mod.rs"]
 mod export_util;
@@ -59,9 +59,9 @@ struct Spec {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let usage = "usage: e2e-export <out_dir> <pool_code.boc> <N> <k>";
+    let usage = "usage: e2e-export <keys_dir> <out_dir> <pool_code.boc> <N> <k>";
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [out, code_path, n, k] = args.as_slice() else {
+    let [keys_dir, out, code_path, n, k] = args.as_slice() else {
         return Err(usage.into());
     };
     let n: usize = n.parse()?;
@@ -91,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Spec { kind: 3, pool, network: Network::Mainnet, fee: 100_000_000 },
     ];
 
-    let (pk, vk) = insecure_setup(DEPTH)?;
+    let (pk, vk) = withdraw::keys::read_key_set(Path::new(keys_dir))?;
     let mut rng = StdRng::seed_from_u64(0xe2e0 + n as u64 * 1000 + k as u64); // TEST ONLY
 
     let mut bin = vec![1u8]; // format version
@@ -153,7 +153,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let doc = json!({
-        "warning": "INSECURE fixed-seed setup and FAKE notes. Test data only.",
+        "warning": "FAKE notes and seeded proof blinding. Test data only.",
         "pool_code_hash": hex(&code.hash()),
         "pool": raw(&pool),
         "other_pool": raw(&other_pool),

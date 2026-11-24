@@ -1,5 +1,6 @@
-// The testnet pool's parameters and the network check, shared by the scripts (spec §22).
-// TESTNET ONLY: the pool's verifier uses the INSECURE fixed-seed setup.
+// The testnet pool's parameters, the network check and the wallets, shared by the scripts
+// (spec §22, §1b). TESTNET ONLY. The pool's verifier comes from the active key set (keys/ACTIVE):
+// the owner's solo setup for testnet v2, never an MPC ceremony.
 
 import "@acton/io"
 import "@acton/emulation/network"
@@ -9,7 +10,18 @@ import "@acton/testing/expect"
 import "@contracts/pool"
 import "@wrappers/Pool.gen"
 
-const DEPLOYER = "deployer-v5"
+/// Deploys the testnet v2 pools (an Acton wallet the owner imports under this name).
+const DEPLOYER = "deployer-testnet-v2"
+/// Sends the relayer's withdrawals (`send_to_pool.tolk`, used by `tonpool-relayer`).
+const RELAYER = "relayer-testnet-v2"
+/// `deployer-v5`, the wallet of the INSECURE v2.1 pools: its mnemonic is exposed, so it must
+/// never deploy, relay or hold anything again (spec §1b).
+const EXPOSED_WALLET = address("kQAn6hashDlFNWD3rgnSx0WS8VSwgbmyVhyvObze2F1Nqh9z")
+
+/// Fails for the exposed wallet.
+fun requireFreshWallet(wallet: address) {
+    expect(wallet != EXPOSED_WALLET).toBeTrue();
+}
 const TESTNET_GLOBAL_ID = -3
 
 /// Denominations of the canonical pools (spec §30): 1, 10, 50, 100 and 1000 TON. The rest of the

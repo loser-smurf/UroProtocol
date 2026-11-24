@@ -55,6 +55,66 @@ pub const fn relayer_fee(denomination: u128, withdraw_min: u128) -> Option<u128>
     Some(if floor > denomination { denomination } else { floor })
 }
 
+/// A pool of an earlier version of the code (spec §1b). Never canonical again: clients refuse to
+/// deposit into it, and this version cannot withdraw from it (its verifier is another key's).
+pub struct DeprecatedPool {
+    /// User-friendly testnet address.
+    pub address: &'static str,
+    /// Which version it belongs to.
+    pub version: &'static str,
+    /// The git tag whose CLI can still withdraw from it, if one is kept.
+    pub tag: Option<&'static str>,
+}
+
+/// Every earlier testnet pool. All ran the INSECURE fixed-seed setup: anyone could forge proofs
+/// for them.
+pub const DEPRECATED_POOLS: &[DeprecatedPool] = &[
+    DeprecatedPool { address: "kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB", version: "testnet v1", tag: None },
+    DeprecatedPool { address: "kQCd6Nadh4nfnspAwGFLHvCKVWq1wFe__Oo_aNh52LWeO4i_", version: "testnet v2", tag: None },
+    // v2.1 (spec §30): deprecated once the testnet v2 keys are active; until then they are this
+    // build's canonical pools and `deprecated_pool` ignores them.
+    DeprecatedPool {
+        address: "kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl",
+        version: "testnet v2.1, 1 TON",
+        tag: Some(V21_TAG),
+    },
+    DeprecatedPool {
+        address: "kQAgYv3jJ5u2cpnsG8pJUtfsREceU4FDYn4nWvP0NAqmv9J3",
+        version: "testnet v2.1, 10 TON",
+        tag: Some(V21_TAG),
+    },
+    DeprecatedPool {
+        address: "kQDdwdpGzDYUTShz4d0N6NkR-EQk50hvg383piENKl9TxIOo",
+        version: "testnet v2.1, 50 TON",
+        tag: Some(V21_TAG),
+    },
+    DeprecatedPool {
+        address: "kQDTYF2GwJW2kWo7SIFukubWAF3CRdEs3r-OIHpfmTkhhciL",
+        version: "testnet v2.1, 100 TON",
+        tag: Some(V21_TAG),
+    },
+];
+
+/// The last commit whose clients run the v2.1 pools (INSECURE keys).
+pub const V21_TAG: &str = "testnet-v2.1-insecure";
+
+/// The deprecated pool at `address`, if it is one and not a canonical pool of this build.
+pub fn deprecated_pool(address: &TonAddress) -> Option<&'static DeprecatedPool> {
+    if DENOMINATIONS.iter().any(|d| canonical_address(*d) == *address) {
+        return None;
+    }
+    DEPRECATED_POOLS.iter().find(|d| common::ton_address::parse_address(d.address).is_ok_and(|p| p.address == *address))
+}
+
+/// What a client says about a note for a deprecated pool.
+pub fn deprecated_message(d: &DeprecatedPool) -> String {
+    let how = match d.tag {
+        Some(tag) => format!("withdraw it with the CLI of git tag {tag}"),
+        None => "this client cannot withdraw from it".to_string(),
+    };
+    format!("this note is for a deprecated pool ({}, INSECURE setup): deposits are closed and {how}", d.version)
+}
+
 /// Denomination from the `TONPOOL_DENOMINATION` setting: nanoton, one of [`DENOMINATIONS`].
 pub fn parse_denomination(s: &str) -> Option<u128> {
     s.trim().parse().ok().filter(|d| DENOMINATIONS.contains(d))
@@ -97,6 +157,26 @@ pub fn ton(nanoton: u128) -> String {
 mod tests {
     use super::*;
     use common::ton_address::{base64_decode, parse_address};
+
+    #[test]
+    fn deprecated_pools_are_never_canonical_and_say_so() {
+        let canonical: Vec<_> = DENOMINATIONS.iter().map(|d| canonical_address(*d)).collect();
+        for d in DEPRECATED_POOLS {
+            let a = parse_address(d.address).unwrap().address;
+            if canonical.contains(&a) {
+                // v2.1 while its keys are still active: not deprecated in this build.
+                assert!(deprecated_pool(&a).is_none());
+                assert_eq!(d.tag, Some(V21_TAG));
+                continue;
+            }
+            assert_eq!(deprecated_pool(&a).unwrap().address, d.address);
+            let m = deprecated_message(d);
+            assert!(m.contains("deprecated") && m.contains("INSECURE") && m.contains(d.version), "{m}");
+        }
+        for a in &canonical {
+            assert!(deprecated_pool(a).is_none());
+        }
+    }
 
     #[test]
     fn older_testnet_pools_are_no_longer_accepted() {

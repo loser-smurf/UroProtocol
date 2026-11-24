@@ -1,14 +1,16 @@
-//! Writes the INSECURE withdraw artifacts for the Acton tests (depth 20, FAKE notes).
+//! Writes the withdraw test artifacts for the Acton tests (depth 20, FAKE notes).
 //!
-//! - `withdraw-export vk <out_dir>`: `vk.json`, the input for `export-ton-verifier`.
-//! - `withdraw-export pk <out_dir>`: `withdraw_pk.bin` (the proving key, arkworks uncompressed
-//!   serialization) and `withdraw_pk.sha256` (its hash, pinned into `crates/prover`).
-//! - `withdraw-export proofs <out_dir> <pool_code.boc>`: `withdraw_proofs.{json,bin}`, real
-//!   proofs bound (through `extDataHash`) to the canonical test pool whose address is computed
-//!   from `pool_code.boc` and the parameters below.
+//! - `withdraw-export insecure-keys <dir>`: the INSECURE fixed-seed key set (`keys/insecure-test`,
+//!   tests only; see `withdraw::keys`).
+//! - `withdraw-export check-keys <dir>`: checks a key set (hashes, and that the verification key is
+//!   the proving key's); fails otherwise.
+//! - `withdraw-export proofs <keys_dir> <out_dir> <pool_code.boc>`: `withdraw_proofs.{json,bin}`,
+//!   real proofs made with the key set in `keys_dir` (the active one, `keys/ACTIVE`), bound
+//!   (through `extDataHash`) to the canonical test pool whose address is computed from
+//!   `pool_code.boc` and the parameters below. The proving key is public, so proofs for FAKE
+//!   notes can be made with the production key too; the blinding is seeded (TEST ONLY).
 //!
-//! Run through `npm run gen:withdraw`. The setup is a fixed-seed INSECURE setup: never use
-//! these keys for funds.
+//! Run through `npm run gen:insecure-keys` and `npm run gen:withdraw`.
 
 use std::{
     fs,
@@ -24,7 +26,7 @@ use common::note::{Network, TonAddress};
 use common::ton_cell::{PoolParams, parse_boc, pool_address};
 use common::vectors::fake_note;
 use serde_json::json;
-use withdraw::{PrivateInputs, PublicInputs, insecure_setup, prove, verify};
+use withdraw::{PrivateInputs, PublicInputs, prove, verify};
 
 #[path = "export_util/mod.rs"]
 mod export_util;
@@ -79,39 +81,24 @@ struct Case {
     fee: u128,
 }
 
-fn write_vk(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let (_, vk) = insecure_setup(DEPTH)?;
-    let doc = json!({ "curve": "bls12_381", "vk": hex(&point_bytes(&vk)?)[2..] });
-    fs::write(out.join("vk.json"), serde_json::to_string_pretty(&doc)? + "\n")?;
-    println!("wrote {}/vk.json (INSECURE setup, depth {DEPTH})", out.display());
+/// Only with the feature `insecure-test-keys` (`npm run gen:insecure-keys`): the production path
+/// (check-keys, proofs) never compiles the INSECURE setup.
+#[cfg(feature = "insecure-test-keys")]
+fn write_insecure_keys(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let (pk, vk) = withdraw::insecure_setup(DEPTH)?;
+    let sums = withdraw::keys::write_key_set(dir, &pk, &vk, true)?;
+    print!("wrote {} (INSECURE fixed-seed setup, depth {DEPTH}, tests only):\n{sums}", dir.display());
     Ok(())
 }
 
-fn write_pk(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    use ark_serialize::CanonicalSerialize;
-    use sha2::{Digest, Sha256};
-    let (pk, _) = insecure_setup(DEPTH)?;
-    let mut bytes = Vec::new();
-    pk.serialize_uncompressed(&mut bytes)?;
-    let digest = Sha256::digest(&bytes);
-    fs::write(out.join("withdraw_pk.bin"), &bytes)?;
-    fs::write(out.join("withdraw_pk.sha256"), format!("{}\n", &hex(&digest)[2..]))?;
-    println!(
-        "wrote {}/withdraw_pk.{{bin,sha256}}: {} bytes (INSECURE setup, depth {DEPTH})",
-        out.display(),
-        bytes.len()
-    );
-    Ok(())
-}
-
-fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn write_proofs(keys_dir: &Path, out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let code = parse_boc(&fs::read(code_path)?)?;
     let pool = pool_address(&code, 0, &POOL);
     let other_pool = pool_address(&code, 0, &PoolParams { denomination: 20_000_000_000, ..POOL });
 
     let leaves: Vec<Fr> = (0..DEPOSITS).map(|i| fake_note(i).commitment()).collect();
     let dup_leaves: Vec<Fr> = [0u8, 1, 0].iter().map(|&i| fake_note(i).commitment()).collect();
-    let (pk, vk) = insecure_setup(DEPTH)?;
+    let (pk, vk) = withdraw::keys::read_key_set(keys_dir)?;
     let mut rng = StdRng::seed_from_u64(0x7e57); // proof blinding: TEST ONLY
 
     let cases = [
@@ -273,7 +260,8 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
         }));
     }
     let doc = json!({
-        "warning": "INSECURE fixed-seed setup and FAKE notes. Test data only.",
+        "warning": "FAKE notes and seeded proof blinding. Test data only.",
+        "keys": keys_dir.file_name().and_then(|n| n.to_str()).unwrap_or(""),
         "pool_code_hash": hex(&code.hash()),
         "pool": raw(&pool),
         "pool_params": {
@@ -290,15 +278,27 @@ fn write_proofs(out: &Path, code_path: &Path) -> Result<(), Box<dyn std::error::
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let usage = "usage: withdraw-export vk <out_dir> | pk <out_dir> | proofs <out_dir> <pool_code.boc>";
+    let usage =
+        "usage: withdraw-export insecure-keys <dir> | check-keys <dir> | proofs <keys_dir> <out_dir> <pool_code.boc>";
     let mut args = std::env::args().skip(1);
     let cmd = args.next().ok_or(usage)?;
-    let out: PathBuf = args.next().ok_or(usage)?.into();
-    fs::create_dir_all(&out)?;
     match cmd.as_str() {
-        "vk" => write_vk(&out),
-        "pk" => write_pk(&out),
-        "proofs" => write_proofs(&out, Path::new(&args.next().ok_or(usage)?)),
+        #[cfg(feature = "insecure-test-keys")]
+        "insecure-keys" => write_insecure_keys(Path::new(&args.next().ok_or(usage)?)),
+        #[cfg(not(feature = "insecure-test-keys"))]
+        "insecure-keys" => Err("built without the feature insecure-test-keys (npm run gen:insecure-keys)".into()),
+        "check-keys" => {
+            let dir: PathBuf = args.next().ok_or(usage)?.into();
+            withdraw::keys::read_key_set(&dir)?;
+            println!("{}: matches keys.sha256, the verification key is the proving key's", dir.display());
+            Ok(())
+        }
+        "proofs" => {
+            let keys: PathBuf = args.next().ok_or(usage)?.into();
+            let out: PathBuf = args.next().ok_or(usage)?.into();
+            fs::create_dir_all(&out)?;
+            write_proofs(&keys, &out, Path::new(&args.next().ok_or(usage)?))
+        }
         _ => Err(usage.into()),
     }
 }

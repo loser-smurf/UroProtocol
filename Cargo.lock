@@ -450,6 +450,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+ "withdraw",
  "zeroize",
 ]
 
@@ -2140,6 +2141,7 @@ dependencies = [
  "ark-snark",
  "ark-std",
  "common",
+ "getrandom 0.4.3",
  "serde_json",
  "sha2",
 ]

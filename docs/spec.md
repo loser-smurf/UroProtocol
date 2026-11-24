@@ -103,6 +103,27 @@ Implemented in `crates/common`. These choices are fixed by the shared vectors in
 - **Note secrets.** `nullifier` and `secret` are 31 bytes each from `getrandom` (`crypto.getRandomValues` in the browser), mapped to `Fr` big-endian. 31 bytes are always `< r`, so the mapping is injective. All-zero values are rejected as a broken RNG.
 - **Note string** (step 9.1, 2026-11-23). `tonpool-v1-<mainnet|testnet>-0:<pool account id, 64 hex>-<denomination, nanoton>-<hex>`, `hex = nullifier ‖ secret ‖ checksum` (31 + 31 + 4 bytes, 132 lowercase hex), `checksum = SHA-256(everything before <hex> ‖ nullifier ‖ secret)[0..4]`. Lowercase hex, no leading zeros, denomination `1 ..= 2^120 − 1`; only basechain pools (`-1` would contain the separator). The parser accepts only canonical strings and checks version, then checksum; `parse_for(network)` also rejects a note for another network (`WrongNetwork`). Every single-digit change and adjacent swap in the secret part, and any well-formed header edit, is rejected as `BadChecksum` (tested). The note holds no tx hash, depositor address or timestamp. Replaces the earlier `uro:v1:…` proposal; no note of the old form was ever issued.
 
+### 1b. Trusted setup: the owner's solo setup for testnet v2 (owner's decision, 2026-11-24)
+
+**Decision.** The withdraw circuit's keys for the testnet pools come from a **solo trusted setup by the project owner**, run once, locally, with operating-system randomness that nobody stores. It is **not an MPC ceremony**: users must trust the owner not to have kept the randomness. Acceptable for testnet only; mainnet needs a real ceremony (open question 68).
+
+**Key sets** (`withdraw::keys`, folder `keys/`):
+
+| Set             | Made by                                           | Used by                                                                                      |
+| --------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `insecure-test` | fixed public seed (`npm run gen:insecure-keys`)   | Rust tests only (circuit, cross-rejection); until the switch also the active set             |
+| `testnet-v2`    | the owner's `gen-keys --production-testnet`, once | the pool code (verifier), the clients, the Acton tests' proofs (FAKE notes, seeded blinding) |
+
+The INSECURE setup function itself (`withdraw::insecure_setup`) is compiled only for the `withdraw` crate's tests and with the feature `insecure-test-keys` (the test generator), never into a client. Each set is `withdraw_pk.bin` (uncompressed), `withdraw_vk.json` (the input of `export-ton-verifier`) and `keys.sha256`. Reading a set checks both hashes and that the verification key is the one inside the proving key. `keys/ACTIVE` names the set the pool code and the clients use; `scripts/switch_keys.sh` switches it (three files) and regenerates the verifier, the pool code (recording the VK hash in `pool_code.keys`) and the test proofs.
+
+**`gen-keys`** (feature `production-setup`, never compiled into a client): `getrandom` for every sampled value, no seed, no state. The setup's secret values (tau, alpha, beta, gamma, delta) exist only inside arkworks' setup function and are dropped there; arkworks does not zeroize them, so they may stay in freed memory until the process exits. Before writing, it proves a FAKE note with the new key and checks that the new VK accepts it and the test VK does not. It refuses in CI, without a terminal, without the typed confirmation, and if any key file exists.
+
+**Deployment** (`scripts/deploy_testnet_v2.sh`): only with `testnet-v2` active and every link checked (key hashes → verifier equal to `export-ton-verifier`'s output → pool code built from that VK → clients pinning it → clean tree); from the wallet `deployer-testnet-v2`; then `deployments/testnet.json` and an on-chain check that each pool runs the embedded code (`tonpool-deployment verify`). The relayer sends from `relayer-testnet-v2`. `deployer-v5` (the v2.1 wallet) is never used again: its mnemonic is exposed.
+
+**The v2.1 pools** (INSECURE keys) are deprecated once `testnet-v2` is active: the clients name them as such, deposits into them are closed, and this version cannot withdraw from them (the CLI of tag `testnet-v2.1-insecure` can). They held no unspent deposit on 2026-11-24.
+
+**Status:** tooling ready (2026-11-24). Keys not generated yet; key hashes, date and the new pool addresses go here after the owner's run.
+
 ## 7. Withdraw circuit and proof binding (step 3, Approved 2026-11-23)
 
 **Public inputs**, in verification-key order: `[root, nullifierHash, extDataHash]`. No refund (native TON only; the relayer is paid from `fee`).

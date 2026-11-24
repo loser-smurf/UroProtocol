@@ -1,7 +1,7 @@
 // Full cycle on testnet (12.8), only with E2E_TESTNET=1: deposit 1 TON through the page, wait
 // for the insertion, withdraw through the page, see the note spent. The page talks to the real
 // toncenter. "The wallet" is a test-only TON Connect JS bridge injected by Playwright: it hands
-// each transaction to Acton, which signs and sends it from deployer-v5 (the key never enters
+// each transaction to Acton, which signs and sends it from relayer-testnet-v2 (the key never enters
 // the browser; scripts/send_to_pool.tolk accepts only a canonical pool and at most its
 // denomination plus 0.5 TON).
 import { expect, test, type Page } from '@playwright/test';
@@ -15,12 +15,16 @@ import { cspViolations, expectClean, noteSecret, record, storageDump, watchCsp }
 
 const run = promisify(execFile);
 const REPO = new URL('../..', import.meta.url).pathname;
-/** deployer-v5 (spec §22): sends both messages; it is also the recipient, to exercise FE13. */
 /** The pool the testnet cycle uses (the 1 TON pool, spec §30). */
 const POOL_DENOMINATION = '1000000000';
-const DEPLOYER_RAW = '0:27ea16ac8439453560f7ae09d2c74592f154b081b9b2561caf39bcded85d4daa';
+/** Raw address of the Acton wallet relayer-testnet-v2 (spec §1b): sends both messages; it is also
+ * the recipient, to exercise FE13. Never the exposed deployer-v5. */
+const WALLET_RAW = process.env.E2E_WALLET_RAW ?? '';
 
-test.skip(!process.env.E2E_TESTNET, 'set E2E_TESTNET=1 to run on testnet (spends about 0.17 TON)');
+test.skip(
+    !process.env.E2E_TESTNET || !WALLET_RAW,
+    'set E2E_TESTNET=1 and E2E_WALLET_RAW=<relayer-testnet-v2 raw address> to run on testnet (spends about 0.17 TON)',
+);
 
 /** Sends what the page asked the wallet to send, through Acton. */
 async function sendWithActon(message: { address: string; amount: string; payload: string }): Promise<void> {
@@ -70,7 +74,7 @@ async function waitForStatus(page: Page, file: string, done: (text: string) => b
 
 test('deposit and withdraw through the page on testnet', async ({ page }) => {
     await watchCsp(page);
-    await injectWallet(page, DEPLOYER_RAW, sendWithActon);
+    await injectWallet(page, WALLET_RAW, sendWithActon);
     // Developer mode: the "Check a note" tab and the raw errors.
     await page.addInitScript(() => localStorage.setItem('uroprotocol-dev', '1'));
     const seen = record(page.context());
@@ -104,8 +108,8 @@ test('deposit and withdraw through the page on testnet', async ({ page }) => {
     await page.getByTestId('withdraw-deposit').click();
     await expect(page.getByTestId('withdraw-status')).toContainText('can be withdrawn', { timeout: 120_000 });
     // The connected wallet as recipient (the test's only wallet): the page adds a fifth warning.
-    await page.getByTestId('recipient').fill(DEPLOYER_RAW);
-    await expect(page.getByTestId('recipient')).toHaveValue(DEPLOYER_RAW);
+    await page.getByTestId('recipient').fill(WALLET_RAW);
+    await expect(page.getByTestId('recipient')).toHaveValue(WALLET_RAW);
     const codes = ['own-wallet', 'recipient-is-depositor', 'recent-deposit', 'small-set', 'recipient-is-sender'];
     for (const code of codes) await expect(page.getByTestId(`warning-${code}`)).toBeVisible();
     await expect(page.getByTestId('withdraw')).toBeDisabled();

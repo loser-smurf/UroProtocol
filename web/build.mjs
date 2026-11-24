@@ -7,7 +7,9 @@ rmSync(dist, { recursive: true, force: true });
 mkdirSync(`${dist}/pkg`, { recursive: true });
 for (const f of ['index.html', 'main.js', 'worker.js']) cpSync(`web/src/${f}`, `${dist}/${f}`);
 for (const f of ['prover.js', 'prover_bg.wasm']) cpSync(`crates/prover/pkg-web/${f}`, `${dist}/pkg/${f}`);
-cpSync('circuits/withdraw/artifacts/withdraw_pk.bin', `${dist}/withdraw_pk.bin`);
+// The active withdraw key set (keys/ACTIVE).
+const keySet = readFileSync('keys/ACTIVE', 'utf8').trim();
+cpSync(`keys/${keySet}/withdraw_pk.bin`, `${dist}/withdraw_pk.bin`);
 const e2e = JSON.parse(readFileSync('circuits/withdraw/artifacts/e2e.json', 'utf8'));
 writeFileSync(
     `${dist}/bench.json`,

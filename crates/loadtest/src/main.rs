@@ -35,7 +35,6 @@ use common::ton_cell::serialize_boc;
 use loadtest::w5::{self, Wallet};
 use prover::LoadedKey;
 
-const PROVING_KEY: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/withdraw_pk.bin");
 /// Kept on each wallet besides the deposit, for its own fees (and its deploy on first use).
 const WALLET_RESERVE: u128 = 50_000_000;
 const DEPOSIT_TRIES: u32 = 5;
@@ -225,7 +224,7 @@ fn run(dry: bool) -> Result<bool, CliError> {
         denomination,
         recipient,
         relayer_url,
-        key: prover::load_proving_key(PROVING_KEY).map_err(|e| CliError::new(e.0))?,
+        key: prover::load_proving_key(prover::PROVING_KEY).map_err(|e| CliError::new(e.0))?,
         notes_dir,
         state: RwLock::new(None),
         stop: AtomicBool::new(false),

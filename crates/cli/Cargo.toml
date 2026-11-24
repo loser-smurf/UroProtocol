@@ -11,11 +11,16 @@ rust-version.workspace = true
 name = "tonpool"
 path = "src/main.rs"
 
+[[bin]]
+name = "tonpool-deployment"
+path = "src/bin/tonpool-deployment.rs"
+
 [dependencies]
 ark-bls12-381.workspace = true
 common = { path = "../common" }
 poolsync = { path = "../poolsync" }
 prover = { path = "../prover", features = ["parallel"] }
+withdraw = { path = "../../circuits/withdraw" }
 getrandom.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -19,9 +19,6 @@ use crate::chain::Chain;
 use crate::pool::{PoolInfo, ton, transfer_link, verify_pool};
 use crate::sync::{PoolState, Source, sync, sync_direct};
 
-/// The proving key, checked against the pinned hash on every use (`prover::load_proving_key`).
-const PROVING_KEY: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/withdraw_pk.bin");
-
 /// The only network this CLI works on.
 pub const NETWORK: Network = Network::Testnet;
 
@@ -104,6 +101,9 @@ pub fn load_note(path: &Path) -> Result<NoteEnvelope, CliError> {
 }
 
 fn pool_of(chain: &dyn Chain, env: &NoteEnvelope) -> Result<PoolInfo, CliError> {
+    if let Some(d) = poolsync::pool::deprecated_pool(&env.pool) {
+        return Err(CliError::new(poolsync::pool::deprecated_message(d)));
+    }
     let info = verify_pool(chain, &env.pool)?;
     if info.denomination != env.denomination {
         return Err(CliError::new("the note's denomination differs from the pool's"));
@@ -241,7 +241,7 @@ pub fn withdraw(
     // blinding, local verification.
     let leaves: Vec<Fr> = state.deposits[..state.completed].iter().map(|d| d.commitment).collect();
     let note_text = env.to_note_string().map_err(|e| CliError::new(e.to_string()))?;
-    let key = prover::load_proving_key(PROVING_KEY).map_err(|e| CliError::new(e.0))?;
+    let key = prover::load_proving_key(prover::PROVING_KEY).map_err(|e| CliError::new(e.0))?;
     let rcp = to_raw(&recipient);
     // The value to attach, and the base of the relayer fee (spec §18, §30).
     let min = match chain.get_method(&info.address, "getWithdrawMinValue", &[])?.as_slice() {

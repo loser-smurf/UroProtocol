@@ -3,7 +3,7 @@
 //! on its seqno).
 //!
 //! Environment (or the same lines in ./.env): `RELAYER_ADDRESS` (required: the address of the
-//! Acton wallet that sends, `deployer-v5`), `TONCENTER_TESTNET_API_KEY`, optional
+//! Acton wallet that sends, `relayer-testnet-v2`; never the exposed `deployer-v5`), `TONCENTER_TESTNET_API_KEY`, optional
 //! `TONCENTER_API_V2`, `RELAYER_BIND` (default 127.0.0.1:8788). Sends with
 //! `acton script scripts/send_to_pool.tolk --net testnet`, run from the repository root: the
 //! key stays in Acton's wallet store (owner's decision, question 63).
@@ -21,7 +21,6 @@ use common::note::TonAddress;
 use common::ton_address::parse_address;
 use relayer::{ChainView, PoolSetup, Relayer, Sender};
 
-const PROVING_KEY: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/withdraw_pk.bin");
 const MAX_CHECKS: usize = 4;
 
 fn setting(name: &str) -> Option<String> {
@@ -100,10 +99,10 @@ impl Sender for ActonSender {
 
 fn main() -> ExitCode {
     let Some(address) = setting("RELAYER_ADDRESS").and_then(|a| parse_address(&a).ok()).map(|p| p.address) else {
-        eprintln!("error: set RELAYER_ADDRESS to the address of the Acton wallet that sends (deployer-v5)");
+        eprintln!("error: set RELAYER_ADDRESS to the address of the Acton wallet that sends (relayer-testnet-v2)");
         return ExitCode::FAILURE;
     };
-    let key = match prover::load_proving_key(PROVING_KEY) {
+    let key = match prover::load_proving_key(prover::PROVING_KEY) {
         Ok(k) => k,
         Err(e) => {
             eprintln!("error: {e}");

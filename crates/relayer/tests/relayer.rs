@@ -13,7 +13,7 @@ use common::ton_address::{base64_encode, to_raw};
 use common::ton_cell::{nullifier_address, nullifier_code, parse_boc, serialize_boc};
 use relayer::{ChainView, PoolSetup, Relayer, Sender};
 
-const PK: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/withdraw_pk.bin");
+const PK: &[u8] = prover::PROVING_KEY;
 const DENOMINATION: u128 = 1_000_000_000;
 const MIN: u128 = 43_146_672;
 /// This pool's relayer fee at today's prices (the minimum + 15 % rounded up to

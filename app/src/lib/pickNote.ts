@@ -11,7 +11,9 @@ export async function choiceOf(note: string): Promise<{ choice: PoolChoice; pool
         const p = await prover.json<{ raw: string }>('canonicalPool', [choice.denomination]);
         if (p.raw === info.pool) return { choice, pool: p.raw };
     }
-    throw new Error('this note is for a pool this client does not accept');
+    // A pool of an earlier version (INSECURE setup): deposits closed, said plainly (spec §1b).
+    const notice = await prover.call('deprecatedPoolNotice', [info.pool]);
+    throw new Error(notice || 'this note is for a pool this client does not accept');
 }
 
 export async function pickNote(file: File): Promise<{ note: string; choice: PoolChoice; pool: string }> {

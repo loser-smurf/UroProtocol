@@ -62,7 +62,7 @@ pub fn buildTree(commitments: Vec<String>) -> Result<String, JsError> {
 /// The pinned SHA-256 of the proving key.
 #[wasm_bindgen]
 pub fn provingKeySha256() -> String {
-    crate::PROVING_KEY_SHA256.trim().to_owned()
+    crate::proving_key_sha256().to_owned()
 }
 
 /// A proving key, accepted only if its SHA-256 equals the pinned hash.
@@ -235,6 +235,13 @@ fn view_json(v: &NoteView) -> Value {
 pub fn noteInfo(note: &str) -> Result<String, JsError> {
     let env = testnet_note(note)?;
     Ok(json!({ "pool": to_raw(&env.pool), "denomination": env.denomination.to_string() }).to_string())
+}
+
+/// The message for a note whose pool is a deprecated one (spec §1b), or `""` if it is not.
+#[wasm_bindgen]
+pub fn deprecatedPoolNotice(pool: &str) -> Result<String, JsError> {
+    let pool = addr(pool, "pool")?;
+    Ok(poolsync::pool::deprecated_pool(&pool).map(poolsync::pool::deprecated_message).unwrap_or_default())
 }
 
 /// Where a note stands in a checked history (12.5): deposited, pending, spent, anonymity set.

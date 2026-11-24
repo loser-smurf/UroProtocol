@@ -818,3 +818,33 @@ fn relayer_fee_follows_the_pools_minimum() {
         }
     }
 }
+
+#[test]
+fn a_note_for_a_deprecated_pool_is_refused_with_its_reason() {
+    // spec §1b: earlier pools (INSECURE setup) are named as such, before any request is made.
+    let chain = Fake::with(&[Fr::from(1u64)]);
+    let dir = TempDir::new("deprecated");
+    for d in cli::pool::DEPRECATED_POOLS {
+        let pool = common::ton_address::parse_address(d.address).unwrap().address;
+        if cli::pool::deprecated_pool(&pool).is_none() {
+            continue; // v2.1 while its keys are still this build's: canonical, not deprecated
+        }
+        let note = prover::generate_note(d.address, DENOMINATION).unwrap();
+        let path = dir.file("old.note");
+        std::fs::write(&path, note.as_bytes()).unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+        let before = chain.requests.borrow().len();
+        for e in [
+            status(&chain, &path).unwrap_err().0,
+            deposit(&chain, &path).unwrap_err().0,
+            withdraw(&chain, &path, &to_raw(&addr(0xe1)), None).unwrap_err().0,
+        ] {
+            assert!(
+                e.contains("deprecated pool") && e.contains("INSECURE") && e.contains("deposits are closed"),
+                "{e}"
+            );
+        }
+        assert_eq!(chain.requests.borrow().len(), before, "a deprecated pool was asked about");
+    }
+}

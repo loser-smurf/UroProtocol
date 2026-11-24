@@ -18,6 +18,8 @@ ark-serialize.workspace = true
 ark-snark.workspace = true
 ark-std.workspace = true
 common = { path = "../../crates/common" }
+# Only for the owner's production key generation (feature `production-setup`).
+getrandom = { workspace = true, optional = true }
 serde_json.workspace = true
 sha2.workspace = true
 
@@ -25,3 +27,17 @@ sha2.workspace = true
 # Multi-threaded proving for native builds. The WASM prover depends on `withdraw` without it.
 default = ["parallel"]
 parallel = ["ark-groth16/parallel"]
+# The owner's one-time production setup (bin `gen-keys`). Never enabled by the clients.
+production-setup = ["dep:getrandom"]
+# The INSECURE fixed-seed setup, for the test generators only (never a client, spec §1b).
+insecure-test-keys = []
+
+[[bin]]
+name = "withdraw-stats"
+path = "src/bin/withdraw-stats.rs"
+required-features = ["insecure-test-keys"]
+
+[[bin]]
+name = "gen-keys"
+path = "src/bin/gen-keys.rs"
+required-features = ["production-setup"]

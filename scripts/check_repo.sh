@@ -14,6 +14,21 @@ done
 # Testnet scripts deploy or address only the pool, never a harness or the toy verifier.
 if grep -nE 'MerkleHarness|ToyMultiplyVerifier' scripts/*.tolk; then fail "a script touches a test contract"; fi
 
+# Spec §1b: the exposed wallet deployer-v5 is never used by a script (only named in comments).
+if grep -nE '^[^/]*"deployer-v5"' scripts/*.tolk; then fail "a script uses the exposed wallet deployer-v5"; fi
+
+# Spec §1b: one active key set. The web client loads the proving key of keys/ACTIVE.
+active=$(tr -d '[:space:]' < keys/ACTIVE)
+grep -q "keys/$active/withdraw_pk.bin?url" app/src/lib/worker.ts || fail "app/src/lib/worker.ts does not load keys/$active"
+grep -q "keys/$active/keys.sha256" crates/prover/src/lib.rs || fail "crates/prover pins another key set than keys/$active"
+# The INSECURE test keys are loaded only by tests, test generators and the active-set plumbing
+# above; once testnet-v2 is active, nothing outside tests may name them.
+if [ "$active" = testnet-v2 ]; then
+    if git grep -nE 'keys/insecure-test|insecure_setup\(' -- crates app/src web scripts ':!*tests*' ':!scripts/check_repo.sh'; then
+        fail "the INSECURE test keys are referenced outside tests"
+    fi
+fi
+
 # P6: the pool's message union is exactly the six documented messages.
 union=$(grep -E '^type PoolMessage = ' contracts/pool.tolk || true)
 [ "$union" = "type PoolMessage = Init | Deposit | ContinueInsert | Withdraw | SpentOk | AlreadySpent" ] ||

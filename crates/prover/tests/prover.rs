@@ -10,9 +10,9 @@ use common::ext_data::ExtData;
 use common::field::from_be_bytes;
 use common::note::{Network, NoteEnvelope, TonAddress};
 use common::ton_cell::parse_boc;
-use prover::{LoadedKey, PROVING_KEY_SHA256, build_tree, generate_note, load_proving_key, prove, sha256_hex};
+use prover::{LoadedKey, build_tree, generate_note, load_proving_key, prove, proving_key_sha256, sha256_hex};
 
-const PK: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/withdraw_pk.bin");
+const PK: &[u8] = prover::PROVING_KEY;
 const POOL: &str = "0:9859cfe0df39d9df1b1b2ed6fe66e2e01f17ae834c65c307d85159426e5350a1";
 const DENOMINATION: u128 = 1_000_000_000;
 
@@ -33,8 +33,8 @@ fn leaves_with(note: &str, position: usize, total: usize) -> Vec<Fr> {
 
 #[test]
 fn pinned_hash_matches_the_committed_key() {
-    assert_eq!(sha256_hex(PK), PROVING_KEY_SHA256.trim());
-    assert_eq!(PROVING_KEY_SHA256.trim().len(), 64);
+    assert_eq!(sha256_hex(PK), proving_key_sha256());
+    assert_eq!(proving_key_sha256().len(), 64);
 }
 
 #[test]
@@ -70,7 +70,8 @@ fn proof_verifies_independently_and_is_bound() {
     let nullifier_hash = from_be_bytes(&p.bytes::<32>().unwrap()).unwrap();
     assert_eq!((root, nullifier_hash), (out.root, out.nullifier_hash));
     let env = NoteEnvelope::parse(&note).unwrap();
-    let (_, vk) = withdraw::insecure_setup(20).unwrap();
+    let vk =
+        withdraw::keys::vk_from_json(&std::fs::read_to_string(key_dir().join("withdraw_vk.json")).unwrap()).unwrap();
     let inputs = |rcp: &str, rel: &str, fee: u128| {
         let a = |s: &str| prover::address(s).unwrap();
         let ext = ExtData::new(Network::Testnet, env.pool, a(rcp), a(rel), fee).unwrap();
@@ -126,4 +127,41 @@ fn generate_note_is_testnet_only_and_canonical() {
     assert_eq!(env.pool, TonAddress { workchain: 0, hash: prover::address(POOL).unwrap().hash });
     assert!(generate_note("-1:00", DENOMINATION).is_err());
     assert!(generate_note(&format!("-1:{}", "ab".repeat(32)), DENOMINATION).is_err()); // masterchain pool
+}
+
+fn key_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../keys").join(prover::KEY_SET)
+}
+
+#[test]
+fn the_clients_use_the_active_key_set() {
+    // The set the pool code's verifier is generated from (keys/ACTIVE, scripts/gen_withdraw.sh)
+    // is the one the clients pin and load.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let active = std::fs::read_to_string(root.join("keys/ACTIVE")).unwrap();
+    assert_eq!(active.trim(), prover::KEY_SET);
+    assert_eq!(std::fs::read_to_string(key_dir().join("keys.sha256")).unwrap(), prover::KEYS_SHA256);
+    // The pool code was built from this set's verification key.
+    let built = std::fs::read_to_string(root.join("circuits/withdraw/artifacts/pool_code.keys")).unwrap();
+    let vk_sha = withdraw::keys::sum_of(prover::KEYS_SHA256, "withdraw_vk.json").unwrap();
+    assert_eq!(built.trim(), format!("{} {vk_sha}", prover::KEY_SET));
+    // The whole set is consistent: hashes, and the verification key is the proving key's.
+    withdraw::keys::read_key_set(&key_dir()).unwrap();
+}
+
+#[test]
+fn production_keys_once_generated_are_the_ones_in_use() {
+    // Deploying with the INSECURE set must be impossible once the owner's set exists: from then
+    // on the clients, the pool code and the deploy script all use keys/testnet-v2.
+    let prod = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../keys/testnet-v2/keys.sha256");
+    if prod.exists() {
+        assert_eq!(prover::KEY_SET, "testnet-v2", "keys/testnet-v2 exists: switch the clients and the pool code to it");
+    }
+    // With the production keys active, every earlier pool (all INSECURE) is deprecated.
+    if prover::KEY_SET == "testnet-v2" {
+        for d in poolsync::pool::DEPRECATED_POOLS {
+            let a = prover::address(d.address).unwrap();
+            assert!(poolsync::pool::deprecated_pool(&a).is_some(), "{} is still canonical", d.address);
+        }
+    }
 }

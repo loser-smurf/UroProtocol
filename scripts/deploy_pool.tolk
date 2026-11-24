@@ -1,8 +1,9 @@
-// Deploys one testnet pool v2.1 (steps 9.7, spec §30). TESTNET ONLY: the verifier uses the INSECURE fixed-seed
-// setup, so anyone who has run the test generator can forge proofs. Never send real value.
+// Deploys one testnet pool (steps 9.7, spec §30, §1b). TESTNET ONLY: the verifier comes from the
+// owner's solo setup (keys/testnet-v2), not an MPC ceremony. Use scripts/deploy_testnet_v2.sh, which
+// checks the key set and the pool code first.
 //
 //   acton script scripts/deploy_pool.tolk <denomination>                # emulation, nothing sent
-//   acton script scripts/deploy_pool.tolk --net testnet <denomination>  # deploy from "deployer-v5"
+//   acton script scripts/deploy_pool.tolk --net testnet <denomination>  # deploy from "deployer-testnet-v2"
 //
 // <denomination> in nanoton: 1000000000, 10000000000, 50000000000, 100000000000 or 1000000000000.
 //
@@ -34,6 +35,7 @@ fun main(denomination: coins) {
 
     val deployer = scripts.wallet(DEPLOYER);
     println("deployer: {}", deployer.address);
+    requireFreshWallet(deployer.address);
     val res = net.send(
         deployer.address,
         createMessage({

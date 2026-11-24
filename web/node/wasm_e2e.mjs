@@ -12,7 +12,9 @@ const prover = require('../../crates/prover/pkg-node/prover.js');
 
 const ART = 'circuits/withdraw/artifacts';
 const e2e = JSON.parse(readFileSync(`${ART}/e2e.json`, 'utf8'));
-const keyBytes = new Uint8Array(readFileSync(`${ART}/withdraw_pk.bin`));
+// The active withdraw key set (keys/ACTIVE).
+const keySet = readFileSync('keys/ACTIVE', 'utf8').trim();
+const keyBytes = new Uint8Array(readFileSync(`keys/${keySet}/withdraw_pk.bin`));
 
 // Fresh recipient and relayer, used nowhere else in the tests.
 const recipient = '0:' + 'e3'.repeat(32);

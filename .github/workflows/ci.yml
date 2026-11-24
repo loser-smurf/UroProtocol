@@ -79,9 +79,25 @@ jobs:
             - name: Toolchain from rust-toolchain.toml
               run: rustup show active-toolchain || rustup toolchain install
             - run: npm ci
+            # Production keys (keys/testnet-v2) are never generated here: they come from the owner's
+            # one-time gen-keys run (spec §1b). Everything that follows from them is rebuilt and
+            # must equal what is committed; the INSECURE test set is rebuilt from its seed.
+            - name: Committed key sets match their hashes
+              run: |
+                  for d in keys/*/; do
+                      [ -f "$d/keys.sha256" ] || continue
+                      (cd "$d" && sha256sum -c keys.sha256)
+                  done
+            - name: The production key generator refuses to run in CI
+              run: |
+                  if cargo run -q --release -p withdraw --features production-setup --bin gen-keys -- --production-testnet; then
+                      echo "gen-keys ran in CI" >&2
+                      exit 1
+                  fi
             - name: Regenerate everything
               run: |
                   npm run gen:nullifier-code
+                  npm run gen:insecure-keys
                   npm run gen:withdraw
                   npm run gen:toy
             - name: Nothing changed

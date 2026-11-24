@@ -163,6 +163,7 @@
       "tree": "fake_note(0), fake_note(1), fake_note(0)"
     }
   ],
+  "keys": "insecure-test",
   "pool": "0:2062fde3279bb67299ec1bca4952d7ec44471e538143627e275af3f4340aa6bf",
   "pool_code_hash": "0x49cb6b2df560571e54f4ca83add22c43a0c75131cc11bbcbb891424d1ed9f4b3",
   "pool_params": {
@@ -171,5 +172,5 @@
     "history_size": 30,
     "levels_per_step": 4
   },
-  "warning": "INSECURE fixed-seed setup and FAKE notes. Test data only."
+  "warning": "FAKE notes and seeded proof blinding. Test data only."
 }

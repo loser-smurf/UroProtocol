@@ -31,14 +31,19 @@ use ark_groth16::{Groth16, Proof, ProvingKey, VerifyingKey};
 use ark_r1cs_std::{alloc::AllocVar, boolean::Boolean, eq::EqGadget, fields::fp::FpVar};
 use ark_relations::gr1cs::{ConstraintSynthesizer, ConstraintSystemRef, SynthesisError};
 use ark_snark::SNARK;
-use ark_std::rand::{CryptoRng, RngCore, SeedableRng, rngs::StdRng};
+use ark_std::rand::{CryptoRng, RngCore};
+#[cfg(any(test, feature = "insecure-test-keys"))]
+use ark_std::rand::{SeedableRng, rngs::StdRng};
 use common::merkle::{MAX_DEPTH, MerklePath};
 use common::poseidon::{self, Domain};
 
 /// Number of public inputs.
 pub const NUM_PUBLIC_INPUTS: usize = 3;
 
-/// Seed of the INSECURE test setup. Public on purpose; never use these keys for funds.
+/// Seed of the INSECURE test setup. Public on purpose; never use these keys for funds. Only in
+/// this crate's tests and with the feature `insecure-test-keys` (test generators), never in a
+/// client (spec §1b).
+#[cfg(any(test, feature = "insecure-test-keys"))]
 pub const INSECURE_SETUP_SEED: u64 = 0x5717_d4a7;
 
 /// Poseidon `H_d(a, b) = Poseidon([d, a, b])[1]` inside the circuit.
@@ -156,6 +161,7 @@ impl ConstraintSynthesizer<Fr> for WithdrawCircuit {
 }
 
 /// INSECURE deterministic setup for tests. Never use the result for funds.
+#[cfg(any(test, feature = "insecure-test-keys"))]
 pub fn insecure_setup(depth: usize) -> Result<(ProvingKey<Bls12_381>, VerifyingKey<Bls12_381>), SynthesisError> {
     let mut rng = StdRng::seed_from_u64(INSECURE_SETUP_SEED);
     Groth16::<Bls12_381>::circuit_specific_setup(WithdrawCircuit::blank(depth), &mut rng)
@@ -182,6 +188,8 @@ pub fn verify(
     let pvk = Groth16::<Bls12_381>::process_vk(vk)?;
     Groth16::<Bls12_381>::verify_with_processed_vk(&pvk, &public.to_vec(), proof)
 }
+
+pub mod keys;
 
 #[cfg(test)]
 mod tests;
