@@ -164,6 +164,8 @@ test('the browser keeps the note only encrypted, restores it after a reload and 
 }) => {
     // FE4, FE14-FE17 (owner's decision 2026-11-24): an encrypted copy besides the file.
     await setup(page);
+    // Developer mode: "Delete all notes" lives there.
+    await page.addInitScript(() => localStorage.setItem('uroprotocol-dev', '1'));
     await page.goto('/');
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-note').click()]);
     const note = (await readFile((await download.path())!, 'utf8')).trim();
@@ -186,6 +188,8 @@ test('the browser keeps the note only encrypted, restores it after a reload and 
     // A reload restores it; it is marked as not sent.
     await page.reload();
     await page.getByTestId('tab-withdraw').click();
+    // Not sent: folded away under "Unfinished deposits".
+    await page.getByTestId('unfinished-toggle').click();
     await expect(page.getByTestId('note-badge-0')).toHaveText('Not sent');
     await expect(page.getByTestId('session-note-1')).toHaveCount(0);
 
@@ -202,6 +206,7 @@ test('the browser keeps the note only encrypted, restores it after a reload and 
     });
     await page.reload();
     await page.getByTestId('tab-withdraw').click();
+    await page.getByTestId('unfinished-toggle').click();
     await expect(page.getByTestId('session-note-0')).toBeVisible();
     await expect(page.getByTestId('session-note-1')).toHaveCount(0);
     await expect(page.getByTestId('unreadable-notes')).toContainText('1 stored note');
@@ -232,6 +237,8 @@ test('the browser keeps the note only encrypted, restores it after a reload and 
     await expect(page.getByTestId('note-saved')).toContainText('Also kept in this browser');
     await page.getByTestId('tab-withdraw').click();
     await page.getByTestId('forget-all').click();
+    await expect(page.getByTestId('confirm-delete-all')).toBeDisabled();
+    await page.getByTestId('delete-word').fill('delete');
     await page.getByTestId('confirm-delete-all').click();
     await expect(page.getByTestId('session-note-0')).toHaveCount(0);
     await expect.poll(async () => (await vaultDump(page)).records.length).toBe(0);
@@ -243,13 +250,15 @@ test('a note can be deleted while the pool is still syncing, and it does not com
     // The bug: the delete button was disabled for the whole sync that opens Withdraw.
     await setup(page);
     await page.goto('/');
-    await page.getByTestId('confirm-saved').check();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-note').click()]);
     await expect(page.getByTestId('note-saved')).toBeVisible();
     // From now on toncenter never answers: Withdraw stays busy with its sync.
     await page.route('https://testnet.toncenter.com/**', () => {});
     await page.getByTestId('tab-withdraw').click();
-    await page.getByTestId('session-note-0').click(); // opens it: a sync starts and hangs
+    await page.getByTestId('withdraw-file').setInputFiles((await download.path())!); // a sync starts and hangs
     await expect(page.getByTestId('withdraw-sync')).toBeVisible();
+    // Not sent: under "Unfinished deposits".
+    await page.getByTestId('unfinished-toggle').click();
     await page.getByTestId('forget-note-0').click();
     await page.getByTestId('confirm-delete-0').click();
     await expect(page.getByTestId('session-note-0')).toHaveCount(0);
@@ -591,7 +600,7 @@ test('an unavailable archive falls back immediately and a stalled response can b
     await page.getByTestId('tab-withdraw').click();
     await page.getByTestId('withdraw-file').setInputFiles(await download.path());
     await expect(page.getByTestId('withdraw-sync')).toContainText('Checking pool history');
-    await expect(page.getByTestId('withdraw-error')).toContainText('getTransactions timed out');
+    await expect(page.getByTestId('withdraw-error')).toHaveText('The network did not answer in time. Try again.');
     await expect(page.getByTestId('recipient')).toHaveCount(0);
 
     stall = false;
