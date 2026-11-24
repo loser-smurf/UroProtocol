@@ -5,16 +5,16 @@
 use std::time::Duration;
 
 use common::note::TonAddress;
-use common::ton_address::{base64_encode, parse_address};
+use common::ton_address::{base64_encode, parse_address, to_raw};
 use serde_json::Value;
 
 use crate::CliError;
 use crate::chain::check_service_url;
 
-/// What a relayer publishes at `GET /v1/info`.
+/// A relayer's terms for one pool, from `GET /v1/info` (which lists every pool it serves).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RelayerTerms {
-    /// The pool it relays to.
+    /// The pool these terms are for.
     pub pool: TonAddress,
     /// Its wallet: bound into the proof as `relayer`, paid `fee`.
     pub relayer: TonAddress,
@@ -31,27 +31,41 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-/// Parses `GET /v1/info` strictly.
-pub fn parse_terms(text: &str) -> Result<RelayerTerms, CliError> {
+/// Parses `GET /v1/info` strictly and returns the terms for `pool`: every listed entry must be
+/// well-formed and listed once, and `pool` must be among them.
+pub fn parse_terms(text: &str, pool: &TonAddress) -> Result<RelayerTerms, CliError> {
     let bad = |what: &str| CliError::new(format!("relayer info: {what}"));
     let v: Value = serde_json::from_str(text).map_err(|_| bad("not JSON"))?;
     if v["network"] != "testnet" {
         return Err(bad("not a testnet relayer"));
     }
-    let addr = |k: &str| -> Result<TonAddress, CliError> {
+    let addr = |v: &Value, k: &str| -> Result<TonAddress, CliError> {
         let s = v[k].as_str().ok_or_else(|| bad(&format!("no {k}")))?;
         parse_address(s).map(|p| p.address).map_err(|_| bad(&format!("bad {k}")))
     };
-    let fee_s = v["fee"].as_str().ok_or_else(|| bad("no fee"))?;
-    if fee_s.is_empty() || !fee_s.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(bad("bad fee"));
+    let relayer = addr(&v, "relayer")?;
+    let entries = v["pools"].as_array().ok_or_else(|| bad("no pools"))?;
+    let mut seen = std::collections::HashSet::new();
+    let mut mine = None;
+    for e in entries {
+        let p = addr(e, "pool")?;
+        let fee_s = e["fee"].as_str().ok_or_else(|| bad("no fee"))?;
+        if fee_s.is_empty() || fee_s.len() > 39 || !fee_s.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(bad("bad fee"));
+        }
+        let fee: u128 = fee_s.parse().map_err(|_| bad("bad fee"))?;
+        if !seen.insert((p.workchain, p.hash)) {
+            return Err(bad("a pool is listed twice"));
+        }
+        if p == *pool {
+            mine = Some(RelayerTerms { pool: p, relayer, fee });
+        }
     }
-    let fee: u128 = fee_s.parse().map_err(|_| bad("bad fee"))?;
-    Ok(RelayerTerms { pool: addr("pool")?, relayer: addr("relayer")?, fee })
+    mine.ok_or_else(|| CliError::new("this relayer does not serve this pool"))
 }
 
-/// The relayer's terms.
-pub fn terms(url: &str) -> Result<RelayerTerms, CliError> {
+/// The relayer's terms for `pool`.
+pub fn terms(url: &str, pool: &TonAddress) -> Result<RelayerTerms, CliError> {
     let url = check_service_url(url, "--relayer")?;
     let mut r =
         agent().get(format!("{url}/v1/info")).call().map_err(|e| CliError::new(format!("relayer unreachable: {e}")))?;
@@ -64,7 +78,7 @@ pub fn terms(url: &str) -> Result<RelayerTerms, CliError> {
         .limit(64 * 1024)
         .read_to_string()
         .map_err(|_| CliError::new("relayer info unreadable"))?;
-    parse_terms(&text)
+    parse_terms(&text, pool)
 }
 
 /// Terms usable for `pool` of `denomination`: that pool, and exactly its relayer fee at the
@@ -89,10 +103,10 @@ pub fn accept_terms(
     Ok(())
 }
 
-/// Submits a finished `Withdraw` body. `Ok` once the relayer accepted and sent it.
-pub fn submit(url: &str, body_boc: &[u8]) -> Result<(), CliError> {
+/// Submits a finished `Withdraw` body for `pool`. `Ok` once the relayer accepted and sent it.
+pub fn submit(url: &str, pool: &TonAddress, body_boc: &[u8]) -> Result<(), CliError> {
     let url = check_service_url(url, "--relayer")?;
-    let payload = serde_json::json!({ "body": base64_encode(body_boc, false) }).to_string();
+    let payload = serde_json::json!({ "pool": to_raw(pool), "body": base64_encode(body_boc, false) }).to_string();
     let mut r = agent()
         .post(format!("{url}/v1/withdraw"))
         .header("Content-Type", "application/json")

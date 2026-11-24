@@ -1,4 +1,6 @@
-//! `tonpool-relayer` — TESTNET ONLY. Relays withdrawals to the canonical testnet pool.
+//! `tonpool-relayer` — TESTNET ONLY. Relays withdrawals to every canonical testnet pool from
+//! one wallet, through one send queue (spec §28: several processes on one wallet would clash
+//! on its seqno).
 //!
 //! Environment (or the same lines in ./.env): `RELAYER_ADDRESS` (required: the address of the
 //! Acton wallet that sends, `deployer-v5`), `TONCENTER_TESTNET_API_KEY`, optional
@@ -13,11 +15,11 @@ use std::sync::Arc;
 
 use ark_bls12_381::Fr;
 use cli::chain::{Chain, Toncenter};
-use cli::pool::{DENOMINATIONS, canonical_address, parse_denomination};
+use cli::pool::{DENOMINATIONS, canonical_address};
 use common::field::to_be_bytes;
 use common::note::TonAddress;
 use common::ton_address::parse_address;
-use relayer::{ChainView, Relayer, Sender};
+use relayer::{ChainView, PoolSetup, Relayer, Sender};
 
 const PROVING_KEY: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/withdraw_pk.bin");
 const MAX_CHECKS: usize = 4;
@@ -33,7 +35,8 @@ fn setting(name: &str) -> Option<String> {
 }
 
 struct Live {
-    chain: Toncenter,
+    /// Shared by every pool, so the API key's rate limit is shared too.
+    chain: Arc<Toncenter>,
     pool: TonAddress,
 }
 
@@ -70,12 +73,10 @@ fn sent_by_script(success: bool, stdout: &str) -> Result<(), String> {
 
 /// Sends through Acton from the repository root (the script accepts only a canonical pool and
 /// at most its denomination plus 0.5 TON).
-struct ActonSender {
-    denomination: u128,
-}
+struct ActonSender;
 
 impl Sender for ActonSender {
-    fn send(&self, amount: u128, body_boc: &[u8]) -> Result<(), String> {
+    fn send(&self, denomination: u128, amount: u128, body_boc: &[u8]) -> Result<(), String> {
         let hex: String = body_boc.iter().map(|b| format!("{b:02x}")).collect();
         let home = std::env::var("HOME").unwrap_or_default();
         let path = format!("{home}/.acton/bin:{}", std::env::var("PATH").unwrap_or_default());
@@ -85,7 +86,7 @@ impl Sender for ActonSender {
                 "scripts/send_to_pool.tolk",
                 "--net",
                 "testnet",
-                &self.denomination.to_string(),
+                &denomination.to_string(),
                 &amount.to_string(),
                 &hex,
             ])
@@ -109,25 +110,20 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // One relayer process per pool (spec §30); default the 1 TON pool.
-    let Some(denomination) = parse_denomination(&setting("TONPOOL_DENOMINATION").unwrap_or("1000000000".into())) else {
-        eprintln!("error: TONPOOL_DENOMINATION must be one of {DENOMINATIONS:?} (nanoton)");
-        return ExitCode::FAILURE;
-    };
-    let pool = canonical_address(denomination);
-    let chain = Toncenter::new(
+    let chain = Arc::new(Toncenter::new(
         setting("TONCENTER_API_V2").unwrap_or_else(|| "https://testnet.toncenter.com/api/v2".into()),
         setting("TONCENTER_TESTNET_API_KEY"),
-    );
-    let relayer = Arc::new(Relayer::new(
-        pool,
-        address,
-        denomination,
-        key,
-        Box::new(Live { chain, pool }),
-        Box::new(ActonSender { denomination }),
-        MAX_CHECKS,
     ));
+    // Every canonical pool (a pool not deployed yet is listed in /v1/info once its getters
+    // answer; until then its withdrawals are refused as "chain unavailable").
+    let pools = DENOMINATIONS
+        .iter()
+        .map(|&denomination| {
+            let pool = canonical_address(denomination);
+            PoolSetup { pool, denomination, chain: Box::new(Live { chain: chain.clone(), pool }) }
+        })
+        .collect();
+    let relayer = Arc::new(Relayer::new(address, key, pools, Box::new(ActonSender), MAX_CHECKS));
     let bind = setting("RELAYER_BIND").unwrap_or_else(|| "127.0.0.1:8788".into());
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_io().build() {
         Ok(r) => r,

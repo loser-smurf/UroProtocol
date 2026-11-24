@@ -254,7 +254,7 @@ pub fn withdraw(
     // Through a relayer: its terms first, checked against this pool (RL2, RL10).
     let terms = match relayer {
         Some(url) => {
-            let t = crate::relayer_client::terms(url)?;
+            let t = crate::relayer_client::terms(url, &info.address)?;
             crate::relayer_client::accept_terms(&t, &info.address, info.denomination, min)?;
             Some((url, t))
         }
@@ -298,7 +298,7 @@ pub fn withdraw(
         out.push_str(&format!("  - {w}\n"));
     }
     if let Some((url, t)) = terms {
-        crate::relayer_client::submit(url, &boc)?;
+        crate::relayer_client::submit(url, &t.pool, &boc)?;
         out.push_str(&format!(
             "\nProof made locally and checked, and handed to the relayer, which sent it.\n\
              Recipient {} ({}) gets {} TON; the relayer {} gets its fee of {} TON.\n\

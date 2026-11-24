@@ -752,21 +752,36 @@ fn indexer_url_must_not_leak_on_the_network() {
 #[test]
 fn relayer_terms_are_parsed_strictly() {
     use cli::relayer_client::parse_terms;
+    let other = cli::pool::canonical_address(10_000_000_000);
     let good = format!(
-        r#"{{"network":"testnet","pool":"{}","relayer":"{}","fee":"50000000"}}"#,
+        r#"{{"network":"testnet","relayer":"{}","pools":[{{"pool":"{}","fee":"50000000"}},{{"pool":"{}","fee":"60000000"}}]}}"#,
+        to_raw(&addr(0xee)),
         to_raw(&pool()),
-        to_raw(&addr(0xee))
+        to_raw(&other),
     );
-    let t = parse_terms(&good).unwrap();
+    let t = parse_terms(&good, &pool()).unwrap();
     assert_eq!((t.pool, t.relayer, t.fee), (pool(), addr(0xee), 50_000_000));
+    assert_eq!(parse_terms(&good, &other).unwrap().fee, 60_000_000);
+    // A pool the relayer does not list.
+    assert!(parse_terms(&good, &addr(0x01)).unwrap_err().0.contains("does not serve this pool"));
+    let twice = good.replace(&to_raw(&other), &to_raw(&pool()));
     for bad in [
         good.replace("testnet", "mainnet"),
         good.replace("50000000", "-1"),
-        good.replace("50000000", "5e7"),
+        good.replace("60000000", "5e7"), // a bad entry of another pool rejects all of it
         good.replace(&to_raw(&addr(0xee)), "nope"),
+        good.replace(&to_raw(&other), "nope"),
+        good.replace("\"pools\"", "\"pool\""),
+        twice,
+        format!(
+            r#"{{"network":"testnet","relayer":"{}","pools":[{{"pool":"{}","fee":"{}"}}]}}"#,
+            to_raw(&addr(0xee)),
+            to_raw(&pool()),
+            "9".repeat(40)
+        ),
         "[]".to_string(),
     ] {
-        assert!(parse_terms(&bad).is_err(), "{bad}");
+        assert!(parse_terms(&bad, &pool()).is_err(), "{bad}");
     }
 }
 

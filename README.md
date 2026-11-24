@@ -64,8 +64,8 @@ npm run gen:nullifier-code  # nullifier code BOC and address vectors
 npm run gen:toy             # toy verifier and wrapper (INSECURE setup)
 
 cargo run -p cli --bin tonpool -- <note new | deposit | sync | status | withdraw>
-TONPOOL_DENOMINATION=<nanoton> cargo run -p indexer --bin tonpool-indexer   # one pool, 127.0.0.1:8787
-RELAYER_ADDRESS=<wallet> TONPOOL_DENOMINATION=<nanoton> cargo run -p relayer --bin tonpool-relayer   # one pool, 127.0.0.1:8788
+cargo run -p indexer --bin tonpool-indexer                          # every pool, 127.0.0.1:8787
+RELAYER_ADDRESS=<wallet> cargo run -p relayer --bin tonpool-relayer   # every pool, one wallet, 127.0.0.1:8788
 
 npm run build:app && npm run serve:app   # web client on 127.0.0.1:4173 (app/dist only)
 npm run test:app                         # Playwright, mocked chain

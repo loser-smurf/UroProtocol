@@ -395,7 +395,7 @@
             proof = await prove();
             progress = null;
             signing = true;
-            if (viaRelayer && relayerTerms) await submit(relayerTerms.url, proof.body);
+            if (viaRelayer && relayerTerms) await submit(relayerTerms.url, synced.pool, proof.body);
             else await send(synced.poolFriendly, minValue, proof.body);
             follow();
         } catch (err) {

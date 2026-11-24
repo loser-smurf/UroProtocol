@@ -11,7 +11,7 @@ use common::messages::{ProofBytes, parse_withdraw, withdraw_body};
 use common::note::{NoteEnvelope, TonAddress};
 use common::ton_address::{base64_encode, to_raw};
 use common::ton_cell::{nullifier_address, nullifier_code, parse_boc, serialize_boc};
-use relayer::{ChainView, Relayer, Sender};
+use relayer::{ChainView, PoolSetup, Relayer, Sender};
 
 const PK: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/withdraw_pk.bin");
 const DENOMINATION: u128 = 1_000_000_000;
@@ -29,6 +29,14 @@ fn addr(b: u8) -> TonAddress {
 fn relayer_addr() -> TonAddress {
     addr(0xee)
 }
+/// The pool as a request names it.
+fn p() -> String {
+    to_raw(&pool())
+}
+/// The 1 TON pool served with this chain view.
+fn one_pool(chain: &Shared) -> Vec<PoolSetup> {
+    vec![PoolSetup { pool: pool(), denomination: DENOMINATION, chain: Box::new(chain.clone()) }]
+}
 
 #[derive(Default)]
 struct World {
@@ -38,6 +46,8 @@ struct World {
     /// `getWithdrawMinValue`; 0 means today's [`MIN`].
     min: u128,
     sent: Vec<(u128, Vec<u8>)>,
+    /// The denomination each send named (the script sends to that canonical pool).
+    sent_to: Vec<u128>,
 }
 
 #[derive(Clone, Default)]
@@ -64,8 +74,10 @@ impl ChainView for Shared {
 }
 
 impl Sender for Shared {
-    fn send(&self, amount: u128, body: &[u8]) -> Result<(), String> {
-        self.0.lock().unwrap().sent.push((amount, body.to_vec()));
+    fn send(&self, denomination: u128, amount: u128, body: &[u8]) -> Result<(), String> {
+        let mut w = self.0.lock().unwrap();
+        w.sent_to.push(denomination);
+        w.sent.push((amount, body.to_vec()));
         Ok(())
     }
 }
@@ -84,15 +96,7 @@ fn case(max_checks: usize) -> Case {
     let world = Shared::default();
     world.0.lock().unwrap().roots.push(prover::build_tree(&leaves).unwrap().root());
     let key = prover::load_proving_key(PK).unwrap();
-    let relayer = Relayer::new(
-        pool(),
-        relayer_addr(),
-        DENOMINATION,
-        key,
-        Box::new(world.clone()),
-        Box::new(world.clone()),
-        max_checks,
-    );
+    let relayer = Relayer::new(relayer_addr(), key, one_pool(&world), Box::new(world.clone()), max_checks);
     Case { world, relayer, note, leaves }
 }
 
@@ -120,7 +124,7 @@ fn nothing_sent(c: &Case) {
 fn a_valid_withdrawal_is_sent_once() {
     let c = case(4);
     let body = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
-    c.relayer.relay(&b64(&body)).unwrap();
+    c.relayer.relay(&p(), &b64(&body)).unwrap();
     {
         let w = c.world.0.lock().unwrap();
         assert_eq!(w.sent.len(), 1);
@@ -129,14 +133,14 @@ fn a_valid_withdrawal_is_sent_once() {
     }
     // The same body again, and a fresh (re-randomized) proof of the same note: refused while
     // the first is in flight (RL4).
-    assert_eq!(c.relayer.relay(&b64(&body)).unwrap_err().status, 409);
+    assert_eq!(c.relayer.relay(&p(), &b64(&body)).unwrap_err().status, 409);
     let other = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
     assert_ne!(other, body);
-    assert_eq!(c.relayer.relay(&b64(&other)).unwrap_err().status, 409);
+    assert_eq!(c.relayer.relay(&p(), &b64(&other)).unwrap_err().status, 409);
     assert_eq!(c.world.0.lock().unwrap().sent.len(), 1);
     // RL10: one published fee.
     let info: serde_json::Value = serde_json::from_str(&c.relayer.info().unwrap()).unwrap();
-    assert_eq!(info["fee"], "50000000");
+    assert_eq!(info["pools"][0]["fee"], "50000000");
     assert_eq!(info["relayer"], to_raw(&relayer_addr()));
 }
 
@@ -145,17 +149,17 @@ fn substituted_recipient_fee_or_relayer_is_never_sent() {
     let c = case(4);
     let body = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
     // RL1: another recipient with the same proof.
-    let e = c.relayer.relay(&b64(&edited(&body, addr(0xb2), relayer_addr(), FEE))).unwrap_err();
+    let e = c.relayer.relay(&p(), &b64(&edited(&body, addr(0xb2), relayer_addr(), FEE))).unwrap_err();
     assert!(e.reason.contains("does not verify"), "{e:?}");
     // RL1: a proof made for fee 0.04 TON, presented with this relayer's fee.
     let cheap = proof_body(&c, addr(0xa1), relayer_addr(), 40_000_000);
-    let e = c.relayer.relay(&b64(&edited(&cheap, addr(0xa1), relayer_addr(), FEE))).unwrap_err();
+    let e = c.relayer.relay(&p(), &b64(&edited(&cheap, addr(0xa1), relayer_addr(), FEE))).unwrap_err();
     assert!(e.reason.contains("does not verify"), "{e:?}");
     // RL2: an honest proof with another fee, or for another relayer.
-    assert!(c.relayer.relay(&b64(&cheap)).unwrap_err().reason.contains("fee"));
+    assert!(c.relayer.relay(&p(), &b64(&cheap)).unwrap_err().reason.contains("fee"));
     let elsewhere = proof_body(&c, addr(0xa1), addr(0xcc), FEE);
-    assert!(c.relayer.relay(&b64(&elsewhere)).unwrap_err().reason.contains("not for this relayer"));
-    let e = c.relayer.relay(&b64(&edited(&elsewhere, addr(0xa1), relayer_addr(), FEE))).unwrap_err();
+    assert!(c.relayer.relay(&p(), &b64(&elsewhere)).unwrap_err().reason.contains("not for this relayer"));
+    let e = c.relayer.relay(&p(), &b64(&edited(&elsewhere, addr(0xa1), relayer_addr(), FEE))).unwrap_err();
     assert!(e.reason.contains("does not verify"), "{e:?}");
     nothing_sent(&c);
 }
@@ -168,14 +172,14 @@ fn spent_nullifier_or_unknown_root_is_never_sent() {
     let nullifier = nullifier_address(&nullifier_code(), &pool(), &to_be_bytes(&h));
     // RL3: spent (its nullifier account exists).
     c.world.0.lock().unwrap().nullifiers.push(nullifier);
-    assert_eq!(c.relayer.relay(&b64(&body)).unwrap_err().status, 409);
+    assert_eq!(c.relayer.relay(&p(), &b64(&body)).unwrap_err().status, 409);
     c.world.0.lock().unwrap().nullifiers.clear();
     // RL3: the root is not (or no longer) in the pool's history.
     c.world.0.lock().unwrap().roots.clear();
-    assert_eq!(c.relayer.relay(&b64(&body)).unwrap_err().status, 409);
+    assert_eq!(c.relayer.relay(&p(), &b64(&body)).unwrap_err().status, 409);
     // The chain cannot be asked: fail closed.
     c.world.0.lock().unwrap().down = true;
-    assert_eq!(c.relayer.relay(&b64(&body)).unwrap_err().status, 503);
+    assert_eq!(c.relayer.relay(&p(), &b64(&body)).unwrap_err().status, 503);
     nothing_sent(&c);
 }
 
@@ -183,7 +187,7 @@ fn spent_nullifier_or_unknown_root_is_never_sent() {
 fn malformed_requests_are_refused() {
     let c = case(4);
     for bad in ["not base64!", "AAAA", &b64(&serialize_boc(&common::messages::deposit_body(&Fr::from(1u64))))] {
-        assert_eq!(c.relayer.relay(bad).unwrap_err().status, 400, "{bad}");
+        assert_eq!(c.relayer.relay(&p(), bad).unwrap_err().status, 400, "{bad}");
     }
     // Well-formed body, but the points are not curve points.
     let junk = serialize_boc(&withdraw_body(
@@ -194,7 +198,7 @@ fn malformed_requests_are_refused() {
         &relayer_addr(),
         FEE,
     ));
-    assert_eq!(c.relayer.relay(&b64(&junk)).unwrap_err().status, 400);
+    assert_eq!(c.relayer.relay(&p(), &b64(&junk)).unwrap_err().status, 400);
     nothing_sent(&c);
 }
 
@@ -232,9 +236,9 @@ fn http_surface() {
         (r.status().as_u16(), r.body_mut().read_to_string().unwrap_or_default())
     };
     assert_eq!(post("not json".into()).0, 400);
-    assert_eq!(post(format!("{{\"body\":\"{}\"}}", "A".repeat(5000))).0, 413);
-    assert_eq!(post(format!("{{\"body\":\"{}\"}}", b64(&body))).0, 202);
-    let (status, text) = post(format!("{{\"body\":\"{}\"}}", b64(&body)));
+    assert_eq!(post(format!("{{\"pool\":\"{}\",\"body\":\"{}\"}}", p(), "A".repeat(5000))).0, 413);
+    assert_eq!(post(format!("{{\"pool\":\"{}\",\"body\":\"{}\"}}", p(), b64(&body))).0, 202);
+    let (status, text) = post(format!("{{\"pool\":\"{}\",\"body\":\"{}\"}}", p(), b64(&body)));
     assert_eq!(status, 409);
     assert!(!text.contains(&b64(&body)[..40]), "the answer echoes the request");
     assert_eq!(a.get(format!("{url}/v1/withdraw")).call().unwrap().status().as_u16(), 405);
@@ -249,7 +253,10 @@ fn http_surface() {
     // No free check slot: 503 before anything is parsed (RL5).
     let busy = case(0);
     let url = start(busy.relayer);
-    let mut r = a.post(format!("{url}/v1/withdraw")).send(format!("{{\"body\":\"{}\"}}", b64(&body))).unwrap();
+    let mut r = a
+        .post(format!("{url}/v1/withdraw"))
+        .send(format!("{{\"pool\":\"{}\",\"body\":\"{}\"}}", p(), b64(&body)))
+        .unwrap();
     assert_eq!(r.status().as_u16(), 503);
     let _ = r.body_mut().read_to_string();
 }
@@ -260,10 +267,10 @@ fn the_cli_client_talks_to_the_relayer() {
     let body = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
     let world = c.world.clone();
     let url = start(c.relayer);
-    let t = cli::relayer_client::terms(&url).unwrap();
+    let t = cli::relayer_client::terms(&url, &pool()).unwrap();
     assert_eq!((t.pool, t.relayer, t.fee), (pool(), relayer_addr(), FEE));
-    cli::relayer_client::submit(&url, &body).unwrap();
-    let e = cli::relayer_client::submit(&url, &body).unwrap_err();
+    cli::relayer_client::submit(&url, &pool(), &body).unwrap();
+    let e = cli::relayer_client::submit(&url, &pool(), &body).unwrap_err();
     assert!(e.0.contains("409") && e.0.contains("sent a few minutes ago"), "{e}");
     assert_eq!(world.0.lock().unwrap().sent.len(), 1);
 }
@@ -275,20 +282,20 @@ fn a_note_the_pool_refused_can_be_sent_again_after_the_wait() {
     let mut c = case(4);
     c.relayer = c.relayer.with_retry_after(Duration::from_millis(300));
     let body = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
-    c.relayer.relay(&b64(&body)).unwrap();
-    assert_eq!(c.relayer.relay(&b64(&body)).unwrap_err().status, 409); // within the wait
+    c.relayer.relay(&p(), &b64(&body)).unwrap();
+    assert_eq!(c.relayer.relay(&p(), &b64(&body)).unwrap_err().status, 409); // within the wait
     std::thread::sleep(Duration::from_millis(400));
-    c.relayer.relay(&b64(&body)).unwrap();
+    c.relayer.relay(&p(), &b64(&body)).unwrap();
     assert_eq!(c.world.0.lock().unwrap().sent.len(), 2);
     // Once the nullifier account exists (the note is spent), never again, whatever the wait.
     let h = parse_withdraw(&parse_boc(&body).unwrap()).unwrap().nullifier_hash;
     c.world.0.lock().unwrap().nullifiers.push(nullifier_address(&nullifier_code(), &pool(), &to_be_bytes(&h)));
     std::thread::sleep(Duration::from_millis(400));
-    assert_eq!(c.relayer.relay(&b64(&body)).unwrap_err().status, 409);
+    assert_eq!(c.relayer.relay(&p(), &b64(&body)).unwrap_err().status, 409);
     // And a root that left the history after the first send is not sent again either.
     c.world.0.lock().unwrap().nullifiers.clear();
     c.world.0.lock().unwrap().roots.clear();
-    assert_eq!(c.relayer.relay(&b64(&body)).unwrap_err().status, 409);
+    assert_eq!(c.relayer.relay(&p(), &b64(&body)).unwrap_err().status, 409);
     assert_eq!(c.world.0.lock().unwrap().sent.len(), 2);
 }
 
@@ -298,16 +305,16 @@ fn the_default_wait_is_ten_minutes() {
     // A failed send frees the note at once (the network never took it).
     struct Failing;
     impl Sender for Failing {
-        fn send(&self, _: u128, _: &[u8]) -> Result<(), String> {
+        fn send(&self, _: u128, _: u128, _: &[u8]) -> Result<(), String> {
             Err("no".into())
         }
     }
     let c = case(4);
     let key = prover::load_proving_key(PK).unwrap();
-    let r = Relayer::new(pool(), relayer_addr(), DENOMINATION, key, Box::new(c.world.clone()), Box::new(Failing), 4);
+    let r = Relayer::new(relayer_addr(), key, one_pool(&c.world), Box::new(Failing), 4);
     let body = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
-    assert_eq!(r.relay(&b64(&body)).unwrap_err().status, 502);
-    assert_eq!(r.relay(&b64(&body)).unwrap_err().status, 502); // not 409: not locked
+    assert_eq!(r.relay(&p(), &b64(&body)).unwrap_err().status, 502);
+    assert_eq!(r.relay(&p(), &b64(&body)).unwrap_err().status, 502); // not 409: not locked
 }
 
 #[test]
@@ -317,15 +324,15 @@ fn the_fee_follows_the_pools_minimum() {
     let dearer = MIN * 12 / 10;
     c.world.0.lock().unwrap().min = dearer;
     let info: serde_json::Value = serde_json::from_str(&c.relayer.info().unwrap()).unwrap();
-    assert_eq!(info["fee"], "60000000");
+    assert_eq!(info["pools"][0]["fee"], "60000000");
     // A proof made for the old fee is refused with a hint to fetch the terms again.
     let old = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
-    let e = c.relayer.relay(&b64(&old)).unwrap_err();
+    let e = c.relayer.relay(&p(), &b64(&old)).unwrap_err();
     assert!(e.status == 409 && e.reason.contains("today's prices"), "{e:?}");
     nothing_sent(&c);
     // One for the new fee is sent, with the new minimum attached.
     let new = proof_body(&c, addr(0xa1), relayer_addr(), 60_000_000);
-    c.relayer.relay(&b64(&new)).unwrap();
+    c.relayer.relay(&p(), &b64(&new)).unwrap();
     assert_eq!(c.world.0.lock().unwrap().sent[0].0, dearer);
 }
 
@@ -338,7 +345,7 @@ fn the_fee_check_reads_the_minimum_fresh_while_info_is_cached() {
     assert!(c.relayer.info().unwrap().contains("\"50000000\""));
     // The withdrawal itself is checked against the fresh minimum.
     let old = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
-    assert_eq!(c.relayer.relay(&b64(&old)).unwrap_err().status, 409);
+    assert_eq!(c.relayer.relay(&p(), &b64(&old)).unwrap_err().status, 409);
     nothing_sent(&c);
     // And the fresh read refreshed the cached fee.
     assert!(c.relayer.info().unwrap().contains("\"60000000\""));
@@ -353,7 +360,7 @@ fn a_minimum_out_of_range_stops_the_relayer() {
         assert_eq!(c.relayer.info().unwrap_err().status, 503);
         for fee in [FEE, 230_000_000, DENOMINATION] {
             let body = proof_body(&c, addr(0xa1), relayer_addr(), fee);
-            assert_eq!(c.relayer.relay(&b64(&body)).unwrap_err().status, 503, "{fee}");
+            assert_eq!(c.relayer.relay(&p(), &b64(&body)).unwrap_err().status, 503, "{fee}");
         }
         nothing_sent(&c);
     }
@@ -379,7 +386,7 @@ struct GateState {
 }
 
 impl Sender for Gate {
-    fn send(&self, _: u128, body: &[u8]) -> Result<(), String> {
+    fn send(&self, _: u128, _: u128, body: &[u8]) -> Result<(), String> {
         let (m, cv) = &*self.0;
         let mut g = m.lock().unwrap();
         g.active += 1;
@@ -436,8 +443,7 @@ fn queue(n: usize, queue_len: usize) -> Queue {
         .collect();
     let gate = Gate::default();
     let relayer =
-        Relayer::new(pool(), relayer_addr(), DENOMINATION, key, Box::new(world.clone()), Box::new(gate.clone()), 4)
-            .with_queue_len(queue_len);
+        Relayer::new(relayer_addr(), key, one_pool(&world), Box::new(gate.clone()), 4).with_queue_len(queue_len);
     Queue { world, gate, url: start(relayer), bodies }
 }
 
@@ -447,7 +453,7 @@ type Answer = Result<(u16, Option<String>, String), String>;
 /// Posts in a thread. `timeout`: the client gives up.
 fn post_async(url: &str, body: &[u8], timeout: Option<Duration>) -> std::thread::JoinHandle<Answer> {
     let url = format!("{url}/v1/withdraw");
-    let payload = format!("{{\"body\":\"{}\"}}", b64(body));
+    let payload = format!("{{\"pool\":\"{}\",\"body\":\"{}\"}}", p(), b64(body));
     std::thread::spawn(move || {
         let a: ureq::Agent =
             ureq::Agent::config_builder().http_status_as_error(false).timeout_global(timeout).build().into();
@@ -569,4 +575,102 @@ fn a_client_that_leaves_during_its_send_does_not_let_the_next_send_start() {
     });
     // A was sent: locked like any sent note (RL13).
     assert_eq!(post_async(&q.url, &q.bodies[0], None).join().unwrap().unwrap().0, 409);
+}
+
+// ------------------------------------------------------------------ every pool, one wallet
+
+#[test]
+fn one_relayer_serves_every_pool_and_a_proof_only_for_its_own() {
+    // The 1 TON pool (case) and the 10 TON pool, each with its own chain view.
+    let ten = canonical_address(10_000_000_000);
+    let c = case(4);
+    let ten_world = Shared::default();
+    let ten_note = prover::generate_note(&to_raw(&ten), 10_000_000_000).unwrap().to_string();
+    let ten_leaves = vec![NoteEnvelope::parse(&ten_note).unwrap().note.commitment()];
+    ten_world.0.lock().unwrap().roots.push(prover::build_tree(&ten_leaves).unwrap().root());
+    let key = prover::load_proving_key(PK).unwrap();
+    let ten_body = prover::prove(&key, &ten_note, &ten_leaves, &to_raw(&addr(0xa2)), &to_raw(&relayer_addr()), FEE)
+        .unwrap()
+        .body_boc;
+    let one_body = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
+    let sender = Shared::default();
+    let r = Relayer::new(
+        relayer_addr(),
+        key,
+        vec![
+            PoolSetup { pool: pool(), denomination: DENOMINATION, chain: Box::new(c.world.clone()) },
+            PoolSetup { pool: ten, denomination: 10_000_000_000, chain: Box::new(ten_world.clone()) },
+        ],
+        Box::new(sender.clone()),
+        4,
+    );
+
+    // Info lists both, each with the same fee (spec §30).
+    let info: serde_json::Value = serde_json::from_str(&r.info().unwrap()).unwrap();
+    let listed: Vec<(String, String)> = info["pools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (e["pool"].as_str().unwrap().to_string(), e["fee"].as_str().unwrap().to_string()))
+        .collect();
+    assert_eq!(listed, vec![(p(), FEE.to_string()), (to_raw(&ten), FEE.to_string())]);
+    assert!(info.get("pool").is_none() && info.get("fee").is_none());
+
+    // A proof is checked against the pool the request names: another pool's proof fails there.
+    let e = r.relay(&to_raw(&ten), &b64(&one_body)).unwrap_err();
+    assert_eq!((e.status, e.reason.contains("does not verify")), (400, true), "{e:?}");
+    let e = r.relay(&p(), &b64(&ten_body)).unwrap_err();
+    assert_eq!(e.status, 400, "{e:?}");
+    // A pool it does not serve, or not an address.
+    let fifty = to_raw(&canonical_address(50_000_000_000));
+    assert!(r.relay(&fifty, &b64(&one_body)).unwrap_err().reason.contains("does not serve"));
+    assert_eq!(r.relay("nope", &b64(&one_body)).unwrap_err().status, 400);
+    assert!(sender.0.lock().unwrap().sent.is_empty());
+
+    // Each goes to its own pool's denomination (the script sends only to that canonical pool).
+    r.relay(&to_raw(&ten), &b64(&ten_body)).unwrap();
+    r.relay(&p(), &b64(&one_body)).unwrap();
+    assert_eq!(sender.0.lock().unwrap().sent_to, vec![10_000_000_000, DENOMINATION]);
+
+    // A pool whose getters do not answer (not deployed) drops out of info; the rest stay.
+    ten_world.0.lock().unwrap().down = true;
+    let r2 = Relayer::new(
+        relayer_addr(),
+        prover::load_proving_key(PK).unwrap(),
+        vec![
+            PoolSetup { pool: pool(), denomination: DENOMINATION, chain: Box::new(c.world.clone()) },
+            PoolSetup { pool: ten, denomination: 10_000_000_000, chain: Box::new(ten_world.clone()) },
+        ],
+        Box::new(Shared::default()),
+        4,
+    );
+    let info: serde_json::Value = serde_json::from_str(&r2.info().unwrap()).unwrap();
+    assert_eq!(info["pools"].as_array().unwrap().len(), 1);
+    // None answers: 503.
+    c.world.0.lock().unwrap().down = true;
+    let r3 = Relayer::new(
+        relayer_addr(),
+        prover::load_proving_key(PK).unwrap(),
+        vec![PoolSetup { pool: pool(), denomination: DENOMINATION, chain: Box::new(c.world.clone()) }],
+        Box::new(Shared::default()),
+        4,
+    );
+    assert_eq!(r3.info().unwrap_err().status, 503);
+}
+
+#[test]
+fn a_request_without_a_pool_is_refused() {
+    let c = case(4);
+    let body = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
+    let world = c.world.clone();
+    let url = start(c.relayer);
+    let a = agent();
+    let mut r = a
+        .post(format!("{url}/v1/withdraw"))
+        .header("Content-Type", "application/json")
+        .send(format!("{{\"body\":\"{}\"}}", b64(&body)))
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 400);
+    assert!(r.body_mut().read_to_string().unwrap().contains("pool"));
+    assert!(world.0.lock().unwrap().sent.is_empty());
 }
