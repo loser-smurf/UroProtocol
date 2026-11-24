@@ -261,6 +261,30 @@ test('the Docs tab is static: ten modules with fixed diagrams, no requests, no C
     expect(await cspViolations(page)).toEqual([]);
 });
 
+test('on a phone Docs opens on the module list, and a module opens its diagram with a way back', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await setup(page);
+    await page.goto('/');
+    await page.getByTestId('tab-docs').click();
+    await expect(page.getByTestId('docs-modules').locator('button')).toHaveCount(10);
+    await expect(page.getByTestId('docs')).toHaveCount(0);
+    await expect(page.getByTestId('docs-diagram')).toHaveCount(0);
+    await page.getByTestId('docs-module-4').click();
+    await expect(page.getByTestId('docs-modules')).toHaveCount(0);
+    await expect(page.getByTestId('docs')).toContainText('Почему не видно');
+    await expect(page.getByTestId('docs-diagram').getByTestId('docs-box')).toHaveCount(9);
+    await page.getByTestId('docs-next').click();
+    await expect(page.getByTestId('docs')).toContainText('Правила');
+    await page.getByTestId('docs-back').click();
+    await expect(page.getByTestId('docs-modules').locator('button')).toHaveCount(10);
+    await expect(page.getByTestId('docs')).toHaveCount(0);
+    // A wide screen keeps the list and the module side by side, without a back button.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.getByTestId('docs-modules')).toBeVisible();
+    await expect(page.getByTestId('docs')).toBeVisible();
+    await expect(page.getByTestId('docs-back')).toHaveCount(0);
+});
+
 for (const width of [320, 390, 1024, 1400]) {
     test(`Docs text stays inside its boxes and the page never scrolls sideways at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 800 });
@@ -285,6 +309,8 @@ for (const width of [320, 390, 1024, 1400]) {
                 return out;
             });
             expect(problems, `module ${i}`).toEqual([]);
+            // On a phone a module opens on its own page; go back to the list.
+            if (await page.getByTestId('docs-back').isVisible()) await page.getByTestId('docs-back').click();
         }
     });
 }
