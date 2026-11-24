@@ -93,7 +93,7 @@ This stops, for example, an internal tree node from being presented as a leaf. T
 
 Implemented in `crates/common`. These choices are fixed by the shared vectors in `crates/common/vectors/`, so changing them later means regenerating every vector, the circuit and the contract tests.
 
-- **Parameters checked.** arkworks' Grain LFSR output equals the reference implementation (`hadeshash`, `poseidonperm_x5_255_3.sage`): first 6 and last 3 round constants, the full MDS matrix and the permutation test vector `[0, 1, 2]`. `gcd(5, r − 1) = 1` is tested. `(R_F, R_P) = (8, 57)` satisfies the reference security inequalities (`calc_round_numbers.py`, M = 128) with the reference margin. See open question 14 for one discrepancy.
+- **Parameters checked.** arkworks' Grain LFSR output equals the reference implementation (`hadeshash`, `poseidonperm_x5_255_3.sage`): first 6 and last 3 round constants, the full MDS matrix and the permutation test vector `[0, 1, 2]`. `gcd(5, r − 1) = 1` is tested. `(R_F, R_P) = (8, 57)` satisfies every security inequality of the current reference script (`generate_params_poseidon.sage`, including the Gröbner cost bound of eprint 2023/537), M = 128, and so does its base `(6, 53)` with the reference margin removed. The reference search gives `(8, 56)` for this field; 57 is one partial round more (the original paper's value). Literature after 2022 checked on 2026-11-24: open question 14.
 - **Hash layout.** One permutation per hash, tag in the capacity element, output `state[1]`: `H_d(a, b) = Poseidon([d, a, b])[1]`.
     - `commitment = H_1(nullifier, secret)`
     - `nullifierHash = H_2(nullifier, 0)`

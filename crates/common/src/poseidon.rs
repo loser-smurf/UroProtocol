@@ -197,12 +197,13 @@ mod tests {
         assert_ne!(rem, 0, "5 divides r - 1: x^5 is not a bijection");
     }
 
-    /// Security inequalities for alpha > 0 from the reference `calc_round_numbers.py`
-    /// (`sat_inequiv_alpha`), M = 128 bits. The chosen (R_F, R_P) must satisfy them
-    /// after removing the reference security margin (R_F + 2, R_P * 1.075).
-    ///
-    /// Note: re-running the reference search with these formulas gives R_P = 56; the
-    /// reference file uses 57. See docs/open-questions.md. 57 is the larger value.
+    /// Security inequalities for alpha > 0 from the reference `generate_params_poseidon.sage`
+    /// (hadeshash master, `sat_inequiv_alpha`; it replaces the deprecated `calc_round_numbers.py`),
+    /// M = 128 bits: statistical, interpolation, three Groebner bounds, and the Groebner cost
+    /// bound added after eprint 2023/537 (binomial, exponent 2 instead of 2.3727). Run on the
+    /// exact BLS12-381 `r` on 2026-11-24, the reference search gives (R_F, R_P) = (8, 56) with its
+    /// margin (R_F + 2, R_P × 1.075) and (6, 52) without; we use 57, one partial round more
+    /// (the value of the original paper's table). See open question 14.
     #[test]
     fn round_numbers_meet_security_bound() {
         // Python's math.log(x, base).
@@ -215,19 +216,36 @@ mod tests {
             (u64::from_be_bytes(top) as f64).log2() + 192.0
         };
         let (t, alpha, m) = (WIDTH as f64, ALPHA as f64, 128.0f64);
-        let n = log2_p.ceil();
+        let field_size = 255.0; // n in the script's call for this field
+        // log2(binomial(over, under)) without big integers.
+        let log2_binomial = |over: f64, under: f64| {
+            (1..=under as u64).map(|i| ((over - under + i as f64) / i as f64).log2()).sum::<f64>()
+        };
         let sat = |rf: f64, rp: f64| {
             let rf1 = if m <= (log2_p - (alpha - 1.0) / 2.0).floor() * (t + 1.0) { 6.0 } else { 10.0 };
-            let rf2 = 1.0 + (log(2.0, alpha) * m.min(n)).ceil() + log(t, alpha).ceil() - rp;
-            let rf3 = 1.0 + log(2.0, alpha) * (m / 3.0).min(log2_p / 2.0) - rp;
-            let rf4 = t - 1.0 + ((log(2.0, alpha) * m) / (t + 1.0)).min(log(2.0, alpha) * log2_p / 2.0) - rp;
-            let max = [rf1, rf2, rf3, rf4].iter().map(|x| x.ceil()).fold(f64::MIN, f64::max);
-            rf >= max
+            let rf2 = 1.0 + (log(2.0, alpha) * m.min(field_size)).ceil() + log(t, alpha).ceil() - rp;
+            let rf3 = log(2.0, alpha) * m.min(log2_p) - rp;
+            let rf4 = t - 1.0 + log(2.0, alpha) * (m / (t + 1.0)).min(log2_p / 2.0) - rp;
+            let rf5 = (t - 2.0 + m / (2.0 * log(alpha, 2.0)) - rp) / (t - 1.0);
+            let max = [rf1, rf2, rf3, rf4, rf5].iter().map(|x| x.ceil()).fold(f64::MIN, f64::max);
+            // eprint 2023/537.
+            let r_temp = (t / 3.0).floor();
+            let over = (rf - 1.0) * t + rp + r_temp + r_temp * (rf / 2.0) + rp + alpha;
+            let under = r_temp * (rf / 2.0) + rp + alpha;
+            let cost_gb4 = (2.0 * log2_binomial(over, under)).ceil();
+            rf >= max && cost_gb4 >= m
         };
-        let (rf_base, rp_base) = (FULL_ROUNDS as f64 - 2.0, 53.0);
-        assert!(sat(rf_base, rp_base));
-        assert_eq!((rp_base * 1.075).ceil() as usize, PARTIAL_ROUNDS);
-        assert_eq!(n, 255.0);
+        let (rf, rp) = (FULL_ROUNDS as f64, PARTIAL_ROUNDS as f64);
+        // Our numbers pass every inequality as they are...
+        assert!(sat(rf, rp));
+        // ...and so does the base they come from with the reference margin removed.
+        assert!(sat(rf - 2.0, 53.0));
+        assert_eq!((53.0f64 * 1.075).ceil() as usize, PARTIAL_ROUNDS);
+        // The reference minimum without margin is (6, 52): 51 partial rounds do not pass.
+        assert!(sat(6.0, 52.0) && !sat(6.0, 51.0));
+        // The binding bound is interpolation: R_P = 57 leaves R_F >= 1 from it, R_F = 8 >= 6.
+        assert!(sat(6.0, rp) && !sat(4.0, rp));
+        assert_eq!(field_size, log2_p.ceil());
     }
 
     #[test]
