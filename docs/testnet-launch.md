@@ -28,19 +28,17 @@ The pools must not run the INSECURE test keys. Before deploying:
 
 ## 1. Pools
 
-The pool code did not change with the relayer fee (the fee is checked by clients and the relayer, not by the contract), so the deployed pools stay. As of 2026-11-24:
+Testnet v2 pools (keys of spec §1b, pool code `fc54bf5a…1ca7`), all deployed by `scripts/deploy_testnet_v2.sh`:
 
 | Pool     | Address                                            | State        |
 | -------- | -------------------------------------------------- | ------------ |
-| 1 TON    | `kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl` | deployed     |
-| 10 TON   | `kQAgYv3jJ5u2cpnsG8pJUtfsREceU4FDYn4nWvP0NAqmv9J3` | deployed     |
-| 50 TON   | `kQDdwdpGzDYUTShz4d0N6NkR-EQk50hvg383piENKl9TxIOo` | deployed     |
-| 100 TON  | `kQDTYF2GwJW2kWo7SIFukubWAF3CRdEs3r-OIHpfmTkhhciL` | deployed     |
-| 1000 TON | `kQB-BjS5jfLYZik98DrYnS8-YIErsexy1vYlp4tCaFMC73FC` | not deployed |
+| 1 TON    | `kQCUgC-USYNgOZ_FDvkU4V-r0gbqNvh81kSr_4Hma50fCEY2` | not deployed |
+| 10 TON   | `kQDS2hP3R4PynESJ1-jmaiMiiRDrWaJMFusemyem3tmFUTPo` | not deployed |
+| 50 TON   | `kQB0zBCODoIizerr2RsgotbkUUnGkhJuAqJNUoz2FOzLzKqR` | not deployed |
+| 100 TON  | `kQBeNkiJiUNlSnz6-oKZHJw2fT4shgtLd9GX5kct8p9sHmUa` | not deployed |
+| 1000 TON | `kQCmieGZECpUA2dKtXDCrq9K7UzrH8cw5mzPTsSTNyAXbKr9` | not deployed |
 
-```bash
-acton script scripts/deploy_pool.tolk --net testnet 1000000000000   # 1000 TON pool, ~0.2 TON from deployer-v5
-```
+The v2.1 pools (`kQCguF4A…`, `kQAgYv3j…`, `kQDdwdpG…`, `kQDTYF2G…`) ran the INSECURE test keys and are deprecated (spec §1b).
 
 ## 2. Server: indexer and relayer
 

@@ -3,7 +3,7 @@
 import init, * as wasm from '../../../crates/prover/pkg-web/prover.js';
 // The active key set (keys/ACTIVE, the same as prover::KEY_SET; a Playwright-free check in
 // scripts/check_repo.sh keeps them equal).
-import keyUrl from '../../../keys/insecure-test/withdraw_pk.bin?url';
+import keyUrl from '../../../keys/testnet-v2/withdraw_pk.bin?url';
 
 export type Progress = { phase: 'sync' | 'key' | 'check' | 'prove'; loaded?: number; total?: number };
 export type Request = { id: number; method: string; args: unknown[] };

@@ -38,13 +38,13 @@ pub const NETWORK: Network = Network::Testnet;
 /// The withdraw key set every client uses (`keys/<KEY_SET>/`). It must equal `keys/ACTIVE`, from
 /// which the pool code's verifier is generated (tested in `tests/prover.rs`). Switching sets is
 /// a change of this name, the two paths below and `app/src/lib/worker.ts`.
-pub const KEY_SET: &str = "insecure-test";
+pub const KEY_SET: &str = "testnet-v2";
 /// `keys.sha256` of that set: the pinned hashes of its proving and verification keys.
-pub const KEYS_SHA256: &str = include_str!("../../../keys/insecure-test/keys.sha256");
+pub const KEYS_SHA256: &str = include_str!("../../../keys/testnet-v2/keys.sha256");
 /// The proving key for the native clients (CLI, relayer, mass test). The browser fetches the same
 /// file as a separate asset instead, so it is not compiled into the WASM.
 #[cfg(not(target_arch = "wasm32"))]
-pub const PROVING_KEY: &[u8] = include_bytes!("../../../keys/insecure-test/withdraw_pk.bin");
+pub const PROVING_KEY: &[u8] = include_bytes!("../../../keys/testnet-v2/withdraw_pk.bin");
 
 /// SHA-256 of the pinned proving key (`withdraw_pk.bin` in [`KEYS_SHA256`]).
 pub fn proving_key_sha256() -> &'static str {

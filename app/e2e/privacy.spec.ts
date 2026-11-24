@@ -108,7 +108,7 @@ test('deposit, check and withdraw screens talk only to allowed hosts and never l
     await expect(page.getByTestId('deposit')).toBeDisabled(); // no wallet connected
     await page.getByTestId('show-link').click();
     await expect(page.getByTestId('ton-link')).toContainText(
-        'ton://transfer/kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl?amount=1227201356&bin=',
+        'ton://transfer/kQCUgC-USYNgOZ_FDvkU4V-r0gbqNvh81kSr_4Hma50fCEY2?amount=1227201356&bin=',
     );
 
     // 12.2: the wallets come from our own list. No wallet extension here: a QR code with one
@@ -435,7 +435,7 @@ test('the Mode tab switches between the user view and developer mode, which show
     await expect(page.getByTestId('dev-off')).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId('dev-on').click();
     await page.getByTestId('tab-pool').click();
-    await expect(page.getByTestId('pool-info')).toContainText('kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl');
+    await expect(page.getByTestId('pool-info')).toContainText('kQCUgC-USYNgOZ_FDvkU4V-r0gbqNvh81kSr_4Hma50fCEY2');
     await expect(page.getByTestId('pool-info')).toContainText('full history (toncenter)');
     await expect(page.getByTestId('pool-deposits')).toHaveText('0');
     await expect(page.getByTestId('deposit-dev')).toContainText('1227201356');
@@ -676,12 +676,13 @@ function rawOf(friendly: string): string {
     return `${b.readInt8(1)}:${b.subarray(2, 34).toString('hex')}`;
 }
 
-/** The canonical pools (docs/spec.md §30) by raw address; the 1000 one is not deployed. */
+/** The canonical testnet v2 pools (spec §1b; `tonpool-deployment manifest`) by raw address, as the mocked
+ * chain serves them; the 1000 one is left out (not deployed). */
 const DEPLOYED: Record<string, bigint> = {
-    [rawOf('kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl')]: 1_000_000_000n,
-    [rawOf('kQAgYv3jJ5u2cpnsG8pJUtfsREceU4FDYn4nWvP0NAqmv9J3')]: 10_000_000_000n,
-    [rawOf('kQDdwdpGzDYUTShz4d0N6NkR-EQk50hvg383piENKl9TxIOo')]: 50_000_000_000n,
-    [rawOf('kQDTYF2GwJW2kWo7SIFukubWAF3CRdEs3r-OIHpfmTkhhciL')]: 100_000_000_000n,
+    [rawOf('kQCUgC-USYNgOZ_FDvkU4V-r0gbqNvh81kSr_4Hma50fCEY2')]: 1_000_000_000n,
+    [rawOf('kQDS2hP3R4PynESJ1-jmaiMiiRDrWaJMFusemyem3tmFUTPo')]: 10_000_000_000n,
+    [rawOf('kQB0zBCODoIizerr2RsgotbkUUnGkhJuAqJNUoz2FOzLzKqR')]: 50_000_000_000n,
+    [rawOf('kQBeNkiJiUNlSnz6-oKZHJw2fT4shgtLd9GX5kct8p9sHmUa')]: 100_000_000_000n,
 };
 
 /** Empty canonical pools answered by address; every request is logged as "<pool>/<method>". */

@@ -122,7 +122,22 @@ The INSECURE setup function itself (`withdraw::insecure_setup`) is compiled only
 
 **The v2.1 pools** (INSECURE keys) are deprecated once `testnet-v2` is active: the clients name them as such, deposits into them are closed, and this version cannot withdraw from them (the CLI of tag `testnet-v2.1-insecure` can). They held no unspent deposit on 2026-11-24.
 
-**Status:** tooling ready (2026-11-24). Keys not generated yet; key hashes, date and the new pool addresses go here after the owner's run.
+**Status (2026-11-24):** keys generated once on the owner's machine at the owner's instruction (`gen-keys`, run through a pseudo-terminal by the owner's coding agent; OS randomness, never printed or stored), committed and active. Not deployed yet.
+
+| File               | SHA-256                                                            |
+| ------------------ | ------------------------------------------------------------------ |
+| `withdraw_pk.bin`  | `a2c771653ce5d4c344bb6270c8334b5e4dd72700b365b9ed3543b185091bbfc3` |
+| `withdraw_vk.json` | `4c987bdd7ea817aaf37dea0b21972177f69bf12eaa941f5744bd4495d91b0fe3` |
+
+Pool code hash `fc54bf5aaa8279298267b6256da7013116acc03435588b8fb6917e9c7fcf1ca7`. Testnet v2 pools (not deployed yet):
+
+| Pool     | Address                                            |
+| -------- | -------------------------------------------------- |
+| 1 TON    | `kQCUgC-USYNgOZ_FDvkU4V-r0gbqNvh81kSr_4Hma50fCEY2` |
+| 10 TON   | `kQDS2hP3R4PynESJ1-jmaiMiiRDrWaJMFusemyem3tmFUTPo` |
+| 50 TON   | `kQB0zBCODoIizerr2RsgotbkUUnGkhJuAqJNUoz2FOzLzKqR` |
+| 100 TON  | `kQBeNkiJiUNlSnz6-oKZHJw2fT4shgtLd9GX5kct8p9sHmUa` |
+| 1000 TON | `kQCmieGZECpUA2dKtXDCrq9K7UzrH8cw5mzPTsSTNyAXbKr9` |
 
 ## 7. Withdraw circuit and proof binding (step 3, Approved 2026-11-23)
 

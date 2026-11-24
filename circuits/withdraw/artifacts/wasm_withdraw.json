@@ -1,6 +1,6 @@
 {
   "warning": "INSECURE setup, FAKE note. Proof made by the WASM prover for the e2e vectors.",
-  "pool": "0:2062fde3279bb67299ec1bca4952d7ec44471e538143627e275af3f4340aa6bf",
+  "pool": "0:d2da13f74783f29c4489d7e8e66a23228910eb59a24c16eb1e9b27a6ded98551",
   "recipient": "0:e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3",
   "relayer": "0:e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4",
   "fee": "100000000",
