@@ -1,0 +1,103 @@
+# Testnet launch
+
+How to put the web client, the indexer and the relayer online for a public **testnet** test. Everything here is testnet only: the trusted setup is the INSECURE fixed-seed one (question 51), so anyone can forge proofs and drain the pools. Only test TON goes in.
+
+## What runs where
+
+| Part                        | Runs on                                               | Public address (example)      |
+| --------------------------- | ----------------------------------------------------- | ----------------------------- |
+| Web client (`app/dist`)     | any static host that can send the headers below       | `https://app.example.org`     |
+| Indexer (`tonpool-indexer`) | a server, behind HTTPS                                | `https://indexer.example.org` |
+| Relayer (`tonpool-relayer`) | a server with the repository, Acton and `deployer-v5` | `https://relayer.example.org` |
+
+One indexer and one relayer serve all five pools (spec §25, §28). Run **exactly one** relayer per wallet: two processes on one wallet clash on its seqno.
+
+## 1. Pools
+
+The pool code did not change with the relayer fee (the fee is checked by clients and the relayer, not by the contract), so the deployed pools stay. As of 2026-11-24:
+
+| Pool     | Address                                            | State        |
+| -------- | -------------------------------------------------- | ------------ |
+| 1 TON    | `kQCguF4ADuhr-dfDmdSpEglRhn2cQamRoxKZdCPLQGASxVfl` | deployed     |
+| 10 TON   | `kQAgYv3jJ5u2cpnsG8pJUtfsREceU4FDYn4nWvP0NAqmv9J3` | deployed     |
+| 50 TON   | `kQDdwdpGzDYUTShz4d0N6NkR-EQk50hvg383piENKl9TxIOo` | deployed     |
+| 100 TON  | `kQDTYF2GwJW2kWo7SIFukubWAF3CRdEs3r-OIHpfmTkhhciL` | deployed     |
+| 1000 TON | `kQB-BjS5jfLYZik98DrYnS8-YIErsexy1vYlp4tCaFMC73FC` | not deployed |
+
+```bash
+acton script scripts/deploy_pool.tolk --net testnet 1000000000000   # 1000 TON pool, ~0.2 TON from deployer-v5
+```
+
+## 2. Server: indexer and relayer
+
+1. Check out the commit you build the web client from; install Rust (from `rust-toolchain.toml`) and Acton (`Acton.toml`).
+2. Import the wallet: `acton wallet import --name deployer-v5 --version v5r1 --local`. **The key is then on that server**: whoever gets into the server can spend the wallet (question 63). Keep on it only what the relayer needs: about 0.05 TON per queued withdrawal, ~0.5 TON for a full queue; fees come back with every withdrawal. `chmod 600 wallets.toml`.
+3. `.env` in the repository root (never committed):
+
+    ```
+    TONCENTER_TESTNET_API_KEY=<key from @tonapibot>
+    RELAYER_ADDRESS=<deployer-v5 address>
+    TONPOOL_INDEXER_BIND=127.0.0.1:8787
+    RELAYER_BIND=127.0.0.1:8788
+    ```
+
+4. Start both **from the repository root** (the relayer runs `acton script scripts/send_to_pool.tolk` from there):
+
+    ```bash
+    cargo run --release -p indexer --bin tonpool-indexer
+    cargo run --release -p relayer --bin tonpool-relayer
+    ```
+
+    Under systemd or similar, with `WorkingDirectory` = the repository root and restart on failure. Neither prints anything about requests.
+
+5. Check: `curl https://indexer.example.org/v1/snapshot` lists the deployed pools (`"format":"tonpool-snapshot-v2"`); `curl https://relayer.example.org/v1/info` lists every deployed pool with the same `fee` (0.05 TON at today's prices).
+
+## 3. HTTPS in front, without logs
+
+Both bind to `127.0.0.1`; put a TLS proxy in front. **It must not keep access logs** (threat model IX7, RL6): an IP next to a request time is what links a user's sync or withdrawal. Caddy writes no access log unless a `log` directive is set:
+
+```
+indexer.example.org {
+    reverse_proxy 127.0.0.1:8787
+}
+relayer.example.org {
+    reverse_proxy 127.0.0.1:8788
+}
+```
+
+With nginx: `access_log off;` in those server blocks, and check `error_log` does not log request lines. Optionally also publish the relayer as a Tor onion service (spec §28).
+
+## 4. Web client
+
+Build with the public addresses (they go into the CSP, the TON Connect manifest and the build hash):
+
+```bash
+APP_URL=https://app.example.org \
+VITE_INDEXER_URL=https://indexer.example.org \
+VITE_RELAYERS=https://relayer.example.org \
+npm run build:app
+```
+
+Publish `app/dist` as it is, with `SHA256SUMS` and the printed build hash, so anyone can check it with `npm run check:app-repro`. The host must send these headers on every response (the `<meta>` CSP cannot carry `frame-ancestors`):
+
+| Header                       | Value                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------- |
+| `Content-Security-Policy`    | the `content` of the CSP `<meta>` in `app/dist/index.html`, plus `; frame-ancestors 'none'` |
+| `X-Content-Type-Options`     | `nosniff`                                                                                   |
+| `Referrer-Policy`            | `no-referrer`                                                                               |
+| `Cross-Origin-Opener-Policy` | `same-origin`                                                                               |
+| `Cache-Control`              | `no-cache`                                                                                  |
+
+and `Content-Type: application/wasm` for `.wasm`. No analytics, no CDN, no access logs on this host either. `node app/scripts/serve.mjs 4173 0.0.0.0` serves `app/dist` with exactly these headers if you put it behind the same TLS proxy.
+
+## 5. Before announcing
+
+- Open the site, connect a testnet wallet, deposit 1 TON, wait for the insertion, withdraw through the relayer to a fresh address. `npm run test:app-testnet` runs this cycle automatically (it spends ~1.3 TON from `deployer-v5`).
+- In the browser's network panel: only the app host, `testnet.toncenter.com`, the indexer, the relayer and the TON Connect bridges; one `/v1/snapshot` request per sync round, not one per pool.
+- The site, the docs and the README say **testnet** and **INSECURE setup**.
+
+## Not covered yet
+
+- No load test: 1000 visitors are estimated, not measured (indexer one request per visit; toncenter ~25 getter calls per visit in the background; relayer a few withdrawals a minute, queue of 8).
+- The time of one relayer send on testnet is not measured; if it is above ~37 s, the last request in a full queue misses the web client's 300 s timeout.
+- The relayer key on a server (question 63) and the INSECURE setup (question 51) make this unsuitable for real value.

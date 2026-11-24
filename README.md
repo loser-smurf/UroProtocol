@@ -27,6 +27,7 @@ Open items (MPC setup, phone timing, pool v3, scaling) are in [`docs/open-questi
 | [`docs/open-questions.md`](docs/open-questions.md)         | What is still open; resolved questions crossed out                                 |
 | [`docs/resolved-questions.md`](docs/resolved-questions.md) | Each settled question with its decision and where it is tested                     |
 | [`docs/versions.md`](docs/versions.md)                     | Pinned tools, dependencies and CI actions                                          |
+| [`docs/testnet-launch.md`](docs/testnet-launch.md)         | Putting the web client, indexer and relayer online for a public testnet test       |
 | [`LICENSING.md`](LICENSING.md)                             | Contracts GPL-3.0-or-later (generated verifier), everything else MIT OR Apache-2.0 |
 
 ## Layout
