@@ -657,7 +657,7 @@ Checked on testnet (2026-11-23): the indexer built a snapshot of the real pool (
 - A record is `{ id, iv, data }`: a random UUID, a fresh 96-bit IV, and the ciphertext of `{ note, denomination, createdAt, sent }`, with `uroprotocol-note-v1:<id>` as additional data. Nothing else is stored in the clear.
 - On load every record is decrypted and checked like a note file (WASM parser, canonical pool of the same denomination). Records that fail are counted and left alone.
 - A note is deleted from storage as soon as its withdrawal is seen on chain, and the user can delete one note or all of them.
-- The file stays mandatory: the deposit is enabled only after the file was downloaded and the user confirmed it is saved.
+- The file is optional (owner's decision, 2026-11-24): the deposit is enabled once the browser copy was written and read back to the same note, or the file was downloaded, and the user confirmed the matching statement. Without working storage the file is downloaded at once and required.
 
 What this does not protect: anyone who can run this browser profile can decrypt the notes (the key is next to them), and an injected script could read every stored note (threat model FE14, FE15).
 

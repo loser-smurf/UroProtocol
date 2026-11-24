@@ -157,7 +157,8 @@ test('deposit and withdraw through the page on testnet', async ({ page }) => {
 
     // Deposit.
     await expect(page.getByTestId('anonymity-set')).toBeVisible({ timeout: 120_000 });
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('generate').click()]);
+    await page.getByTestId('generate').click();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-note').click()]);
     // Keep the note outside the repository (mode 0600): if the run stops half-way, the deposit can
     // still be withdrawn with the CLI. Playwright deletes its own download folder.
     const dir = process.env.E2E_NOTE_DIR ?? join(tmpdir(), 'uroprotocol-e2e');

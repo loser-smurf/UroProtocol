@@ -18,6 +18,7 @@
     let syncing = $state(false);
     let error = $state('');
     let understood = $state(false);
+    let downloaded = $state(false);
     let current: SessionNote | null = $state(null);
     let link = $state('');
     let preparing = $state(false);
@@ -66,12 +67,25 @@
         }
     }
 
-    /** A fresh note for this deposit: saved as a file right away, and encrypted in this browser. */
+    /** A fresh note for this deposit, kept encrypted in this browser; the file is optional. */
     async function newNote(): Promise<SessionNote> {
         if (!synced) throw new Error('the pool is not synced yet');
         const note = await prover.call('generateNote', [synced.pool, choice.denomination]);
-        downloadNote(note, choice.label);
-        return addNote(note, choice);
+        const n = await addNote(note, choice);
+        // Without a verified browser copy the file is the only one: save it right away.
+        if (!n.vaultId) saveFile(n);
+        return n;
+    }
+
+    function saveFile(n: SessionNote) {
+        downloadNote(n.note, n.choice.label);
+        downloaded = true;
+    }
+
+    /** At least one copy of the note exists besides this page's memory (FE3, FE16). */
+    const kept = $derived(keptOf(current, downloaded));
+    function keptOf(c: SessionNote | null, file: boolean): boolean {
+        return c !== null && (c.vaultId !== null || file);
     }
 
     async function prepareNote() {
@@ -88,7 +102,7 @@
     }
 
     async function deposit() {
-        if (!synced || !current || !understood || sending || sent) return;
+        if (!synced || !current || !kept || !understood || sending || sent) return;
         error = '';
         sending = true;
         try {
@@ -116,7 +130,7 @@
     }
 
     async function useLink() {
-        if (!synced || !current || !understood || sending || sent) return;
+        if (!synced || !current || !kept || !understood || sending || sent) return;
         error = '';
         try {
             const body = await prover.call('depositBody', [current.note]);
@@ -155,6 +169,7 @@
         tracked = null;
         link = '';
         understood = false;
+        downloaded = false;
     }
 </script>
 
@@ -199,36 +214,42 @@
             later.
         </p>
         {#if !current}
-            <button onclick={prepareNote} disabled={preparing || syncing} data-testid="generate">Download deposit note</button>
+            <button onclick={prepareNote} disabled={preparing || syncing} data-testid="generate">Create deposit note</button>
+        {/if}
+        {#if current}
+            <p class="muted" data-testid="note-saved">
+                {#if current.vaultId}The note is kept in this browser, encrypted.{/if}
+                {#if downloaded}Note file downloaded.{/if}
+                <button onclick={() => current && saveFile(current)} data-testid="download-note"
+                    >{downloaded ? 'Download it again' : 'Also download the note file (recommended)'}</button
+                >
+            </p>
         {/if}
         <label class="check">
-            <input type="checkbox" disabled={!current || sending} bind:checked={understood} data-testid="confirm-saved" />
-            I saved the note file. This browser also keeps an encrypted copy, but clearing site data, a private
-            window or another device loses it: the file is the copy that lasts.
+            <input type="checkbox" disabled={!kept || sending} bind:checked={understood} data-testid="confirm-saved" />
+            {#if downloaded}
+                I saved the note file. Without it (or this browser's copy) the deposit cannot be withdrawn.
+            {:else}
+                I understand the note is only in this browser: clearing site data, a private window or losing this
+                device loses the deposit for good. A downloaded file prevents that.
+            {/if}
         </label>
         <div class="row">
             <button
                 class="primary big"
                 onclick={deposit}
-                disabled={!current || !understood || !connected || sending || syncing}
+                disabled={!kept || !understood || !connected || sending || syncing}
                 data-testid="deposit"
             >
                 {sending ? 'Confirm in your wallet…' : `Deposit ${choice.label}`}
             </button>
-            <button onclick={useLink} disabled={!current || !understood || sending || syncing} data-testid="show-link">Without a wallet: ton:// link</button>
+            <button onclick={useLink} disabled={!kept || !understood || sending || syncing} data-testid="show-link">Without a wallet: ton:// link</button>
         </div>
         {#if !connected}<p class="muted">Connect a testnet wallet (top right) to deposit with one button.</p>{/if}
         {#if current && !session.stored}
             <p class="warn" data-testid="no-browser-copy">
                 This browser cannot keep a copy of the note (private window or storage blocked): the file is the only
                 copy.
-            </p>
-        {/if}
-        {#if current}
-            <p class="muted" data-testid="note-saved">
-                Note file downloaded. <button onclick={() => current && downloadNote(current.note, choice.label)}
-                    >Download it again</button
-                >
             </p>
         {/if}
         {#if link}

@@ -148,6 +148,17 @@ export async function saveNote(note: string, denomination: string, createdAt: nu
     return id;
 }
 
+/** Reads a record back and decrypts it: true only if it holds exactly `note`. */
+export async function readBack(id: string, note: string): Promise<boolean> {
+    try {
+        const db = await open();
+        const r = await request<StoredRecord | undefined>(db.transaction(NOTES).objectStore(NOTES).get(id));
+        return r !== undefined && (await decrypt(r)).note === note;
+    } catch {
+        return false;
+    }
+}
+
 /** Marks a stored note as sent to the pool. */
 export async function markSent(v: VaultNote): Promise<void> {
     await put(await encrypt(v.id, { note: v.note, denomination: v.denomination, createdAt: v.createdAt, sent: true }));

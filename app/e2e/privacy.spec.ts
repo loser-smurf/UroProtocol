@@ -91,8 +91,14 @@ test('deposit, check and withdraw screens talk only to allowed hosts and never l
     await expect(page.getByTestId('confirm-saved')).toBeDisabled();
     await expect(page.getByTestId('deposit')).toBeDisabled();
     await expect(page.getByTestId('show-link')).toBeDisabled();
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('generate').click()]);
+    // Owner's decision 2026-11-24: the note is kept encrypted in the browser; the file is optional.
+    await page.getByTestId('generate').click();
+    await expect(page.getByTestId('note-saved')).toContainText('kept in this browser');
+    await expect(page.getByTestId('confirm-saved')).toBeEnabled();
+    await expect(page.getByTestId('confirm-saved').locator('..')).toContainText('only in this browser');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-note').click()]);
     expect(download.suggestedFilename()).toBe('uroprotocol-testnet-1TON.note');
+    await expect(page.getByTestId('confirm-saved').locator('..')).toContainText('I saved the note file');
     const file = await download.path();
     const note = (await readFile(file, 'utf8')).trim();
     expect(note).toMatch(/^tonpool-v1-testnet-0:[0-9a-f]{64}-1000000000-[0-9a-f]+$/);
@@ -149,7 +155,8 @@ test('the browser keeps the note only encrypted, restores it after a reload and 
     // FE4, FE14-FE17 (owner's decision 2026-11-24): an encrypted copy besides the file.
     await setup(page);
     await page.goto('/');
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('generate').click()]);
+    await page.getByTestId('generate').click();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-note').click()]);
     const note = (await readFile((await download.path())!, 'utf8')).trim();
     const secret = noteSecret(note);
     const toHex = (t: string) => Buffer.from(t, 'utf8').toString('hex');
@@ -205,13 +212,29 @@ test('the browser keeps the note only encrypted, restores it after a reload and 
     await page.getByTestId('tab-withdraw').click();
     await expect(page.getByTestId('unreadable-notes')).toBeVisible();
     await page.getByTestId('tab-deposit').click();
-    const [d2] = await Promise.all([page.waitForEvent('download'), page.getByTestId('generate').click()]);
-    expect(d2.suggestedFilename()).toBe('uroprotocol-testnet-1TON.note');
+    await page.getByTestId('generate').click();
+    await expect(page.getByTestId('note-saved')).toContainText('kept in this browser');
     await page.getByTestId('tab-withdraw').click();
     page.once('dialog', (d) => d.accept());
     await page.getByTestId('forget-all').click();
     await expect(page.getByTestId('session-note-0')).toHaveCount(0);
     await expect.poll(async () => (await vaultDump(page)).records.length).toBe(0);
+});
+
+test('without browser storage the note file is saved at once and required', async ({ page }) => {
+    // FE16: a private window or blocked storage must never leave the note only in memory.
+    await setup(page);
+    await page.addInitScript(() => {
+        Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });
+    });
+    await page.goto('/');
+    await expect(page.getByTestId('deposit-amount')).toBeVisible();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('generate').click()]);
+    expect(download.suggestedFilename()).toBe('uroprotocol-testnet-1TON.note');
+    await expect(page.getByTestId('no-browser-copy')).toBeVisible();
+    await expect(page.getByTestId('note-saved')).not.toContainText('kept in this browser');
+    await expect(page.getByTestId('confirm-saved').locator('..')).toContainText('I saved the note file');
+    await expect(page.getByTestId('confirm-saved')).toBeEnabled();
 });
 
 test('an unavailable archive falls back immediately and a stalled response can be retried', async ({ page }) => {
@@ -246,7 +269,8 @@ test('an unavailable archive falls back immediately and a stalled response can b
     await expect(page.getByTestId('anonymity-set')).toBeVisible();
     expect(archiveCalls).toBe(2);
 
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('generate').click()]);
+    await page.getByTestId('generate').click();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-note').click()]);
     stall = true;
     await page.getByTestId('tab-withdraw').click();
     await page.getByTestId('withdraw-file').setInputFiles(await download.path());

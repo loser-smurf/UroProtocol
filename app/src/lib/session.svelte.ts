@@ -11,7 +11,7 @@ export interface SessionNote {
     createdAt: number;
     /** Set once the deposit was sent. */
     sent: boolean;
-    /** Its encrypted record in this browser, if it could be stored. */
+    /** Its encrypted record in this browser, set only once it was stored and read back. */
     vaultId: string | null;
 }
 
@@ -49,12 +49,19 @@ export async function loadSaved(): Promise<void> {
     }
 }
 
-/** A new note: kept in memory and, encrypted, in this browser. */
+/** A new note: kept in memory and, encrypted, in this browser. `vaultId` is set only if the
+ * stored copy was read back and decrypted to the same note: only then may a deposit go ahead
+ * without the file (owner's decision 2026-11-24, FE16). */
 export async function addNote(note: string, choice: PoolChoice): Promise<SessionNote> {
     const n: SessionNote = { note, choice, createdAt: Date.now(), sent: false, vaultId: null };
     try {
-        n.vaultId = await vault.saveNote(note, choice.denomination, n.createdAt);
-        void vault.askToPersist();
+        const id = await vault.saveNote(note, choice.denomination, n.createdAt);
+        if (await vault.readBack(id, note)) {
+            n.vaultId = id;
+            void vault.askToPersist();
+        } else {
+            session.stored = false;
+        }
     } catch {
         session.stored = false;
     }
