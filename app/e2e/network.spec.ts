@@ -60,7 +60,7 @@ test('mainnet by default with its own pool, toncenter and warning; the Mode tab 
     await page.goto('/');
 
     await expect(page.getByTestId('net-chip')).toHaveText('Mainnet');
-    await expect(page.getByTestId('mainnet-banner')).toContainText('real TON');
+    // No banner on mainnet; the risk is stated in the Mode tab.
     await expect(page.getByTestId('insecure')).toHaveCount(0);
     // A mainnet note for the mainnet pool, and a link to the mainnet pool's address.
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-note').click()]);
@@ -79,9 +79,9 @@ test('mainnet by default with its own pool, toncenter and warning; the Mode tab 
     // Switch to testnet: the page reloads on it.
     await page.getByTestId('tab-dev').click();
     await expect(page.getByTestId('net-mainnet')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('network')).toContainText('Unaudited');
     await page.getByTestId('net-testnet').click();
     await expect(page.getByTestId('net-chip')).toHaveText('Testnet');
-    await expect(page.getByTestId('mainnet-banner')).toHaveCount(0);
     await expect(page.getByTestId('insecure')).toBeVisible();
     const before = seen.length;
     await page.getByTestId('tab-deposit').click();

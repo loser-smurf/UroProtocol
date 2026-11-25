@@ -44,10 +44,8 @@
 
 <main class="shell narrow">
     {#if NETWORK === 'mainnet'}
-        <p class="warn banner" data-testid="mainnet-banner">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z" /><path d="M12 10v5M12 18v.5" /></svg>
-            {t('net.banner')}
-        </p>
+        <!-- No banner on mainnet (owner's decision 2026-11-25); the risk is stated in the Mode tab
+             and in Docs. -->
     {:else if devMode.on}
         <p class="warn" data-testid="insecure">{t('app.insecure')}</p>
     {:else}
