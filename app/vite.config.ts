@@ -36,7 +36,7 @@ export default defineConfig({
             // TON Connect manifest (12.2), from APP_URL so it is part of the reproducible build.
             name: 'uro-tonconnect-manifest',
             generateBundle() {
-                const manifest = { url: APP_URL, name: 'UroProtocol (testnet)', iconUrl: `${APP_URL}/icon.png` };
+                const manifest = { url: APP_URL, name: 'UroProtocol', iconUrl: `${APP_URL}/icon.png` };
                 this.emitFile({
                     type: 'asset',
                     fileName: 'tonconnect-manifest.json',

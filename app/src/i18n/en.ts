@@ -112,7 +112,7 @@ export const en = {
     'wallet.connectedShort': 'Connected: {address}',
     'wallet.failed': 'The wallet list could not be loaded. Try again.',
     'wallet.mainnetHow': 'How to switch',
-    'wallet.mainnetSteps': 'In the wallet settings, switch it to testnet or add a testnet account, then connect again.',
+    'wallet.mainnetSteps': 'In the wallet settings, switch it to {net} or add a {net} account, then connect again.',
     'wallet.retry': 'Try again',
     'wallet.scan': 'Scan with the phone camera or in your wallet app',
     'wallet.inBrowser': 'in this browser',
@@ -178,7 +178,7 @@ export const en = {
     'wallet.connectShort': 'Connect',
     'wallet.connect': 'Connect wallet',
     'wallet.pick':
-        'Pick a testnet wallet. Its TON Connect bridge will see your IP address, your wallet address and what you sign.',
+        'Pick a wallet on {net}. Its TON Connect bridge will see your IP address, your wallet address and what you sign.',
     'wallet.open': 'Open {name}',
     'wallet.approveMobile': 'Approve in the app, then come back to this page.',
     'wallet.approveExtension': 'Approve the connection in the {name} extension.',
@@ -186,7 +186,7 @@ export const en = {
     'wallet.faucetBefore': 'No testnet {coin}? Get some free from',
     'wallet.faucetAfter':
         "gives some for free. A 1 {coin} deposit needs about 1.23 {coin} plus the wallet's fee, a withdrawal about 0.05 {coin}.",
-    'wallet.mainnet': 'Your wallet is on mainnet. Switch it to Testnet.',
+    'wallet.mainnet': 'Your wallet is on another network. Switch it to {net}.',
     'wallet.declined': 'Connection declined.',
 
     'pool.actions': 'What to do',
@@ -260,7 +260,7 @@ export const en = {
     'deposit.button': 'Deposit {pool}',
     'deposit.confirmInWallet': 'Confirm in your wallet…',
     'deposit.link': 'Without a wallet: ton:// link',
-    'deposit.connectHint': 'Connect a testnet wallet (top right) to deposit with one button.',
+    'deposit.connectHint': 'Connect a wallet (top right) to deposit with one button.',
     'deposit.noBrowserCopy':
         'This browser cannot keep a copy of the note (private window or storage blocked): the file is the only copy.',
     'deposit.follow': 'I sent it with the link: follow the deposit',
@@ -272,7 +272,7 @@ export const en = {
     'deposit.inserting': 'On chain as leaf {leaf}; the pool is inserting it into the tree (5 steps, usually seconds)…',
     'deposit.waiting': 'Waiting for the deposit to appear on chain… ({min} min)',
     'deposit.slow':
-        "Taking longer than usual. Testnet sometimes delays the pool's messages (once by 34 minutes); the funds are safe and the page keeps checking.",
+        "Taking longer than usual. The network sometimes delays the pool's messages (on testnet once by 34 minutes); the funds are safe and the page keeps checking.",
     'deposit.explorer': 'Pool transactions in the explorer',
     'deposit.errNotSynced': 'the pool is not synced yet',
     'deposit.errRecheck': 'could not re-check the pool before sending: {error}',
@@ -322,7 +322,7 @@ export const en = {
     'withdraw.working': 'Working…',
     'withdraw.button': 'Withdraw {amount} {coin}',
     'withdraw.link': 'Without a wallet: ton:// link',
-    'withdraw.connectHint': 'Connect a testnet wallet (top right) to withdraw with one button, or pick a relayer.',
+    'withdraw.connectHint': 'Connect a wallet (top right) to withdraw with one button, or pick a relayer.',
     'withdraw.proofReady': 'Proof made and checked in this browser.',
     'withdraw.followLink': 'I sent it with the link: follow the withdrawal',
     'withdraw.sentToPool': 'Withdrawal sent.',

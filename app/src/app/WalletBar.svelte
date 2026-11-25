@@ -43,7 +43,7 @@
 
     function explain(message: string): string {
         if (/wrong network/i.test(message)) {
-            return t('wallet.mainnet');
+            return t('wallet.mainnet', { net: NETWORK === 'mainnet' ? 'Mainnet' : 'Testnet' });
         }
         if (/reject|declin/i.test(message)) return t('wallet.declined');
         return message;
@@ -236,7 +236,7 @@
                 {#if mainnet}
                     <details class="how">
                         <summary>{t('wallet.mainnetHow')}</summary>
-                        <p>{t('wallet.mainnetSteps')}</p>
+                        <p>{t('wallet.mainnetSteps', { net: NETWORK === 'mainnet' ? 'Mainnet' : 'Testnet' })}</p>
                     </details>
                 {/if}
                 <button class="primary" onclick={pick} data-testid="wallet-retry">{t('wallet.retry')}</button>

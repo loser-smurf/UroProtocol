@@ -5,7 +5,7 @@ import type { Module } from './types';
 export const en: Module[] = [
     {
         title: 'Introduction',
-        lead: 'A service that moves Gram so that **nobody can link** where the money came from and where it went. It runs on the **test network** only: test coins only.',
+        lead: 'A service that moves Gram so that **nobody can link** where the money came from and where it went. It runs on the **main network** (real Gram) and on the test network (switch in the Mode tab).',
         diagrams: [
             {
                 kind: 'flow',
@@ -24,10 +24,10 @@ export const en: Module[] = [
         ],
         cards: [
             {
-                title: 'Test network only',
+                title: 'Unaudited, trusted keys',
                 text: [
-                    'The keys of the circuit are test keys: anyone can forge a proof. **Never** put real money in.',
-                    'An MPC ceremony comes before any launch on the main network.',
+                    'The keys of the circuit were made by the project owner alone, not by an MPC ceremony: you trust that they kept nothing that lets them forge a proof.',
+                    'The code is **not audited**. Only put in what you can afford to lose.',
                 ],
                 color: 1,
             },
