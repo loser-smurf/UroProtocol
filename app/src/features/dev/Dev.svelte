@@ -3,7 +3,22 @@
     // technical details on every screen.
     import { t } from '../../i18n/index.svelte';
     import { devMode, setDevMode } from '../../lib/devmode.svelte';
+    import { NETWORK, setNetwork } from '../../lib/network';
 </script>
+
+<section class="card" data-testid="network">
+    <h2>{t('net.title')}</h2>
+    <p class="muted">{t('net.intro')}</p>
+    <div class="segmented" role="group" aria-label={t('net.title')}>
+        <button aria-pressed={NETWORK === 'mainnet'} onclick={() => setNetwork('mainnet')} data-testid="net-mainnet"
+            >{t('net.mainnet')}</button
+        >
+        <button aria-pressed={NETWORK === 'testnet'} onclick={() => setNetwork('testnet')} data-testid="net-testnet"
+            >{t('net.testnet')}</button
+        >
+    </div>
+    <p class="muted small">{NETWORK === 'mainnet' ? t('net.mainnetNote') : t('net.testnetNote')}</p>
+</section>
 
 <section class="card" data-testid="dev">
     <h2>{t('dev.title')}</h2>

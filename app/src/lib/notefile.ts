@@ -1,13 +1,15 @@
 // Note files: saved by the browser's download, read back with a file picker. The note is never
 // put in the URL or in any request; the browser keeps it only encrypted (vault.ts, FE4).
 
-/** Saves the note as a file. The file name carries no secret. */
+import { NETWORK } from './network';
+
+/** Saves the note as a file. The file name carries no secret (only the network and the pool). */
 export function downloadNote(note: string, denominationLabel: string): void {
     const blob = new Blob([`${note}\n`], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `uroprotocol-testnet-${denominationLabel.replace(/\s+/g, '')}.note`;
+    a.download = `uroprotocol-${NETWORK}-${denominationLabel.replace(/\s+/g, '')}.note`;
     document.body.appendChild(a);
     a.click();
     a.remove();

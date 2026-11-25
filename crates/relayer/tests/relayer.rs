@@ -8,12 +8,12 @@ use ark_bls12_381::Fr;
 use cli::pool::canonical_address;
 use common::field::to_be_bytes;
 use common::messages::{ProofBytes, parse_withdraw, withdraw_body};
-use common::note::{NoteEnvelope, TonAddress};
+use common::note::{Network, NoteEnvelope, TonAddress};
 use common::ton_address::{base64_encode, to_raw};
 use common::ton_cell::{nullifier_address, nullifier_code, parse_boc, serialize_boc};
 use relayer::{ChainView, PoolSetup, Relayer, Sender};
 
-const PK: &[u8] = prover::PROVING_KEY;
+const PK: &[u8] = prover::TESTNET_PROVING_KEY;
 const DENOMINATION: u128 = 1_000_000_000;
 const MIN: u128 = 43_146_672;
 /// This pool's relayer fee at today's prices (the minimum + 15 % rounded up to
@@ -21,7 +21,7 @@ const MIN: u128 = 43_146_672;
 const FEE: u128 = cli::pool::relayer_fee(DENOMINATION, MIN).unwrap();
 
 fn pool() -> TonAddress {
-    canonical_address(DENOMINATION)
+    canonical_address(Network::Testnet, DENOMINATION)
 }
 fn addr(b: u8) -> TonAddress {
     TonAddress { workchain: 0, hash: [b; 32] }
@@ -90,18 +90,18 @@ struct Case {
 }
 
 fn case(max_checks: usize) -> Case {
-    let note = prover::generate_note(&to_raw(&pool()), DENOMINATION).unwrap().to_string();
+    let note = prover::generate_note(Network::Testnet, &to_raw(&pool()), DENOMINATION).unwrap().to_string();
     let c = NoteEnvelope::parse(&note).unwrap().note.commitment();
     let leaves = vec![Fr::from(11u64), c, Fr::from(13u64)];
     let world = Shared::default();
     world.0.lock().unwrap().roots.push(prover::build_tree(&leaves).unwrap().root());
-    let key = prover::load_proving_key(PK).unwrap();
+    let key = prover::load_proving_key(Network::Testnet, PK).unwrap();
     let relayer = Relayer::new(relayer_addr(), key, one_pool(&world), Box::new(world.clone()), max_checks);
     Case { world, relayer, note, leaves }
 }
 
 fn proof_body(c: &Case, recipient: TonAddress, relayer: TonAddress, fee: u128) -> Vec<u8> {
-    let key = prover::load_proving_key(PK).unwrap();
+    let key = prover::load_proving_key(Network::Testnet, PK).unwrap();
     prover::prove(&key, &c.note, &c.leaves, &to_raw(&recipient), &to_raw(&relayer), fee).unwrap().body_boc
 }
 
@@ -280,11 +280,12 @@ fn a_note_the_pool_refused_can_be_sent_again_after_the_wait() {
     // RL13: the first send reached the pool, which refused it (prices rose, say): no nullifier
     // account appears. After the wait the same note goes through again, re-checked in full.
     let mut c = case(4);
-    c.relayer = c.relayer.with_retry_after(Duration::from_millis(300));
+    // Long enough that checking a proof under a loaded test run never outlasts it.
+    c.relayer = c.relayer.with_retry_after(Duration::from_millis(1500));
     let body = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
     c.relayer.relay(&p(), &b64(&body)).unwrap();
     assert_eq!(c.relayer.relay(&p(), &b64(&body)).unwrap_err().status, 409); // within the wait
-    std::thread::sleep(Duration::from_millis(400));
+    std::thread::sleep(Duration::from_millis(1600));
     c.relayer.relay(&p(), &b64(&body)).unwrap();
     assert_eq!(c.world.0.lock().unwrap().sent.len(), 2);
     // Once the nullifier account exists (the note is spent), never again, whatever the wait.
@@ -310,7 +311,7 @@ fn the_default_wait_is_ten_minutes() {
         }
     }
     let c = case(4);
-    let key = prover::load_proving_key(PK).unwrap();
+    let key = prover::load_proving_key(Network::Testnet, PK).unwrap();
     let r = Relayer::new(relayer_addr(), key, one_pool(&c.world), Box::new(Failing), 4);
     let body = proof_body(&c, addr(0xa1), relayer_addr(), FEE);
     assert_eq!(r.relay(&p(), &b64(&body)).unwrap_err().status, 502);
@@ -431,12 +432,13 @@ struct Queue {
 }
 
 fn queue(n: usize, queue_len: usize) -> Queue {
-    let notes: Vec<String> =
-        (0..n).map(|_| prover::generate_note(&to_raw(&pool()), DENOMINATION).unwrap().to_string()).collect();
+    let notes: Vec<String> = (0..n)
+        .map(|_| prover::generate_note(Network::Testnet, &to_raw(&pool()), DENOMINATION).unwrap().to_string())
+        .collect();
     let leaves: Vec<Fr> = notes.iter().map(|n| NoteEnvelope::parse(n).unwrap().note.commitment()).collect();
     let world = Shared::default();
     world.0.lock().unwrap().roots.push(prover::build_tree(&leaves).unwrap().root());
-    let key = prover::load_proving_key(PK).unwrap();
+    let key = prover::load_proving_key(Network::Testnet, PK).unwrap();
     let bodies = notes
         .iter()
         .map(|n| prover::prove(&key, n, &leaves, &to_raw(&addr(0xa1)), &to_raw(&relayer_addr()), FEE).unwrap().body_boc)
@@ -582,13 +584,13 @@ fn a_client_that_leaves_during_its_send_does_not_let_the_next_send_start() {
 #[test]
 fn one_relayer_serves_every_pool_and_a_proof_only_for_its_own() {
     // The 1 TON pool (case) and the 10 TON pool, each with its own chain view.
-    let ten = canonical_address(10_000_000_000);
+    let ten = canonical_address(Network::Testnet, 10_000_000_000);
     let c = case(4);
     let ten_world = Shared::default();
-    let ten_note = prover::generate_note(&to_raw(&ten), 10_000_000_000).unwrap().to_string();
+    let ten_note = prover::generate_note(Network::Testnet, &to_raw(&ten), 10_000_000_000).unwrap().to_string();
     let ten_leaves = vec![NoteEnvelope::parse(&ten_note).unwrap().note.commitment()];
     ten_world.0.lock().unwrap().roots.push(prover::build_tree(&ten_leaves).unwrap().root());
-    let key = prover::load_proving_key(PK).unwrap();
+    let key = prover::load_proving_key(Network::Testnet, PK).unwrap();
     let ten_body = prover::prove(&key, &ten_note, &ten_leaves, &to_raw(&addr(0xa2)), &to_raw(&relayer_addr()), FEE)
         .unwrap()
         .body_boc;
@@ -622,7 +624,7 @@ fn one_relayer_serves_every_pool_and_a_proof_only_for_its_own() {
     let e = r.relay(&p(), &b64(&ten_body)).unwrap_err();
     assert_eq!(e.status, 400, "{e:?}");
     // A pool it does not serve, or not an address.
-    let fifty = to_raw(&canonical_address(50_000_000_000));
+    let fifty = to_raw(&canonical_address(Network::Testnet, 50_000_000_000));
     assert!(r.relay(&fifty, &b64(&one_body)).unwrap_err().reason.contains("does not serve"));
     assert_eq!(r.relay("nope", &b64(&one_body)).unwrap_err().status, 400);
     assert!(sender.0.lock().unwrap().sent.is_empty());
@@ -636,7 +638,7 @@ fn one_relayer_serves_every_pool_and_a_proof_only_for_its_own() {
     ten_world.0.lock().unwrap().down = true;
     let r2 = Relayer::new(
         relayer_addr(),
-        prover::load_proving_key(PK).unwrap(),
+        prover::load_proving_key(Network::Testnet, PK).unwrap(),
         vec![
             PoolSetup { pool: pool(), denomination: DENOMINATION, chain: Box::new(c.world.clone()) },
             PoolSetup { pool: ten, denomination: 10_000_000_000, chain: Box::new(ten_world.clone()) },
@@ -650,7 +652,7 @@ fn one_relayer_serves_every_pool_and_a_proof_only_for_its_own() {
     c.world.0.lock().unwrap().down = true;
     let r3 = Relayer::new(
         relayer_addr(),
-        prover::load_proving_key(PK).unwrap(),
+        prover::load_proving_key(Network::Testnet, PK).unwrap(),
         vec![PoolSetup { pool: pool(), denomination: DENOMINATION, chain: Box::new(c.world.clone()) }],
         Box::new(Shared::default()),
         4,

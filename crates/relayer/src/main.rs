@@ -17,7 +17,7 @@ use ark_bls12_381::Fr;
 use cli::chain::{Chain, Toncenter};
 use cli::pool::{DENOMINATIONS, canonical_address};
 use common::field::to_be_bytes;
-use common::note::TonAddress;
+use common::note::{Network, TonAddress};
 use common::ton_address::parse_address;
 use relayer::{ChainView, PoolSetup, Relayer, Sender};
 
@@ -102,7 +102,7 @@ fn main() -> ExitCode {
         eprintln!("error: set RELAYER_ADDRESS to the address of the Acton wallet that sends (relayer-testnet-v2)");
         return ExitCode::FAILURE;
     };
-    let key = match prover::load_proving_key(prover::PROVING_KEY) {
+    let key = match prover::load_proving_key(Network::Testnet, prover::TESTNET_PROVING_KEY) {
         Ok(k) => k,
         Err(e) => {
             eprintln!("error: {e}");
@@ -118,7 +118,7 @@ fn main() -> ExitCode {
     let pools = DENOMINATIONS
         .iter()
         .map(|&denomination| {
-            let pool = canonical_address(denomination);
+            let pool = canonical_address(Network::Testnet, denomination);
             PoolSetup { pool, denomination, chain: Box::new(Live { chain: chain.clone(), pool }) }
         })
         .collect();

@@ -17,16 +17,18 @@ if grep -nE 'MerkleHarness|ToyMultiplyVerifier' scripts/*.tolk; then fail "a scr
 # Spec §1b: the exposed wallet deployer-v5 is never used by a script (only named in comments).
 if grep -nE '^[^/]*"deployer-v5"' scripts/*.tolk; then fail "a script uses the exposed wallet deployer-v5"; fi
 
-# Spec §1b: one active key set. The web client loads the proving key of keys/ACTIVE.
-active=$(tr -d '[:space:]' < keys/ACTIVE)
-grep -q "keys/$active/withdraw_pk.bin?url" app/src/lib/worker.ts || fail "app/src/lib/worker.ts does not load keys/$active"
-grep -q "keys/$active/keys.sha256" crates/prover/src/lib.rs || fail "crates/prover pins another key set than keys/$active"
-# The INSECURE test keys are loaded only by tests, test generators and the active-set plumbing
-# above; once testnet-v2 is active, nothing outside tests may name them.
-if [ "$active" = testnet-v2 ]; then
-    if git grep -nE 'keys/insecure-test|insecure_setup\(' -- crates app/src web scripts ':!*tests*' ':!scripts/check_repo.sh'; then
-        fail "the INSECURE test keys are referenced outside tests"
-    fi
+# Spec §1b: one active key set per network (keys/ACTIVE: "<network> <set>"). The web client loads
+# and the prover pins exactly those; the INSECURE test set is never one of them.
+for net in testnet mainnet; do
+    set=$(sed -n "s/^$net \([a-z0-9-]*\)$/\1/p" keys/ACTIVE)
+    [ -n "$set" ] || fail "keys/ACTIVE names no key set for $net"
+    [ "$set" != insecure-test ] || fail "the INSECURE test keys are active for $net"
+    grep -q "keys/$set/withdraw_pk.bin?url" app/src/lib/worker.ts || fail "app/src/lib/worker.ts does not load keys/$set"
+    grep -q "keys/$set/keys.sha256" crates/prover/src/lib.rs || fail "crates/prover does not pin keys/$set"
+done
+# The INSECURE test keys are named only by tests and the test generators.
+if git grep -nE 'keys/insecure-test|insecure_setup\(' -- crates app/src web scripts ':!*tests*' ':!scripts/check_repo.sh'; then
+    fail "the INSECURE test keys are referenced outside tests"
 fi
 
 # P6: the pool's message union is exactly the six documented messages.

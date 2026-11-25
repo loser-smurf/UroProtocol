@@ -2,7 +2,7 @@
 //! whole, strictly. Threat model IX10, IX11. Values are fake test data.
 
 use ark_bls12_381::Fr;
-use common::note::TonAddress;
+use common::note::{Network, TonAddress};
 use poolsync::history::{Deposit, History};
 use poolsync::pool::{DENOMINATIONS, canonical_address};
 use poolsync::snapshot::{BUNDLE_FORMAT, bundle_to_json, from_bundle_json, from_json, to_json};
@@ -22,7 +22,11 @@ fn history(seed: u64) -> History {
 }
 
 fn pools() -> Vec<(TonAddress, History)> {
-    DENOMINATIONS.iter().enumerate().map(|(i, d)| (canonical_address(*d), history(10 * i as u64 + 1))).collect()
+    DENOMINATIONS
+        .iter()
+        .enumerate()
+        .map(|(i, d)| (canonical_address(Network::Testnet, *d), history(10 * i as u64 + 1)))
+        .collect()
 }
 
 #[test]

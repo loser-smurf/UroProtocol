@@ -1,5 +1,5 @@
 // TON Connect (12.2): the SDK only, our own UI. Analytics off, the wallets list from our own
-// origin (no config.ton.org), testnet only. The bridge of the chosen wallet still sees the IP,
+// origin (no config.ton.org), on the page's network only. The bridge of the chosen wallet still sees the IP,
 // the wallet address and the transaction to sign (FE7, question 61).
 import TonConnect, {
     CHAIN,
@@ -10,6 +10,7 @@ import TonConnect, {
     type WalletInfo,
     type WalletInfoRemote,
 } from '@tonconnect/sdk';
+import { NETWORK } from './network';
 
 const here = (path: string) => new URL(path, window.location.href).href;
 
@@ -21,7 +22,9 @@ export const connector = new TonConnect({
     // another tab or on the phone, and the wallet's answer must not be missed.
     disableAutoPauseConnection: true,
 });
-connector.setConnectionNetwork(CHAIN.TESTNET);
+// The wallet must be on the page's network (spec §1b).
+const CHAIN_ID = NETWORK === 'mainnet' ? CHAIN.MAINNET : CHAIN.TESTNET;
+connector.setConnectionNetwork(CHAIN_ID);
 
 export type { Wallet, WalletInfo, WalletInfoRemote };
 
@@ -71,10 +74,10 @@ export function connect(w: WalletInfo): string | null {
 export async function send(address: string, amount: string, payload: string): Promise<void> {
     const w = connector.wallet;
     if (!w) throw new Error('connect a wallet first');
-    if (w.account.chain !== CHAIN.TESTNET) throw new Error('the wallet is not on testnet');
+    if (w.account.chain !== CHAIN_ID) throw new Error(`the wallet is not on ${NETWORK}`);
     await connector.sendTransaction({
         validUntil: Math.floor(Date.now() / 1000) + 300,
-        network: CHAIN.TESTNET,
+        network: CHAIN_ID,
         messages: [{ address, amount, payload }],
     });
 }

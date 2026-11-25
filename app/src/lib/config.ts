@@ -1,6 +1,7 @@
 // Pools this client offers (12.3, spec §30: 1, 10, 50, 100 and 1000 TON). Each one is accepted only
 // at the address computed in WASM from the embedded pool code and its denomination (FE5).
-import { TONCENTER } from '../../csp.config.ts';
+import { TONCENTER_MAINNET, TONCENTER_TESTNET } from '../../csp.config.ts';
+import { NETWORK } from './network';
 
 export interface PoolChoice {
     /** Nanoton per deposit and withdrawal. */
@@ -18,12 +19,12 @@ export const POOLS: PoolChoice[] = [
 /** Largest gas and storage part of a deposit the client accepts (same bound as the CLI). */
 export const MAX_DEPOSIT_GAS = 500_000_000n;
 
-export const TONCENTER_API = `${TONCENTER}/api/v2`;
-export const INDEXER_URL: string = __INDEXER__;
+export const TONCENTER_API = `${NETWORK === 'mainnet' ? TONCENTER_MAINNET : TONCENTER_TESTNET}/api/v2`;
+/** The indexer and the relayers of this build serve the testnet pools only (mainnet has neither
+ * yet: its pages read the full history from toncenter and withdraw from the user's wallet). */
+export const INDEXER_URL: string = NETWORK === 'testnet' ? __INDEXER__ : '';
 /** Relayers of this build (13.5); the CSP allows exactly these. */
-export const RELAYERS: string[] = __RELAYERS__;
-/** TON Connect chain id of testnet. */
-export const TESTNET_CHAIN = '-3';
+export const RELAYERS: string[] = NETWORK === 'testnet' ? __RELAYERS__ : [];
 /** Anonymity rules shared with the CLI (poolsync::client). */
 export const SMALL_SET = 20;
 
@@ -37,8 +38,8 @@ export const PRIVACY_LOW = 10;
 export const PRIVACY_GOOD = 50;
 
 /** Explorer for links the user may open (navigation, not fetched by the page). */
-export const EXPLORER = 'https://testnet.tonviewer.com';
-/** Testnet faucet bot. */
+export const EXPLORER = NETWORK === 'mainnet' ? 'https://tonviewer.com' : 'https://testnet.tonviewer.com';
+/** Testnet faucet bot (shown on testnet only). */
 export const FAUCET = 'https://t.me/testgiver_ton_bot';
 /** How often the trackers re-sync the pool while waiting (toncenter allows ~1 request/s). */
 export const TRACK_INTERVAL_MS = 15_000;

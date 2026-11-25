@@ -4,6 +4,7 @@
     import { onMount } from 'svelte';
     import { t } from '../i18n/index.svelte';
     import { devMode } from '../lib/devmode.svelte';
+    import { NETWORK } from '../lib/network';
     import { loadSaved } from '../lib/session.svelte';
     import LangSwitch from './LangSwitch.svelte';
     import { TABS } from './tabs';
@@ -35,14 +36,19 @@
         {/each}
     </nav>
     <div class="actions">
-        <span class="net" data-testid="net-chip"><i></i>Testnet</span>
+        <span class="net" data-testid="net-chip"><i></i>{NETWORK === 'mainnet' ? 'Mainnet' : 'Testnet'}</span>
         <LangSwitch />
         <WalletBar />
     </div>
 </header>
 
 <main class="shell narrow">
-    {#if devMode.on}
+    {#if NETWORK === 'mainnet'}
+        <p class="warn banner" data-testid="mainnet-banner">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z" /><path d="M12 10v5M12 18v.5" /></svg>
+            {t('net.banner')}
+        </p>
+    {:else if devMode.on}
         <p class="warn" data-testid="insecure">{t('app.insecure')}</p>
     {:else}
         <p class="warn banner" data-testid="insecure">

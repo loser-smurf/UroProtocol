@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { FAUCET } from '../lib/config';
+    import { NETWORK } from '../lib/network';
     import {
         connect,
         connectAnyLink,
@@ -223,7 +224,7 @@
                 data-testid="wallet-close">×</button
             >
         </div>
-        <p class="net"><span>{t('wallet.testnetBadge')}</span></p>
+        <p class="net"><span>{NETWORK === 'mainnet' ? t('net.mainnet') : t('wallet.testnetBadge')}</span></p>
 
         {#if phase === 'connected'}
             <p class="state ok" role="status" data-testid="wallet-connected">
@@ -303,9 +304,11 @@
             >
             <p class="muted">{t('wallet.privacyMore')}</p>
         </details>
-        <p class="muted tiny faucet">
-            {t('wallet.faucetBefore')} <a href={FAUCET} rel="noreferrer noopener" target="_blank">@testgiver_ton_bot</a>
-        </p>
+        {#if NETWORK === 'testnet'}
+            <p class="muted tiny faucet">
+                {t('wallet.faucetBefore')} <a href={FAUCET} rel="noreferrer noopener" target="_blank">@testgiver_ton_bot</a>
+            </p>
+        {/if}
         {#if devMode.on}
             <div class="dev" data-testid="wallet-dev">
                 <p class="tiny"><strong>{t('wallet.devBridges')}</strong></p>

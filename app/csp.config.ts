@@ -1,6 +1,8 @@
 // The only places the web client may talk to (threat model FE1). Changing this list is a
 // security change: update docs/spec.md §27 and the Playwright allowlist test with it.
-export const TONCENTER = 'https://testnet.toncenter.com';
+/** toncenter of each network; the page uses the one of the selected network (spec §1b). */
+export const TONCENTER_MAINNET = 'https://toncenter.com';
+export const TONCENTER_TESTNET = 'https://testnet.toncenter.com';
 /** TON Connect bridges of the wallets in public/wallets.json (FE7). */
 export const BRIDGES = [
     'https://bridge.tonapi.io',
@@ -18,7 +20,7 @@ export function parseRelayers(list: string): string[] {
 /** Sources for connect-src: the optional indexer (step 11) and relayers, fixed at build time. */
 export function connectSources(indexer: string, relayers: string[] = []): string[] {
     const origins = [...(indexer ? [indexer] : []), ...relayers].map((u) => new URL(u).origin);
-    return ["'self'", TONCENTER, ...BRIDGES, ...origins];
+    return ["'self'", TONCENTER_MAINNET, TONCENTER_TESTNET, ...BRIDGES, ...origins];
 }
 
 /** The policy. `header` adds what only an HTTP header can carry (frame-ancestors). */

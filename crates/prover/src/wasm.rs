@@ -4,7 +4,7 @@
 //! ```js
 //! import init, { generateNote, buildTree, ProvingKey, prove } from "./pkg/prover.js";
 //! await init();
-//! const key = new ProvingKey(new Uint8Array(await (await fetch("withdraw_pk.bin")).arrayBuffer()));
+//! const key = new ProvingKey("testnet", new Uint8Array(await (await fetch("withdraw_pk.bin")).arrayBuffer()));
 //! const { body, root, nullifierHash, leaf } = JSON.parse(prove(key, note, commitments, recipient, relayer, "0"));
 //! ```
 
@@ -13,13 +13,13 @@
 use ark_bls12_381::Fr;
 use common::field::{from_be_bytes, from_hex, to_hex};
 use common::messages::deposit_body;
-use common::note::{NoteEnvelope, TonAddress};
+use common::note::{Network, NoteEnvelope, TonAddress};
 use common::ton_address::{base64_encode, parse_address, to_friendly, to_raw};
 use common::ton_cell::serialize_boc;
 use poolsync::check::{Checked, check};
 use poolsync::client::{NoteView, history_from_transactions, note_view, withdraw_warnings};
 use poolsync::history::History;
-use poolsync::pool::{DENOMINATIONS, canonical_address, relayer_fee, transfer_link};
+use poolsync::pool::{DENOMINATIONS, canonical_address, is_testnet, relayer_fee, transfer_link};
 use poolsync::snapshot;
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
@@ -36,6 +36,11 @@ fn amount(s: &str, what: &str) -> Result<u128, JsError> {
     s.parse().map_err(|_| JsError::new(&format!("{what} is too large")))
 }
 
+/// `"mainnet"` or `"testnet"`, exactly.
+fn net(s: &str) -> Result<Network, JsError> {
+    Network::parse(s).map_err(|_| JsError::new("network must be \"mainnet\" or \"testnet\""))
+}
+
 fn leaves(commitments: Vec<String>) -> Result<Vec<Fr>, JsError> {
     commitments
         .iter()
@@ -46,10 +51,10 @@ fn leaves(commitments: Vec<String>) -> Result<Vec<Fr>, JsError> {
         .collect()
 }
 
-/// A fresh testnet note string for `pool` and `denomination` (nanoton). Keep it secret.
+/// A fresh note string of `network` for `pool` and `denomination` (nanoton). Keep it secret.
 #[wasm_bindgen]
-pub fn generateNote(pool: &str, denomination: &str) -> Result<String, JsError> {
-    let note = crate::generate_note(pool, amount(denomination, "denomination")?).map_err(err)?;
+pub fn generateNote(network: &str, pool: &str, denomination: &str) -> Result<String, JsError> {
+    let note = crate::generate_note(net(network)?, pool, amount(denomination, "denomination")?).map_err(err)?;
     Ok(note.as_str().to_owned())
 }
 
@@ -59,10 +64,10 @@ pub fn buildTree(commitments: Vec<String>) -> Result<String, JsError> {
     Ok(to_hex(&crate::build_tree(&leaves(commitments)?).map_err(err)?.root()))
 }
 
-/// The pinned SHA-256 of the proving key.
+/// The pinned SHA-256 of `network`'s proving key.
 #[wasm_bindgen]
-pub fn provingKeySha256() -> String {
-    crate::proving_key_sha256().to_owned()
+pub fn provingKeySha256(network: &str) -> Result<String, JsError> {
+    Ok(crate::proving_key_sha256(net(network)?).to_owned())
 }
 
 /// A proving key, accepted only if its SHA-256 equals the pinned hash.
@@ -71,10 +76,11 @@ pub struct ProvingKey(crate::LoadedKey);
 
 #[wasm_bindgen]
 impl ProvingKey {
-    /// Checks the hash, then loads the key.
+    /// Checks the hash against `network`'s pinned one, then loads the key. Its proofs are for
+    /// notes and pools of that network only.
     #[wasm_bindgen(constructor)]
-    pub fn new(bytes: &[u8]) -> Result<ProvingKey, JsError> {
-        crate::load_proving_key(bytes).map(ProvingKey).map_err(err)
+    pub fn new(network: &str, bytes: &[u8]) -> Result<ProvingKey, JsError> {
+        crate::load_proving_key(net(network)?, bytes).map(ProvingKey).map_err(err)
     }
 }
 
@@ -110,8 +116,11 @@ fn addr(s: &str, what: &str) -> Result<TonAddress, JsError> {
     parse_address(s).map(|p| p.address).map_err(|e| JsError::new(&format!("{what}: {e}")))
 }
 
-fn testnet_note(note: &str) -> Result<NoteEnvelope, JsError> {
-    NoteEnvelope::parse_for(note, crate::NETWORK).map_err(|e| JsError::new(&format!("note: {e}")))
+/// A note of either network, after its checksum. The network is checked where it matters: the
+/// pool must be a canonical pool of the selected network, and the proving key refuses a note
+/// of another network.
+fn any_note(note: &str) -> Result<NoteEnvelope, JsError> {
+    NoteEnvelope::parse(note).map_err(|e| JsError::new(&format!("note: {e}")))
 }
 
 fn root_arg(hex: &str) -> Result<Fr, JsError> {
@@ -140,18 +149,19 @@ fn history_arg(snapshot_json: &str, pool: &TonAddress) -> Result<History, JsErro
     snapshot::from_json(snapshot_json, pool).map_err(serr)
 }
 
-/// `{ raw, friendly }` of the canonical pool of this denomination (testnet,
-/// bounceable). Only the denominations in `DENOMINATIONS` have a pool (spec §30).
+/// `{ raw, friendly }` of `network`'s canonical pool of this denomination (bounceable, in that
+/// network's form). Only the denominations in `DENOMINATIONS` have a pool (spec §30).
 #[wasm_bindgen]
-pub fn canonicalPool(denomination: &str) -> Result<String, JsError> {
+pub fn canonicalPool(network: &str, denomination: &str) -> Result<String, JsError> {
+    let network = net(network)?;
     let d = amount(denomination, "denomination")?;
     if !DENOMINATIONS.contains(&d) {
         return Err(JsError::new("no canonical pool for this denomination"));
     }
-    let a = canonical_address(d);
+    let a = canonical_address(network, d);
     Ok(json!({
         "raw": to_raw(&a),
-        "friendly": to_friendly(&a, true, true),
+        "friendly": to_friendly(&a, true, is_testnet(network)),
     })
     .to_string())
 }
@@ -168,14 +178,15 @@ pub fn relayerFee(denomination: &str, withdrawMin: &str) -> Result<String, JsErr
         .ok_or_else(|| JsError::new("the pool's withdraw minimum is outside the expected range"))
 }
 
-/// `{ raw, bounceable, nonBounceable }` (testnet forms) of a raw or user-friendly address.
+/// `{ raw, bounceable, nonBounceable }` (in `network`'s form) of a raw or user-friendly address.
 #[wasm_bindgen]
-pub fn addressInfo(address: &str) -> Result<String, JsError> {
+pub fn addressInfo(network: &str, address: &str) -> Result<String, JsError> {
+    let testnet = is_testnet(net(network)?);
     let a = addr(address, "address")?;
     Ok(json!({
         "raw": to_raw(&a),
-        "bounceable": to_friendly(&a, true, true),
-        "nonBounceable": to_friendly(&a, false, true),
+        "bounceable": to_friendly(&a, true, testnet),
+        "nonBounceable": to_friendly(&a, false, testnet),
     })
     .to_string())
 }
@@ -230,18 +241,24 @@ fn view_json(v: &NoteView) -> Value {
     })
 }
 
-/// `{ pool, denomination }` of a testnet note, after its checksum. Nothing secret.
+/// `{ network, pool, denomination }` of a note, after its checksum. Nothing secret.
 #[wasm_bindgen]
 pub fn noteInfo(note: &str) -> Result<String, JsError> {
-    let env = testnet_note(note)?;
-    Ok(json!({ "pool": to_raw(&env.pool), "denomination": env.denomination.to_string() }).to_string())
+    let env = any_note(note)?;
+    Ok(json!({
+        "network": env.network.as_str(),
+        "pool": to_raw(&env.pool),
+        "denomination": env.denomination.to_string(),
+    })
+    .to_string())
 }
 
 /// The message for a note whose pool is a deprecated one (spec §1b), or `""` if it is not.
 #[wasm_bindgen]
-pub fn deprecatedPoolNotice(pool: &str) -> Result<String, JsError> {
+pub fn deprecatedPoolNotice(network: &str, pool: &str) -> Result<String, JsError> {
+    let network = net(network)?;
     let pool = addr(pool, "pool")?;
-    Ok(poolsync::pool::deprecated_pool(&pool).map(poolsync::pool::deprecated_message).unwrap_or_default())
+    Ok(poolsync::pool::deprecated_pool(network, &pool).map(poolsync::pool::deprecated_message).unwrap_or_default())
 }
 
 /// Where a note stands in a checked history (12.5): deposited, pending, spent, anonymity set.
@@ -254,7 +271,7 @@ pub fn noteStatus(
     rootHex: &str,
 ) -> Result<String, JsError> {
     let pool = addr(pool, "pool")?;
-    let env = testnet_note(note)?;
+    let env = any_note(note)?;
     let h = history_arg(snapshotJson, &pool)?;
     let c = checked(&h, nextIndex, rootHex)?;
     Ok(view_json(&note_view(&env, &pool, &h, &c).map_err(serr)?).to_string())
@@ -274,7 +291,7 @@ pub fn withdrawWarnings(
     nowSecs: f64,
 ) -> Result<String, JsError> {
     let pool = addr(pool, "pool")?;
-    let env = testnet_note(note)?;
+    let env = any_note(note)?;
     let h = history_arg(snapshotJson, &pool)?;
     let c = checked(&h, nextIndex, rootHex)?;
     let v = note_view(&env, &pool, &h, &c).map_err(serr)?;
@@ -287,21 +304,21 @@ pub fn withdrawWarnings(
 /// withdrawal (owner's decision 2026-11-24).
 #[wasm_bindgen]
 pub fn noteCommitment(note: &str) -> Result<String, JsError> {
-    Ok(to_hex(&testnet_note(note)?.note.commitment()))
+    Ok(to_hex(&any_note(note)?.note.commitment()))
 }
 
 /// The deposit body for a note (base64 BOC): the commitment only.
 #[wasm_bindgen]
 pub fn depositBody(note: &str) -> Result<String, JsError> {
-    let env = testnet_note(note)?;
+    let env = any_note(note)?;
     Ok(base64_encode(&serialize_boc(&deposit_body(&env.note.commitment())), false))
 }
 
-/// `ton://transfer` link (no bridge involved).
+/// `ton://transfer` link (no bridge involved), with the address in `network`'s form.
 #[wasm_bindgen]
-pub fn transferLink(to: &str, amountNanoton: &str, bodyBase64: &str) -> Result<String, JsError> {
+pub fn transferLink(network: &str, to: &str, amountNanoton: &str, bodyBase64: &str) -> Result<String, JsError> {
     let body = common::ton_address::base64_decode(bodyBase64).ok_or_else(|| JsError::new("body is not base64"))?;
-    Ok(transfer_link(&addr(to, "to")?, amount(amountNanoton, "amount")?, &body))
+    Ok(transfer_link(net(network)?, &addr(to, "to")?, amount(amountNanoton, "amount")?, &body))
 }
 
 /// Self-withdrawal proof (12.4) from a checked history: only against the pool's current
@@ -352,7 +369,7 @@ fn prove_checked(
     fee: &str,
 ) -> Result<String, JsError> {
     let pool_addr = addr(pool, "pool")?;
-    let env = testnet_note(note)?;
+    let env = any_note(note)?;
     let h = history_arg(snapshotJson, &pool_addr)?;
     let c = checked(&h, nextIndex, rootHex)?;
     if !c.current {

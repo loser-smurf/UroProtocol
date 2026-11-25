@@ -6,6 +6,7 @@ import type { BrowserContext, Page, Request } from '@playwright/test';
 export const ORIGIN = 'http://127.0.0.1:4173';
 export const ALLOWED_HOSTS = new Set([
     '127.0.0.1:4173',
+    'toncenter.com',
     'testnet.toncenter.com',
     'bridge.tonapi.io',
     'tonconnectbridge.mytonwallet.org',

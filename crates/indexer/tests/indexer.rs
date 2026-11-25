@@ -11,7 +11,7 @@ use cli::pool::canonical_address;
 use cli::snapshot::{bundle_to_json, from_bundle_json};
 use cli::sync::{Source, sync, sync_direct};
 use common::field::{from_be_bytes, to_be_bytes};
-use common::note::TonAddress;
+use common::note::{Network, TonAddress};
 use indexer::{Published, history_of, lists, pool_history, publish, refresh};
 
 const DENOMINATION: u128 = 1_000_000_000;
@@ -173,7 +173,7 @@ fn publishes_only_a_snapshot_that_matches_the_contract() {
     // ...and so is a pool whose denomination does not match the canonical address.
     let mut not_canonical = RealPool::new();
     not_canonical.denomination = 10_000_000_000;
-    assert!(pool_history(&not_canonical, &canonical_address(DENOMINATION)).is_err());
+    assert!(pool_history(&not_canonical, &canonical_address(Network::Testnet, DENOMINATION)).is_err());
 
     assert_eq!(published.read().unwrap().clone().unwrap(), served);
 }
@@ -230,7 +230,8 @@ impl Chain for Pools {
         if self.down.borrow().contains(pool) {
             return Err(CliError::new("toncenter: unavailable"));
         }
-        let d = cli::pool::DENOMINATIONS.into_iter().find(|d| canonical_address(*d) == *pool).unwrap();
+        let d =
+            cli::pool::DENOMINATIONS.into_iter().find(|d| canonical_address(Network::Testnet, *d) == *pool).unwrap();
         match method {
             "getDenomination" => return Ok(vec![num(d)]),
             "getDepositValue" => return Ok(vec![num(d + DEPOSIT_VALUE - DENOMINATION)]),
@@ -242,9 +243,9 @@ impl Chain for Pools {
 
 #[test]
 fn one_bundle_for_every_pool_and_a_failed_pool_keeps_its_lists() {
-    let one = canonical_address(DENOMINATION);
-    let ten = canonical_address(10_000_000_000);
-    let hundred = canonical_address(100_000_000_000);
+    let one = canonical_address(Network::Testnet, DENOMINATION);
+    let ten = canonical_address(Network::Testnet, 10_000_000_000);
+    let hundred = canonical_address(Network::Testnet, 100_000_000_000);
     let chain = Pools { real: RealPool::new(), down: RefCell::new(vec![hundred]) };
     let published: Published = Arc::new(RwLock::new(None));
     let mut served = lists(&[one, ten, hundred]);

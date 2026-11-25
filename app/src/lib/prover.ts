@@ -1,5 +1,6 @@
 // The page's side of the Worker: one request, one reply (plus progress for proofs).
 import type { Progress, Reply, Request } from './worker';
+import { NETWORK } from './network';
 
 export class Prover {
     private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
@@ -28,7 +29,7 @@ export class Prover {
         const id = this.next++;
         return new Promise((resolve, reject) => {
             this.pending.set(id, { resolve, reject, onProgress });
-            this.worker.postMessage({ id, method, args } satisfies Request);
+            this.worker.postMessage({ id, method, args, network: NETWORK } satisfies Request);
         });
     }
 

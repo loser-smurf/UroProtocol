@@ -32,23 +32,49 @@ pub mod wasm;
 
 /// Tree depth of the accepted pools (matches the verification key in the pool code).
 pub const DEPTH: usize = 20;
-/// The only network this prover makes notes and proofs for.
-pub const NETWORK: Network = Network::Testnet;
-
-/// The withdraw key set every client uses (`keys/<KEY_SET>/`). It must equal `keys/ACTIVE`, from
-/// which the pool code's verifier is generated (tested in `tests/prover.rs`). Switching sets is
-/// a change of this name, the two paths below and `app/src/lib/worker.ts`.
-pub const KEY_SET: &str = "testnet-v2";
-/// `keys.sha256` of that set: the pinned hashes of its proving and verification keys.
-pub const KEYS_SHA256: &str = include_str!("../../../keys/testnet-v2/keys.sha256");
-/// The proving key for the native clients (CLI, relayer, mass test). The browser fetches the same
-/// file as a separate asset instead, so it is not compiled into the WASM.
+/// The withdraw key set of each network (`keys/<set>/`). They must equal `keys/ACTIVE`, from which
+/// each network's pool code verifier is generated (tested in `tests/prover.rs`). Switching a set
+/// is a change of its name and paths below and in `app/src/lib/worker.ts` (scripts/switch_keys.sh).
+pub const TESTNET_KEY_SET: &str = "testnet-v2";
+pub const MAINNET_KEY_SET: &str = "mainnet-v1";
+/// `keys.sha256` of each set: the pinned hashes of its proving and verification keys.
+pub const TESTNET_KEYS_SHA256: &str = include_str!("../../../keys/testnet-v2/keys.sha256");
+pub const MAINNET_KEYS_SHA256: &str = include_str!("../../../keys/mainnet-v1/keys.sha256");
+/// The proving keys for the native clients (CLI, relayer, mass test). The browser fetches the same
+/// files as separate assets instead, so they are not compiled into the WASM.
 #[cfg(not(target_arch = "wasm32"))]
-pub const PROVING_KEY: &[u8] = include_bytes!("../../../keys/testnet-v2/withdraw_pk.bin");
+pub const TESTNET_PROVING_KEY: &[u8] = include_bytes!("../../../keys/testnet-v2/withdraw_pk.bin");
+#[cfg(not(target_arch = "wasm32"))]
+pub const MAINNET_PROVING_KEY: &[u8] = include_bytes!("../../../keys/mainnet-v1/withdraw_pk.bin");
 
-/// SHA-256 of the pinned proving key (`withdraw_pk.bin` in [`KEYS_SHA256`]).
-pub fn proving_key_sha256() -> &'static str {
-    KEYS_SHA256
+/// The key set of `network`.
+pub fn key_set(network: Network) -> &'static str {
+    match network {
+        Network::Testnet => TESTNET_KEY_SET,
+        Network::Mainnet => MAINNET_KEY_SET,
+    }
+}
+
+/// `keys.sha256` of `network`'s key set.
+pub fn keys_sha256(network: Network) -> &'static str {
+    match network {
+        Network::Testnet => TESTNET_KEYS_SHA256,
+        Network::Mainnet => MAINNET_KEYS_SHA256,
+    }
+}
+
+/// The proving key of `network` (native clients).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn proving_key(network: Network) -> &'static [u8] {
+    match network {
+        Network::Testnet => TESTNET_PROVING_KEY,
+        Network::Mainnet => MAINNET_PROVING_KEY,
+    }
+}
+
+/// SHA-256 of the pinned proving key of `network`.
+pub fn proving_key_sha256(network: Network) -> &'static str {
+    keys_sha256(network)
         .lines()
         .find_map(|l| l.strip_suffix("  withdraw_pk.bin"))
         .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -73,12 +99,12 @@ impl core::fmt::Display for ProverError {
 
 impl std::error::Error for ProverError {}
 
-/// A fresh testnet note for `pool` (raw or user-friendly address, workchain 0) with this
+/// A fresh note of `network` for `pool` (raw or user-friendly address, workchain 0) with this
 /// denomination. The returned string is the secret; it is zeroized when dropped.
-pub fn generate_note(pool: &str, denomination: u128) -> Result<Zeroizing<String>, ProverError> {
+pub fn generate_note(network: Network, pool: &str, denomination: u128) -> Result<Zeroizing<String>, ProverError> {
     let pool = parse_address(pool).map_err(|e| ProverError::new(format!("pool: {e}")))?.address;
     let env = NoteEnvelope {
-        network: NETWORK,
+        network,
         pool,
         denomination,
         note: Note::generate().map_err(|e| ProverError::new(e.to_string()))?,
@@ -95,6 +121,14 @@ pub fn build_tree(commitments: &[Fr]) -> Result<MerkleTree, ProverError> {
 pub struct LoadedKey {
     pk: ProvingKey<Bls12_381>,
     pvk: PreparedVerifyingKey<Bls12_381>,
+    /// The network whose pinned key this is: proofs are made and checked for it only.
+    network: Network,
+}
+
+impl LoadedKey {
+    pub fn network(&self) -> Network {
+        self.network
+    }
 }
 
 /// Lowercase hex SHA-256 of `bytes`.
@@ -102,17 +136,17 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Checks `bytes` against [`proving_key_sha256`], then deserializes them. The points are not
+/// Checks `bytes` against [`proving_key_sha256`] of `network`, then deserializes them. The points are not
 /// re-checked (subgroup, on-curve): the pinned hash already fixes every byte, and the checks
 /// would cost seconds in a browser.
-pub fn load_proving_key(bytes: &[u8]) -> Result<LoadedKey, ProverError> {
-    if sha256_hex(bytes) != proving_key_sha256() {
+pub fn load_proving_key(network: Network, bytes: &[u8]) -> Result<LoadedKey, ProverError> {
+    if sha256_hex(bytes) != proving_key_sha256(network) {
         return Err(ProverError::new("proving key hash mismatch: refusing a key that is not the pinned one"));
     }
     let pk = ProvingKey::<Bls12_381>::deserialize_uncompressed_unchecked(bytes)
         .map_err(|_| ProverError::new("proving key does not deserialize"))?;
     let pvk = Groth16::<Bls12_381>::process_vk(&pk.vk).map_err(|_| ProverError::new("bad verifying key"))?;
-    Ok(LoadedKey { pk, pvk })
+    Ok(LoadedKey { pk, pvk, network })
 }
 
 /// A withdraw proof and the message to send.
@@ -138,7 +172,8 @@ pub fn prove(
     relayer: &str,
     fee: u128,
 ) -> Result<ProveOutput, ProverError> {
-    let env = NoteEnvelope::parse_for(note, NETWORK).map_err(|e| ProverError::new(format!("note: {e}")))?;
+    // A note of another network than the key's is refused (WrongNetwork).
+    let env = NoteEnvelope::parse_for(note, key.network).map_err(|e| ProverError::new(format!("note: {e}")))?;
     let recipient = parse_address(recipient).map_err(|e| ProverError::new(format!("recipient: {e}")))?.address;
     let relayer = parse_address(relayer).map_err(|e| ProverError::new(format!("relayer: {e}")))?.address;
     if fee > env.denomination {
@@ -153,7 +188,7 @@ pub fn prove(
     let root = tree.root();
     let nullifier_hash = env.note.nullifier_hash();
     let ext =
-        ExtData::new(NETWORK, env.pool, recipient, relayer, fee).map_err(|e| ProverError::new(format!("{e:?}")))?;
+        ExtData::new(key.network, env.pool, recipient, relayer, fee).map_err(|e| ProverError::new(format!("{e:?}")))?;
     let public = withdraw::PublicInputs { root, nullifier_hash, ext_data_hash: ext.hash() };
     let private = withdraw::PrivateInputs {
         nullifier: env.note.nullifier(),
@@ -193,9 +228,9 @@ fn proof_bytes(proof: &Proof<Bls12_381>) -> Result<ProofBytes, ProverError> {
     })
 }
 
-/// Verifies a finished `Withdraw` body for `pool` on testnet, as the pool's verifier would:
-/// the points must be valid compressed curve points in the right subgroups, and the proof must
-/// verify for `[root, nullifierHash, extDataHash(testnet, pool, recipient, relayer, fee)]`.
+/// Verifies a finished `Withdraw` body for `pool` on the key's network, as the pool's verifier
+/// would: the points must be valid compressed curve points in the right subgroups, and the proof
+/// must verify for `[root, nullifierHash, extDataHash(network, pool, recipient, relayer, fee)]`.
 /// The relayer runs this before paying gas (threat model RL1, RL3).
 pub fn verify_withdraw(key: &LoadedKey, w: &ParsedWithdraw, pool: &TonAddress) -> Result<bool, ProverError> {
     let bad = |_| ProverError::new("proof points are not valid curve points");
@@ -204,7 +239,7 @@ pub fn verify_withdraw(key: &LoadedKey, w: &ParsedWithdraw, pool: &TonAddress) -
         b: G2Affine::deserialize_compressed(&w.b[..]).map_err(bad)?,
         c: G1Affine::deserialize_compressed(&w.c[..]).map_err(bad)?,
     };
-    let ext = ExtData::new(NETWORK, *pool, w.recipient, w.relayer, w.fee)
+    let ext = ExtData::new(key.network, *pool, w.recipient, w.relayer, w.fee)
         .map_err(|e| ProverError::new(format!("ext data: {e:?}")))?;
     Groth16::<Bls12_381>::verify_with_processed_vk(&key.pvk, &[w.root, w.nullifier_hash, ext.hash()], &proof)
         .map_err(|_| ProverError::new("verification failed"))

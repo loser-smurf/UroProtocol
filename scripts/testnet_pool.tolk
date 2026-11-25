@@ -12,6 +12,8 @@ import "@wrappers/Pool.gen"
 
 /// Deploys the testnet v2 pools (an Acton wallet the owner imports under this name).
 const DEPLOYER = "deployer-testnet-v2"
+/// Deploys the mainnet pools: with --tonconnect, the owner's wallet connected through TON Connect.
+const MAINNET_DEPLOYER = "deployer-mainnet-v1"
 /// Sends the relayer's withdrawals (`send_to_pool.tolk`, used by `tonpool-relayer`).
 const RELAYER = "relayer-testnet-v2"
 /// `deployer-v5`, the wallet of the INSECURE v2.1 pools: its mnemonic is exposed, so it must
@@ -23,6 +25,7 @@ fun requireFreshWallet(wallet: address) {
     expect(wallet != EXPOSED_WALLET).toBeTrue();
 }
 const TESTNET_GLOBAL_ID = -3
+const MAINNET_GLOBAL_ID = -239
 
 /// Denominations of the canonical pools (spec §30): 1, 10, 50, 100 and 1000 TON. The rest of the
 /// parameters as in spec §10 (depth 20 matches the INSECURE verification key).
@@ -45,20 +48,26 @@ fun testnetPool(denomination: int): Pool {
     });
 }
 
-/// With `--net`: fails unless the network's own config 19 is -3 (the script VM's local config
-/// says -239). In emulation: sets the local config to testnet. Returns whether broadcasting.
+/// With `--net`: fails unless the network's own config 19 is -3. In emulation: sets the local
+/// config to testnet. Returns whether broadcasting.
 fun requireTestnet(): bool {
+    return requireNetwork(TESTNET_GLOBAL_ID);
+}
+
+/// With `--net`: fails unless the network's own config 19 (fetched from the network) is
+/// `globalId`. In emulation: sets the local config to it. Returns whether broadcasting.
+fun requireNetwork(globalId: int): bool {
     if (net.isBroadcasting()) {
         val param = scripts.fetchConfig().get(19);
         expect(param.isFound).toBeTrue();
         val id = param.loadValue().beginParse().loadInt(32);
-        expect(id).toEqual(TESTNET_GLOBAL_ID);
-        println("network global id: {} (testnet)", id);
+        expect(id).toEqual(globalId);
+        println("network global id: {}", id);
         return true;
     }
-    println("emulation mode: nothing is sent (add --net testnet to broadcast)");
+    println("emulation mode: nothing is sent (add --net to broadcast)");
     var config = testing.getConfig();
-    config.set(19, beginCell().storeInt(TESTNET_GLOBAL_ID, 32).endCell());
+    config.set(19, beginCell().storeInt(globalId, 32).endCell());
     expect(testing.setConfig(config)).toBeTrue();
     return false;
 }

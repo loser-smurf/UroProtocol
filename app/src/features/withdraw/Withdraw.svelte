@@ -6,6 +6,7 @@
     // nullifier hash, the root, the proof time, the payload, raw errors and "Delete all notes".
     import { onDestroy, onMount, untrack } from 'svelte';
     import { EXPLORER, RELAYERS, type PoolChoice } from '../../lib/config';
+    import { NETWORK } from '../../lib/network';
     import { submit, terms, type Terms } from '../../lib/relayer';
     import FilePick from '../../ui/FilePick.svelte';
     import PoolInfo from '../../ui/PoolInfo.svelte';
@@ -249,11 +250,13 @@
     }
     const payout = $derived(payoutOf(synced, relayerTerms, viaRelayer));
 
-    /** A user-friendly address made for mainnet (no test-only flag): refused here, testnet only. */
-    function mainnetFriendly(a: string): boolean {
+    /** A user-friendly address made for the other network (its test-only flag does not match the
+     * page's network): refused, so testnet coins never go to a mainnet form and the reverse. */
+    function otherNetworkFriendly(a: string): boolean {
         if (!/^[A-Za-z0-9_+/-]{48}$/.test(a)) return false;
         const first = atob(a.slice(0, 4).replace(/-/g, '+').replace(/_/g, '/')).charCodeAt(0);
-        return (first & 0x80) === 0;
+        const testOnly = (first & 0x80) !== 0;
+        return testOnly !== (NETWORK === 'testnet');
     }
 
     async function checkRecipient() {
@@ -266,8 +269,8 @@
         recipientProblem = '';
         const r = recipient.trim();
         if (!note || !synced || !r) return;
-        if (mainnetFriendly(r)) {
-            recipientProblem = t('wd.mainnetAddress');
+        if (otherNetworkFriendly(r)) {
+            recipientProblem = NETWORK === 'testnet' ? t('wd.mainnetAddress') : t('wd.testnetAddress');
             return;
         }
         try {

@@ -101,7 +101,7 @@ pub fn load_note(path: &Path) -> Result<NoteEnvelope, CliError> {
 }
 
 fn pool_of(chain: &dyn Chain, env: &NoteEnvelope) -> Result<PoolInfo, CliError> {
-    if let Some(d) = poolsync::pool::deprecated_pool(&env.pool) {
+    if let Some(d) = poolsync::pool::deprecated_pool(Network::Testnet, &env.pool) {
         return Err(CliError::new(poolsync::pool::deprecated_message(d)));
     }
     let info = verify_pool(chain, &env.pool)?;
@@ -136,7 +136,7 @@ pub fn deposit(chain: &dyn Chain, note: &Path) -> Result<String, CliError> {
         ton(info.denomination),
         ton(info.deposit_value - info.denomination),
         to_friendly(&info.address, true, true),
-        transfer_link(&info.address, amount, &boc),
+        transfer_link(Network::Testnet, &info.address, amount, &boc),
         base64_encode(&boc, false),
         state.deposits.len(),
     ))
@@ -241,7 +241,8 @@ pub fn withdraw(
     // blinding, local verification.
     let leaves: Vec<Fr> = state.deposits[..state.completed].iter().map(|d| d.commitment).collect();
     let note_text = env.to_note_string().map_err(|e| CliError::new(e.to_string()))?;
-    let key = prover::load_proving_key(prover::PROVING_KEY).map_err(|e| CliError::new(e.0))?;
+    let key =
+        prover::load_proving_key(Network::Testnet, prover::TESTNET_PROVING_KEY).map_err(|e| CliError::new(e.0))?;
     let rcp = to_raw(&recipient);
     // The value to attach, and the base of the relayer fee (spec §18, §30).
     let min = match chain.get_method(&info.address, "getWithdrawMinValue", &[])?.as_slice() {
@@ -319,7 +320,7 @@ pub fn withdraw(
         to_raw(&recipient),
         ton(info.denomination),
         ton(min),
-        transfer_link(&info.address, min, &boc),
+        transfer_link(Network::Testnet, &info.address, min, &boc),
         base64_encode(&boc, false),
     ));
     Ok((out, boc))

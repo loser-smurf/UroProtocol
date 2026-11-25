@@ -139,6 +139,33 @@ Pool code hash `fc54bf5aaa8279298267b6256da7013116acc03435588b8fb6917e9c7fcf1ca7
 | 100 TON  | `kQBeNkiJiUNlSnz6-oKZHJw2fT4shgtLd9GX5kct8p9sHmUa` |
 | 1000 TON | `kQCmieGZECpUA2dKtXDCrq9K7UzrH8cw5mzPTsSTNyAXbKr9` |
 
+### 1c. Mainnet v1 (owner's decision, 2026-11-25)
+
+**Decision.** The owner launches on mainnet now, accepting the risks: no audit, keys from the owner's solo setup (no MPC ceremony, question 68), legal questions unchecked. All five pools at once; no relayer and no indexer on mainnet at first (withdrawals from the user's own wallet, history from toncenter).
+
+**Keys** `keys/mainnet-v1`, generated once like testnet v2 (`gen-keys --production-mainnet`, on the owner's machine at the owner's instruction):
+
+| File               | SHA-256                                                            |
+| ------------------ | ------------------------------------------------------------------ |
+| `withdraw_pk.bin`  | `3ba6145169d1d1cea46eafad4cc22efa6e07859aee76f4b0a10ac162137c9bf3` |
+| `withdraw_vk.json` | `7d5f5c6507222a78615dd62318cb9db4f2af7ba4f908c59c6a6c59a7f9a22257` |
+
+**One contract, two pool codes.** The pool contract is network-independent (it reads the global id from config 19 for `extDataHash`). Each network's pool code embeds its own verifier: `keys/ACTIVE` names one set per network, `scripts/gen_withdraw.sh` builds `pool_code_mainnet.boc` and `pool_code_testnet.boc` (the Acton tests run on the testnet verifier, which stays in `contracts/`; the mainnet one is kept as `artifacts/withdraw_verifier_mainnet.tolk`). Different keys, so different code and addresses: a pool, a note or a proof of one network is never accepted on the other (the note carries its network; `LoadedKey` is pinned to its network and refuses a note of the other; tested).
+
+**Clients.** The web client has a network switch in the Mode tab, mainnet by default; switching reloads the page so nothing carries over. Per network: toncenter, the proving key (only the selected one is fetched), the TON Connect chain, the explorer, address forms (a recipient in the other network's form is refused), the note file name. The CSP allows both toncenters. The CLI, the relayer, the indexer and the mass test stay testnet-only for now.
+
+**Deployment** `scripts/deploy_mainnet_v1.sh --net mainnet --tonconnect`: same checks as testnet (keys → verifier → pool code → clients → clean tree), with the mainnet verifier put into `contracts/` only while it runs; each deploy is approved in the owner's wallet through TON Connect, so no wallet key is on the machine. Then `deployments/mainnet.json` and `tonpool-deployment mainnet verify`.
+
+| Pool     | Mainnet address                                    |
+| -------- | -------------------------------------------------- |
+| 1 TON    | `EQD-Ayhzq99f-hdGWeydWU0FHBzgnyge2fuW0uJhWZRrdYpr` |
+| 10 TON   | `EQBMrTW5uDe1EP5zJuNv2ExDpv8q6o4HNC56Y4WY4WF6LSXd` |
+| 50 TON   | `EQBhcdRwxK0mbQAXwRUaDadUNYAtOsd8wwcTL0I55V8JeZGR` |
+| 100 TON  | `EQCoCRr7DuU410_7GTTz5QD5HuwFhudly9OtPlINvZLrWJn-` |
+| 1000 TON | `EQASWmh965jtej6sKPhQVyeOVX9ig3J4jtjN6cUYwQCuWsog` |
+
+Pool code hash `ab773ab6760aab04978ec8b99c2545727dff54e2035216bb3af874411f60050e`. Not deployed yet.
+
 ## 7. Withdraw circuit and proof binding (step 3, Approved 2026-11-23)
 
 **Public inputs**, in verification-key order: `[root, nullifierHash, extDataHash]`. No refund (native TON only; the relayer is paid from `fee`).

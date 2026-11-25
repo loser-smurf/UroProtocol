@@ -24,7 +24,7 @@ const DEPOSIT_VALUE: u128 = 1_160_000_000;
 const MIN: u128 = 43_146_672;
 
 fn pool() -> TonAddress {
-    canonical_address(DENOMINATION)
+    canonical_address(Network::Testnet, DENOMINATION)
 }
 
 fn num(v: u128) -> Num {
@@ -752,7 +752,7 @@ fn indexer_url_must_not_leak_on_the_network() {
 #[test]
 fn relayer_terms_are_parsed_strictly() {
     use cli::relayer_client::parse_terms;
-    let other = cli::pool::canonical_address(10_000_000_000);
+    let other = cli::pool::canonical_address(Network::Testnet, 10_000_000_000);
     let good = format!(
         r#"{{"network":"testnet","relayer":"{}","pools":[{{"pool":"{}","fee":"50000000"}},{{"pool":"{}","fee":"60000000"}}]}}"#,
         to_raw(&addr(0xee)),
@@ -798,7 +798,7 @@ fn only_the_pools_relayer_fee_is_accepted() {
     }
     assert!(accept_terms(&t(addr(0x01), 50_000_000), &pool(), DENOMINATION, TODAY).is_err());
     // The 100 TON pool: the same 0.05 TON (the old 0.3 % share is refused now).
-    let big = cli::pool::canonical_address(100_000_000_000);
+    let big = cli::pool::canonical_address(Network::Testnet, 100_000_000_000);
     assert!(accept_terms(&t(big, 50_000_000), &big, 100_000_000_000, TODAY).is_ok());
     assert!(accept_terms(&t(big, 300_000_000), &big, 100_000_000_000, TODAY).is_err());
 }
@@ -826,10 +826,10 @@ fn a_note_for_a_deprecated_pool_is_refused_with_its_reason() {
     let dir = TempDir::new("deprecated");
     for d in cli::pool::DEPRECATED_POOLS {
         let pool = common::ton_address::parse_address(d.address).unwrap().address;
-        if cli::pool::deprecated_pool(&pool).is_none() {
+        if cli::pool::deprecated_pool(Network::Testnet, &pool).is_none() {
             continue; // v2.1 while its keys are still this build's: canonical, not deprecated
         }
-        let note = prover::generate_note(d.address, DENOMINATION).unwrap();
+        let note = prover::generate_note(Network::Testnet, d.address, DENOMINATION).unwrap();
         let path = dir.file("old.note");
         std::fs::write(&path, note.as_bytes()).unwrap();
         #[cfg(unix)]

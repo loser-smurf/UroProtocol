@@ -32,8 +32,9 @@ fn main() -> ExitCode {
         setting("TONCENTER_API_V2").unwrap_or_else(|| "https://testnet.toncenter.com/api/v2".into()),
         setting("TONCENTER_TESTNET_API_KEY"),
     );
-    // One process serves every canonical pool in one bundle (spec §25).
-    let mut lists = indexer::lists(&DENOMINATIONS.map(canonical_address));
+    // One process serves every canonical testnet pool in one bundle (spec §25). Mainnet has no
+    // indexer yet: its clients read the full history from toncenter.
+    let mut lists = indexer::lists(&DENOMINATIONS.map(|d| canonical_address(common::note::Network::Testnet, d)));
     let published: indexer::Published = Arc::new(RwLock::new(None));
 
     let syncing = published.clone();

@@ -29,7 +29,7 @@ use cli::chain::{Chain, IndexerClient, Toncenter, WithIndexer};
 use cli::pool::{DENOMINATIONS, canonical_address, verify_pool};
 use cli::sync::{PoolState, sync};
 use common::messages::deposit_body;
-use common::note::{NoteEnvelope, TonAddress};
+use common::note::{Network, NoteEnvelope, TonAddress};
 use common::ton_address::{parse_address, to_friendly, to_raw};
 use common::ton_cell::serialize_boc;
 use loadtest::w5::{self, Wallet};
@@ -168,7 +168,7 @@ fn run(dry: bool) -> Result<bool, CliError> {
         None => Box::new(Toncenter::new(base, setting("TONCENTER_TESTNET_API_KEY"))),
     };
 
-    let pool = canonical_address(denomination);
+    let pool = canonical_address(Network::Testnet, denomination);
     let info = verify_pool(&*chain, &pool)?;
     let need = info.deposit_value + WALLET_RESERVE;
     println!(
@@ -224,7 +224,7 @@ fn run(dry: bool) -> Result<bool, CliError> {
         denomination,
         recipient,
         relayer_url,
-        key: prover::load_proving_key(prover::PROVING_KEY).map_err(|e| CliError::new(e.0))?,
+        key: prover::load_proving_key(Network::Testnet, prover::TESTNET_PROVING_KEY).map_err(|e| CliError::new(e.0))?,
         notes_dir,
         state: RwLock::new(None),
         stop: AtomicBool::new(false),
@@ -320,7 +320,8 @@ fn cycle_inner(run: &Run, w: &Wallet, r: &mut Report, log: &dyn Fn(&str)) -> Res
     }
 
     // The note, kept on disk until it is paid out (a failed run can finish it by hand).
-    let note = prover::generate_note(&to_raw(&run.pool), run.denomination).map_err(|e| CliError::new(e.0))?;
+    let note = prover::generate_note(Network::Testnet, &to_raw(&run.pool), run.denomination)
+        .map_err(|e| CliError::new(e.0))?;
     let env = NoteEnvelope::parse(&note).map_err(|e| CliError::new(e.to_string()))?;
     let commitment = env.note.commitment();
     let nullifier_hash = env.note.nullifier_hash();

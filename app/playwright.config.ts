@@ -10,7 +10,21 @@ export default defineConfig({
     fullyParallel: false,
     workers: 1,
     reporter: [['list']],
-    use: { baseURL: 'http://127.0.0.1:4173', acceptDownloads: true, trace: 'off', screenshot: 'off', video: 'off' },
+    use: {
+        baseURL: 'http://127.0.0.1:4173',
+        acceptDownloads: true,
+        trace: 'off',
+        screenshot: 'off',
+        video: 'off',
+        // The mocked chain is testnet's: every test starts on testnet unless it clears this
+        // (network.spec.ts checks the mainnet default and the switch).
+        storageState: {
+            cookies: [],
+            origins: [
+                { origin: 'http://127.0.0.1:4173', localStorage: [{ name: 'uroprotocol-network', value: 'testnet' }] },
+            ],
+        },
+    },
     webServer: {
         command: 'node scripts/serve.mjs 4173',
         url: 'http://127.0.0.1:4173',

@@ -1,6 +1,6 @@
 //! The canonical pool ([`poolsync::pool`]) and its check against the chain.
 
-use common::note::TonAddress;
+use common::note::{Network, TonAddress};
 pub use poolsync::pool::*;
 
 use crate::CliError;
@@ -30,7 +30,7 @@ pub fn verify_pool(chain: &dyn Chain, address: &TonAddress) -> Result<PoolInfo, 
         }
     };
     let denomination = one("getDenomination")?;
-    if !DENOMINATIONS.contains(&denomination) || canonical_address(denomination) != *address {
+    if !DENOMINATIONS.contains(&denomination) || canonical_address(Network::Testnet, denomination) != *address {
         return Err(CliError::new(
             "this is not a pool this client accepts: its address does not match the embedded pool code \
              and parameters (other code, other parameters, or a planted tree)",

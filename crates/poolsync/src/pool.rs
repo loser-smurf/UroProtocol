@@ -3,13 +3,15 @@
 //! code, a planted tree, other parameters) is refused before anything is built for it
 //! (threat model P1, CL4, FE5).
 
-use common::note::TonAddress;
+use common::note::{Network, TonAddress};
 use common::ton_address::{base64_encode, to_friendly};
 use common::ton_cell::{Cell, PoolParams, parse_boc, pool_address};
 
-/// Pool code this client was built with (`npm run gen:withdraw`). Its verification key is the
-/// INSECURE fixed-seed one that `withdraw::insecure_setup` reproduces.
-pub const POOL_CODE_BOC: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/pool_code.boc");
+/// Pool code of each network (`npm run gen:withdraw`): the same contract, each with the verifier
+/// of its network's key set (`keys/ACTIVE`, spec §1b). Different keys, so different code and
+/// different pool addresses: a pool of one network is never a pool of the other.
+pub const POOL_CODE_TESTNET: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/pool_code_testnet.boc");
+pub const POOL_CODE_MAINNET: &[u8] = include_bytes!("../../../circuits/withdraw/artifacts/pool_code_mainnet.boc");
 
 /// Tree depth of every accepted pool (matches the verification key).
 pub const DEPTH: usize = 20;
@@ -98,9 +100,10 @@ pub const DEPRECATED_POOLS: &[DeprecatedPool] = &[
 /// The last commit whose clients run the v2.1 pools (INSECURE keys).
 pub const V21_TAG: &str = "testnet-v2.1-insecure";
 
-/// The deprecated pool at `address`, if it is one and not a canonical pool of this build.
-pub fn deprecated_pool(address: &TonAddress) -> Option<&'static DeprecatedPool> {
-    if DENOMINATIONS.iter().any(|d| canonical_address(*d) == *address) {
+/// The deprecated pool at `address`, if it is one and not a canonical pool of this build. All
+/// deprecated pools are testnet pools: mainnet has none.
+pub fn deprecated_pool(network: Network, address: &TonAddress) -> Option<&'static DeprecatedPool> {
+    if network != Network::Testnet || DENOMINATIONS.iter().any(|d| canonical_address(network, *d) == *address) {
         return None;
     }
     DEPRECATED_POOLS.iter().find(|d| common::ton_address::parse_address(d.address).is_ok_and(|p| p.address == *address))
@@ -120,21 +123,30 @@ pub fn parse_denomination(s: &str) -> Option<u128> {
     s.trim().parse().ok().filter(|d| DENOMINATIONS.contains(d))
 }
 
-/// The embedded pool code.
-pub fn pool_code() -> Cell {
-    parse_boc(POOL_CODE_BOC).expect("committed pool code is a valid BOC")
+/// The embedded pool code of `network`.
+pub fn pool_code(network: Network) -> Cell {
+    let boc = match network {
+        Network::Testnet => POOL_CODE_TESTNET,
+        Network::Mainnet => POOL_CODE_MAINNET,
+    };
+    parse_boc(boc).expect("committed pool code is a valid BOC")
 }
 
-/// Address of the canonical pool with this denomination.
-pub fn canonical_address(denomination: u128) -> TonAddress {
+/// Address of the canonical pool of `network` with this denomination.
+pub fn canonical_address(network: Network, denomination: u128) -> TonAddress {
     let params =
         PoolParams { denomination, depth: DEPTH as u8, history_size: HISTORY_SIZE, levels_per_step: LEVELS_PER_STEP };
-    pool_address(&pool_code(), 0, &params)
+    pool_address(&pool_code(network), 0, &params)
 }
 
-/// `ton://transfer/<bounceable testnet address>?amount=<nanoton>&bin=<url-encoded base64 BOC>`
+/// Whether user-friendly addresses of `network` carry the test-only flag.
+pub fn is_testnet(network: Network) -> bool {
+    network == Network::Testnet
+}
+
+/// `ton://transfer/<bounceable address of network>?amount=<nanoton>&bin=<url-encoded base64 BOC>`
 /// (Tonkeeper wallet-api format; question 50).
-pub fn transfer_link(to: &TonAddress, amount: u128, body_boc: &[u8]) -> String {
+pub fn transfer_link(network: Network, to: &TonAddress, amount: u128, body_boc: &[u8]) -> String {
     let b64 = base64_encode(body_boc, false);
     let mut enc = String::with_capacity(b64.len() * 3 / 2);
     for c in b64.chars() {
@@ -145,7 +157,7 @@ pub fn transfer_link(to: &TonAddress, amount: u128, body_boc: &[u8]) -> String {
             c => enc.push(c),
         }
     }
-    format!("ton://transfer/{}?amount={amount}&bin={enc}", to_friendly(to, true, true))
+    format!("ton://transfer/{}?amount={amount}&bin={enc}", to_friendly(to, true, is_testnet(network)))
 }
 
 /// Nanoton as TON with 9 decimals.
@@ -160,22 +172,42 @@ mod tests {
 
     #[test]
     fn deprecated_pools_are_never_canonical_and_say_so() {
-        let canonical: Vec<_> = DENOMINATIONS.iter().map(|d| canonical_address(*d)).collect();
+        let canonical: Vec<_> = DENOMINATIONS.iter().map(|d| canonical_address(Network::Testnet, *d)).collect();
         for d in DEPRECATED_POOLS {
             let a = parse_address(d.address).unwrap().address;
             if canonical.contains(&a) {
                 // v2.1 while its keys are still active: not deprecated in this build.
-                assert!(deprecated_pool(&a).is_none());
+                assert!(deprecated_pool(Network::Testnet, &a).is_none());
                 assert_eq!(d.tag, Some(V21_TAG));
                 continue;
             }
-            assert_eq!(deprecated_pool(&a).unwrap().address, d.address);
+            assert_eq!(deprecated_pool(Network::Testnet, &a).unwrap().address, d.address);
             let m = deprecated_message(d);
             assert!(m.contains("deprecated") && m.contains("INSECURE") && m.contains(d.version), "{m}");
         }
         for a in &canonical {
-            assert!(deprecated_pool(a).is_none());
+            assert!(deprecated_pool(Network::Testnet, a).is_none());
         }
+    }
+
+    #[test]
+    fn mainnet_and_testnet_pools_never_share_an_address() {
+        // Different key sets, so different pool code: no address is canonical on both networks.
+        let t: Vec<_> = DENOMINATIONS.iter().map(|d| canonical_address(Network::Testnet, *d)).collect();
+        let m: Vec<_> = DENOMINATIONS.iter().map(|d| canonical_address(Network::Mainnet, *d)).collect();
+        assert_ne!(pool_code(Network::Testnet).hash(), pool_code(Network::Mainnet).hash());
+        for a in &m {
+            assert!(!t.contains(a));
+            // Mainnet has no deprecated pools; a mainnet pool is never named deprecated.
+            assert!(deprecated_pool(Network::Mainnet, a).is_none());
+        }
+        for d in DEPRECATED_POOLS {
+            let a = parse_address(d.address).unwrap().address;
+            assert!(deprecated_pool(Network::Mainnet, &a).is_none());
+        }
+        // Friendly addresses: test-only flag on testnet only.
+        assert!(transfer_link(Network::Testnet, &t[0], 1, &[0]).starts_with("ton://transfer/kQ"));
+        assert!(transfer_link(Network::Mainnet, &m[0], 1, &[0]).starts_with("ton://transfer/EQ"));
     }
 
     #[test]
@@ -185,11 +217,11 @@ mod tests {
         let v1 = parse_address("kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB").unwrap().address;
         let v2 = parse_address("kQCd6Nadh4nfnspAwGFLHvCKVWq1wFe__Oo_aNh52LWeO4i_").unwrap().address;
         for d in DENOMINATIONS {
-            assert_ne!(canonical_address(d), v1);
-            assert_ne!(canonical_address(d), v2);
+            assert_ne!(canonical_address(Network::Testnet, d), v1);
+            assert_ne!(canonical_address(Network::Testnet, d), v2);
         }
         // One pool per denomination, all different.
-        let mut all: Vec<_> = DENOMINATIONS.iter().map(|d| canonical_address(*d)).collect();
+        let mut all: Vec<_> = DENOMINATIONS.iter().map(|d| canonical_address(Network::Testnet, *d)).collect();
         all.sort_by_key(|a| a.hash);
         all.dedup();
         assert_eq!(all.len(), DENOMINATIONS.len());
@@ -262,7 +294,7 @@ mod tests {
     fn link_format() {
         let to = parse_address("kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB").unwrap().address;
         let body = [0xfbu8, 0xff, 0x00];
-        let link = transfer_link(&to, 1_300_000_000, &body);
+        let link = transfer_link(Network::Testnet, &to, 1_300_000_000, &body);
         assert_eq!(
             link,
             "ton://transfer/kQCYWc_g3znZ3xsbLtb-ZuLgHxeug0xlwwfYUVlCblNQoeOB?amount=1300000000&bin=%2B%2F8A"

@@ -173,14 +173,16 @@ pub enum Network {
 }
 
 impl Network {
-    fn as_str(self) -> &'static str {
+    /// `"mainnet"` or `"testnet"`.
+    pub fn as_str(self) -> &'static str {
         match self {
             Network::Mainnet => "mainnet",
             Network::Testnet => "testnet",
         }
     }
 
-    fn parse(s: &str) -> Result<Self, NoteError> {
+    /// Exactly `"mainnet"` or `"testnet"`; anything else is refused.
+    pub fn parse(s: &str) -> Result<Self, NoteError> {
         match s {
             "mainnet" => Ok(Network::Mainnet),
             "testnet" => Ok(Network::Testnet),
