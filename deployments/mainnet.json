@@ -1,0 +1,34 @@
+{
+    "keySet": "mainnet-v1",
+    "network": "mainnet",
+    "poolCodeHash": "ab773ab6760aab04978ec8b99c2545727dff54e2035216bb3af874411f60050e",
+    "pools": [
+        {
+            "address": "EQD-Ayhzq99f-hdGWeydWU0FHBzgnyge2fuW0uJhWZRrdYpr",
+            "denomination": "1000000000",
+            "raw": "0:fe032873abdf5ffa174659ec9d594d051c1ce09f281ed9fb96d2e26159946b75"
+        },
+        {
+            "address": "EQBMrTW5uDe1EP5zJuNv2ExDpv8q6o4HNC56Y4WY4WF6LSXd",
+            "denomination": "10000000000",
+            "raw": "0:4cad35b9b837b510fe7326e36fd84c43a6ff2aea8e07342e7a638598e1617a2d"
+        },
+        {
+            "address": "EQBhcdRwxK0mbQAXwRUaDadUNYAtOsd8wwcTL0I55V8JeZGR",
+            "denomination": "50000000000",
+            "raw": "0:6171d470c4ad266d0017c1151a0da75435802d3ac77cc307132f4239e55f0979"
+        },
+        {
+            "address": "EQCoCRr7DuU410_7GTTz5QD5HuwFhudly9OtPlINvZLrWJn-",
+            "denomination": "100000000000",
+            "raw": "0:a8091afb0ee538d74ffb1934f3e500f91eec0586e765cbd3ad3e520dbd92eb58"
+        },
+        {
+            "address": "EQASWmh965jtej6sKPhQVyeOVX9ig3J4jtjN6cUYwQCuWsog",
+            "denomination": "1000000000000",
+            "raw": "0:125a687deb98ed7a3eac28f85057278e557f628372788ed8cde9c518c100ae5a"
+        }
+    ],
+    "provingKeySha256": "3ba6145169d1d1cea46eafad4cc22efa6e07859aee76f4b0a10ac162137c9bf3",
+    "verificationKeySha256": "7d5f5c6507222a78615dd62318cb9db4f2af7ba4f908c59c6a6c59a7f9a22257"
+}

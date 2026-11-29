@@ -164,7 +164,9 @@ Pool code hash `fc54bf5aaa8279298267b6256da7013116acc03435588b8fb6917e9c7fcf1ca7
 | 100 TON  | `EQCoCRr7DuU410_7GTTz5QD5HuwFhudly9OtPlINvZLrWJn-` |
 | 1000 TON | `EQASWmh965jtej6sKPhQVyeOVX9ig3J4jtjN6cUYwQCuWsog` |
 
-Pool code hash `ab773ab6760aab04978ec8b99c2545727dff54e2035216bb3af874411f60050e`. Not deployed yet.
+Pool code hash `ab773ab6760aab04978ec8b99c2545727dff54e2035216bb3af874411f60050e`. **Deployed 2026-11-29** from `EQCvPYWIUjIIa5aZgAu6qJo-bxsXm7Uz_03zWQzygPInOhUa` through TON Connect; `deployments/mainnet.json`, and `tonpool-deployment mainnet verify` reports that every pool runs the embedded code.
+
+**Stray contracts on mainnet (2026-11-29).** An earlier run of the same script deployed five pools with the **testnet-v2** pool code (`fc54bf5a…`, byte-identical to `pool_code_testnet.boc`, checked on chain) to mainnet, at the testnet-v2 addresses of §1b (`EQCUgC-U…`, `EQDS2hP3…`, `EQB0zBCO…`, `EQBeNkiJ…`, `EQCmieGZ…`). Cause: commands run in the same working tree during the deploy replaced `contracts/withdraw_verifier.tolk` while the script held the mainnet verifier there. They hold 0.2 TON each, no deposits, and no client knows them; they accept only proofs made with the testnet-v2 proving key. Do not use them. Since then `deploy_pool_mainnet.tolk` and `deploy_pool.tolk` check the code hash of the StateInit right before sending (`requirePoolCode`), and the shell script puts the testnet verifier back also when interrupted.
 
 ## 7. Withdraw circuit and proof binding (step 3, Approved 2026-11-23)
 
