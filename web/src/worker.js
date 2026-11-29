@@ -16,8 +16,8 @@ onmessage = async ({ data }) => {
         const keyBytes = new Uint8Array(await (await fetch('withdraw_pk.bin')).arrayBuffer());
         log(`key download: ${ms(t)} (${(keyBytes.length / 1e6).toFixed(2)} MB)`);
         t = performance.now();
-        const key = new ProvingKey(keyBytes); // refuses a key whose SHA-256 is not the pinned one
-        log(`key hash check + load: ${ms(t)} (pinned ${provingKeySha256().slice(0, 16)}…)`);
+        const key = new ProvingKey('testnet', keyBytes); // refuses a key whose SHA-256 is not the pinned one
+        log(`key hash check + load: ${ms(t)} (pinned ${provingKeySha256('testnet').slice(0, 16)}…)`);
 
         const v = await (await fetch('bench.json')).json();
         t = performance.now();

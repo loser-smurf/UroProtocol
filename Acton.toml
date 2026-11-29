@@ -39,6 +39,7 @@ ignore = [
     "contracts/toy_multiply_verifier.tolk",
     "contracts/withdraw_verifier.tolk",
     "contracts/poseidon_constants.tolk",
+    "circuits/withdraw/artifacts/withdraw_verifier_mainnet.tolk",
 ]
 
 [lint]

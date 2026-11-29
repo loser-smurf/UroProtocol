@@ -12,8 +12,13 @@ const prover = require('../../crates/prover/pkg-node/prover.js');
 
 const ART = 'circuits/withdraw/artifacts';
 const e2e = JSON.parse(readFileSync(`${ART}/e2e.json`, 'utf8'));
-// The active withdraw key set (keys/ACTIVE).
-const keySet = readFileSync('keys/ACTIVE', 'utf8').trim();
+// The active testnet key set: keys/ACTIVE names one set per network ("<network> <set>" lines),
+// and the Acton tests run on the testnet verifier.
+const keySet = readFileSync('keys/ACTIVE', 'utf8')
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/))
+    .find(([network]) => network === 'testnet')?.[1];
+if (!keySet) throw new Error('keys/ACTIVE names no testnet key set');
 const keyBytes = new Uint8Array(readFileSync(`keys/${keySet}/withdraw_pk.bin`));
 
 // Fresh recipient and relayer, used nowhere else in the tests.
@@ -22,7 +27,7 @@ const relayer = '0:' + 'e4'.repeat(32);
 const fee = '100000000';
 
 let t = performance.now();
-const key = new prover.ProvingKey(keyBytes);
+const key = new prover.ProvingKey('testnet', keyBytes);
 const loadMs = performance.now() - t;
 
 // The tree from the WASM side must equal Rust's.
@@ -38,7 +43,7 @@ if (out.root !== e2e.root || out.leaf !== e2e.withdrawn_deposit) throw new Error
 const tampered = keyBytes.slice();
 tampered[tampered.length >> 1] ^= 1;
 try {
-    new prover.ProvingKey(tampered);
+    new prover.ProvingKey('testnet', tampered);
     throw new Error('a tampered key was accepted');
 } catch (e) {
     if (!String(e.message ?? e).includes('hash mismatch')) throw e;
