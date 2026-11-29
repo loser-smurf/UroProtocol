@@ -722,6 +722,19 @@
             font-size: 0.9375rem;
             letter-spacing: 0;
         }
+    }
+    /* The narrowest phones: "1000 Gram" must fit in a third of the card even in a wide fallback
+       font (Linux ships DejaVu Sans, not Inter or San Francisco). */
+    @media (max-width: 379px) {
+        .pools {
+            gap: 6px;
+        }
+        .pools button {
+            padding: 0 2px;
+            font-size: 0.875rem;
+        }
+    }
+    @media (max-width: 479px) {
         .go {
             position: sticky;
             bottom: 0;

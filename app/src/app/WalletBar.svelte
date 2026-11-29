@@ -676,6 +676,15 @@
             padding: 0.45rem 0.7rem;
         }
     }
+    /* "Подключить" must fit beside the logo and its name at 380-479 px even in a wide fallback
+       font (Linux ships DejaVu Sans, not Inter or San Francisco). After the 719 px rule, so it
+       wins. */
+    @media (max-width: 479px) {
+        .bar > button:not(.connected) {
+            padding-inline: 0.6rem;
+            letter-spacing: 0;
+        }
+    }
     @media (max-width: 520px) {
         .modal {
             padding: 20px 16px;
