@@ -186,3 +186,30 @@ for (const width of [375, 1280]) {
         await expect(page.locator('header')).toHaveScreenshot(`header-${width}.png`, { animations: 'disabled' });
     });
 }
+
+// The source-code link: an icon in the header on wider screens, a text link in the footer on
+// every width. Both open GitHub in a new tab without a referrer; loading the page requests
+// nothing from GitHub.
+for (const width of [1280, 390]) {
+    test(`source code link at ${width}px`, async ({ page }) => {
+        const github: string[] = [];
+        page.on('request', (r) => {
+            if (new URL(r.url()).hostname.endsWith('github.com')) github.push(r.url());
+        });
+        await page.setViewportSize({ width, height: 800 });
+        await page.context().route('https://testnet.toncenter.com/**', (r) => r.abort());
+        await watchCsp(page);
+        await page.goto('/');
+        const links = [page.getByTestId('source-footer')];
+        if (width >= 560) links.push(page.getByTestId('source-link'));
+        else await expect(page.getByTestId('source-link')).toBeHidden();
+        for (const link of links) {
+            await expect(link).toBeVisible();
+            await expect(link).toHaveAttribute('href', 'https://github.com/loser-smurf/UroProtocol');
+            await expect(link).toHaveAttribute('target', '_blank');
+            await expect(link).toHaveAttribute('rel', /noreferrer/);
+        }
+        expect(github).toEqual([]);
+        expect(await cspViolations(page)).toEqual([]);
+    });
+}

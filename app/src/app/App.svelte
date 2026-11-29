@@ -10,6 +10,9 @@
     import { TABS } from './tabs';
     import WalletBar from './WalletBar.svelte';
 
+    /** The public source code (header icon). */
+    const SOURCE_URL = 'https://github.com/loser-smurf/UroProtocol';
+
     let tab = $state(TABS[0]!.id);
     const Screen = $derived(TABS.find((x) => x.id === tab)!.component);
 
@@ -37,6 +40,22 @@
     </nav>
     <div class="actions">
         <span class="net" data-testid="net-chip"><i></i>{NETWORK === 'mainnet' ? 'Mainnet' : 'Testnet'}</span>
+        <!-- A plain link with an inline icon: nothing is fetched from GitHub until it is clicked. -->
+        <a
+            class="source"
+            href={SOURCE_URL}
+            target="_blank"
+            rel="noreferrer noopener"
+            aria-label={t('app.source')}
+            title={t('app.source')}
+            data-testid="source-link"
+        >
+            <svg viewBox="0 0 16 16" aria-hidden="true"
+                ><path
+                    d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"
+                /></svg
+            >
+        </a>
         <LangSwitch />
         <WalletBar />
     </div>
@@ -57,7 +76,12 @@
     {#key tab}
         <Screen />
     {/key}
-    <footer class="muted">{devMode.on ? t('app.footer') : t('app.footerShort')}</footer>
+    <footer class="muted">
+        {devMode.on ? t('app.footer') : t('app.footerShort')}
+        <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener" data-testid="source-footer"
+            >{t('app.source')}</a
+        >
+    </footer>
 </main>
 
 <style>
@@ -141,6 +165,27 @@
         font-size: 0.8rem;
         font-weight: 650;
     }
+    .source {
+        display: inline-flex;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        width: 40px;
+        height: 40px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--card);
+        color: #493675;
+    }
+    .source:hover {
+        background: #eee5ff;
+        color: var(--accent-ink);
+    }
+    .source svg {
+        width: 20px;
+        height: 20px;
+        fill: currentColor;
+    }
     .net i {
         width: 7px;
         height: 7px;
@@ -169,6 +214,10 @@
         font-size: 0.9rem;
         line-height: 1.55;
     }
+    footer a {
+        display: block;
+        margin-top: 0.35rem;
+    }
     /* Phone: the yellow banner already says testnet; the network chip stays on wider screens. */
     @media (max-width: 479px) {
         .banner {
@@ -191,6 +240,12 @@
             order: 3;
             flex-basis: 100%;
             padding-bottom: 8px;
+        }
+    }
+    /* Phones: no room in the header row; the footer carries the same link. */
+    @media (max-width: 559px) {
+        .source {
+            display: none;
         }
     }
     @media (max-width: 719px) {

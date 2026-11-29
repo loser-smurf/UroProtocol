@@ -153,6 +153,7 @@ export const ru: Record<Key, string> = {
     'deposit.refundLine': 'Будет возвращено около {refund} неиспользованного газа после депозита.',
     'withdraw.walletPaysShort': 'Комиссия сети около {gas} {coin}.',
     'app.footerShort': 'Ноты и доказательства создаются в вашем браузере и никуда не отправляются.',
+    'app.source': 'Исходный код на GitHub',
     'withdraw.relayerFee': 'Комиссия релеера: {fee} {coin}',
     'deposit.summaryTitle': 'Ваш депозит',
     'deposit.summaryPool': 'В пул',

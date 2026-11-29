@@ -154,6 +154,7 @@ export const en = {
     'deposit.refundLine': 'About {refund} of unused gas will come back after the deposit.',
     'withdraw.walletPaysShort': 'Network fee about {gas} {coin}.',
     'app.footerShort': 'Notes and proofs are made in your browser and never sent anywhere.',
+    'app.source': 'Source code on GitHub',
     'withdraw.relayerFee': 'Relayer fee: {fee} {coin}',
     'deposit.summaryTitle': 'Your deposit',
     'deposit.summaryPool': 'Into the pool',
