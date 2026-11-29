@@ -41,6 +41,9 @@ restore() {
     rm -rf "$tmp"
 }
 trap restore EXIT
+# sh runs the EXIT trap on exit only, not when a signal kills it: turn Ctrl+C and kill into an
+# exit, so the testnet verifier is always put back.
+trap 'exit 130' INT TERM HUP
 export-ton-verifier keys/mainnet-v1/withdraw_vk.json "$tmp/withdraw_verifier.tolk" --force >/dev/null
 cmp -s "$tmp/withdraw_verifier.tolk" $A/withdraw_verifier_mainnet.tolk ||
     fail "withdraw_verifier_mainnet.tolk is not export-ton-verifier's output for the mainnet VK"
@@ -58,7 +61,7 @@ done
 
 if [ -n "$NET" ]; then
     restore
-    trap - EXIT
+    trap - EXIT INT TERM HUP
     mkdir -p deployments
     cargo run -q -p cli --bin tonpool-deployment -- mainnet manifest > deployments/mainnet.json
     echo "wrote deployments/mainnet.json"
