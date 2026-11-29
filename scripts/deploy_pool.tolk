@@ -25,6 +25,7 @@ const INIT_VALUE = 200000000 // 0.2 TON
 
 fun main(denomination: coins) {
     val pool = testnetPool(denomination);
+    requirePoolCode(pool, TESTNET_POOL_CODE_HASH);
     println("pool address: {}", pool.address);
 
     if (requireTestnet() && scripts.isContractDeployed(pool.address)) {

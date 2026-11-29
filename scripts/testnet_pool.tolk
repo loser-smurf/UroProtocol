@@ -24,6 +24,7 @@ const EXPOSED_WALLET = address("kQAn6hashDlFNWD3rgnSx0WS8VSwgbmyVhyvObze2F1Nqh9z
 fun requireFreshWallet(wallet: address) {
     expect(wallet != EXPOSED_WALLET).toBeTrue();
 }
+
 const TESTNET_GLOBAL_ID = -3
 const MAINNET_GLOBAL_ID = -239
 
@@ -46,6 +47,17 @@ fun testnetPool(denomination: int): Pool {
         levelsPerStep: 4,
         tree: null,
     });
+}
+
+/// Hash of the pool code each network's pools must run (spec §1b, §1c). The deploy scripts check
+/// the StateInit they are about to send against it, so a pool built with the other network's
+/// verifier (or a stale build) is never sent, whatever the shell script checked before.
+const TESTNET_POOL_CODE_HASH = 0xfc54bf5aaa8279298267b6256da7013116acc03435588b8fb6917e9c7fcf1ca7
+const MAINNET_POOL_CODE_HASH = 0xab773ab6760aab04978ec8b99c2545727dff54e2035216bb3af874411f60050e
+
+/// Fails unless `pool`'s StateInit carries the code with hash `codeHash`.
+fun requirePoolCode(pool: Pool, codeHash: int) {
+    expect(pool.stateInit!.code.hash()).toEqual(codeHash);
 }
 
 /// With `--net`: fails unless the network's own config 19 is -3. In emulation: sets the local
