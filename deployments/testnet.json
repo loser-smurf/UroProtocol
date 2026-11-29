@@ -1,0 +1,34 @@
+{
+    "keySet": "testnet-v2",
+    "network": "testnet",
+    "poolCodeHash": "fc54bf5aaa8279298267b6256da7013116acc03435588b8fb6917e9c7fcf1ca7",
+    "pools": [
+        {
+            "address": "kQCUgC-USYNgOZ_FDvkU4V-r0gbqNvh81kSr_4Hma50fCEY2",
+            "denomination": "1000000000",
+            "raw": "0:94802f94498360399fc50ef914e15fabd206ea36f87cd644abff81e66b9d1f08"
+        },
+        {
+            "address": "kQDS2hP3R4PynESJ1-jmaiMiiRDrWaJMFusemyem3tmFUTPo",
+            "denomination": "10000000000",
+            "raw": "0:d2da13f74783f29c4489d7e8e66a23228910eb59a24c16eb1e9b27a6ded98551"
+        },
+        {
+            "address": "kQB0zBCODoIizerr2RsgotbkUUnGkhJuAqJNUoz2FOzLzKqR",
+            "denomination": "50000000000",
+            "raw": "0:74cc108e0e8222cdeaebd91b20a2d6e45149c692126e02a24d528cf614eccbcc"
+        },
+        {
+            "address": "kQBeNkiJiUNlSnz6-oKZHJw2fT4shgtLd9GX5kct8p9sHmUa",
+            "denomination": "100000000000",
+            "raw": "0:5e3648898943654a7cfafa82991c9c367d3e2c860b4b77d197e6472df29f6c1e"
+        },
+        {
+            "address": "kQCmieGZECpUA2dKtXDCrq9K7UzrH8cw5mzPTsSTNyAXbKr9",
+            "denomination": "1000000000000",
+            "raw": "0:a689e199102a5403674ab570c2aeaf4aed4ceb1fc730e66ccf4ec4933720176c"
+        }
+    ],
+    "provingKeySha256": "a2c771653ce5d4c344bb6270c8334b5e4dd72700b365b9ed3543b185091bbfc3",
+    "verificationKeySha256": "4c987bdd7ea817aaf37dea0b21972177f69bf12eaa941f5744bd4495d91b0fe3"
+}

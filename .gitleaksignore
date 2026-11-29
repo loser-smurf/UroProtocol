@@ -1,3 +1,6 @@
 # Public SHA-256 of the mainnet-v1 key files (also in keys/mainnet-v1/keys.sha256), not secrets.
 deployments/mainnet.json:generic-api-key:32
 deployments/mainnet.json:generic-api-key:33
+# Public SHA-256 of the testnet-v2 key files (also in keys/testnet-v2/keys.sha256), not secrets.
+deployments/testnet.json:generic-api-key:32
+deployments/testnet.json:generic-api-key:33
